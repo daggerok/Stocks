@@ -4,7 +4,7 @@
 import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
 import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
@@ -1369,7 +1369,8 @@ async function fetchFeedFile(url: string): Promise<string | null> {
     } catch (error) {
       lastError = error;
       if (error instanceof SyntaxError || !retryable(error)) break;
-      await sleep(800 * 2 ** attempt);
+      // a rate limit (429) waits much longer than a glitch: 10 s, 20 s, 40 s
+      await sleep((error instanceof HttpError && error.status === 429 ? 10_000 : 800) * 2 ** attempt);
     }
   }
   throw new Error(`${url}: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
@@ -1381,8 +1382,32 @@ async function writeFeedFile(file: URL, text: string): Promise<void> {
 }
 
 /**
+ * The published feed out of the gh-pages branch (owner 2026-12-01: GitHub Pages answered 429 to the thousands of file
+ * requests of a restore, "do not make so much requests"): ONE shallow fetch of the branch `--publish` pushes, its
+ * api/stocks unpacked next to the local feed (same disk, so the final move is a rename). Null when git, the remote or
+ * the branch is not there: the restore then downloads from the site as before
+ */
+function branchFeed(): string | null {
+  const root = fileURLToPath(new URL('../', SCRIPTS_DIR));
+  const target = fileURLToPath(new URL('../stocks.restore/', API_ROOT));
+  const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).status === 0;
+  rmSync(target, { recursive: true, force: true });
+  const tar = join(target, 'feed.tar');
+  const ok = run('git', ['fetch', '--quiet', '--depth', '1', '--no-tags', 'origin', PAGES_BRANCH])
+    && spawnSync('mkdir', ['-p', target]).status === 0
+    && run('git', ['archive', '--format=tar', '-o', tar, 'FETCH_HEAD', 'api/stocks'])
+    && run('tar', ['-xf', tar, '-C', target]);
+  rmSync(tar, { force: true });
+  const dir = join(target, 'api', 'stocks');
+  try { readFileSync(join(dir, 'index.json'), 'utf8'); } catch { rmSync(target, { recursive: true, force: true }); return null; }
+  return ok ? dir : null;
+}
+
+/**
  * --restore-from [url]: downloads a published feed (index.json, update-state.json, every company meta.json and the
- * history pages its meta lists) into api/stocks, so the updater starts from the previous published state.
+ * history pages its meta lists) into api/stocks, so the updater starts from the previous published state. This repo's
+ * own site comes out of the gh-pages branch in one git fetch after the index.json check (branchFeed); a request per
+ * file only for another site or when git cannot fetch the branch, a 429 there waits 10 s, 20 s, 40 s.
  * Refuses to overwrite a local index.json unless replace is set (-y, --yes): then api/stocks is removed after the published
  * index.json was fetched and checked, so a missing or broken site never empties the local feed. index.json is written last,
  * so an interrupted restore can simply be rerun.
@@ -1402,6 +1427,16 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   const tickers = companies.map((row: JsonRecord) => String(row?.ticker ?? ''));
   const bad = tickers.filter((t: string) => !RESTORE_TICKER.test(t));
   if (bad.length) throw new Error(`--restore-from: unexpected tickers in the index: ${listNames(bad)}`);
+  // this repo's own site: the gh-pages branch in one fetch instead of a request per file (branchFeed); the index above
+  // was the only request to the site
+  const fromBranch = root === PUBLISHED_FEED_URL ? branchFeed() : null;
+  if (fromBranch) {
+    const files = readdirSync(fromBranch, { recursive: true }).length;
+    await rm(API_ROOT, { recursive: true, force: true });
+    await rename(fromBranch, fileURLToPath(API_ROOT).replace(/\/$/, ''));
+    rmSync(join(fromBranch, '..', '..'), { recursive: true, force: true });
+    return { companies: tickers.length, files };
+  }
   if (replace || ifNewer) await rm(API_ROOT, { recursive: true, force: true });
   let files = 0;
   let next = 0;
