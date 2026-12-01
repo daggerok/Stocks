@@ -17,7 +17,12 @@
   <script>
     (function () {
       var dark = false;
-      try { dark = localStorage.getItem('stocks-theme') === 'dark'; } catch (e) {}
+      // ?embed=1 shows only the ticker page (the accounts viewer's Fundamentals window), ?theme=dark|light its theme
+      // without touching the saved one
+      var q = new URLSearchParams(location.search);
+      var theme = q.get('theme');
+      try { dark = theme === 'dark' || theme === 'light' ? theme === 'dark' : localStorage.getItem('stocks-theme') === 'dark'; } catch (e) {}
+      document.documentElement.classList.toggle('embed', q.get('embed') === '1');
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.style.backgroundColor = dark ? '#020617' : '#f8fafc';
     })();
