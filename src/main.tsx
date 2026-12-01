@@ -49,6 +49,12 @@ type Col = { key: string; label: string; group: string; fmt: CellFormat; tip: st
 
 const DASH = '–'; // placeholder for null / unavailable values, never 0
 const THEME_KEY = 'stocks-theme';
+// Embed mode (accounts' Fundamentals window, owner 2026-12-01: "make Stocks ticker page embed mode for the fundamentals
+// window"): ?embed=1 with #ticker=<T> shows only the ticker page over the whole frame, which never closes (the window
+// around it has its own ✕); ?theme=dark|light is its theme, the saved theme is not changed
+const PAGE_QUERY = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+const EMBED = PAGE_QUERY.get('embed') === '1';
+const EMBED_THEME = PAGE_QUERY.get('theme') === 'dark' || PAGE_QUERY.get('theme') === 'light' ? PAGE_QUERY.get('theme') : null;
 const SELECTED_KEY = 'stocks-selected';
 const BLACKLIST_KEY = 'stocks-blacklisted';
 const CLEAR_CHOICES_KEY = 'stocks-clear-choices'; // what the Clear dialog had ticked at the last OK (not reset by Clear itself)
@@ -4834,6 +4840,7 @@ function openTickerPage(ticker: string, tab = ''): void {
 }
 
 function closeTickerPage(): void {
+  if (EMBED) return;
   tickerPage.ticker = null;
   el.tickerPage.hidden = true;
 }
@@ -5760,7 +5767,7 @@ function init(): void {
   restoreSimilar();
   restoreResearch();
   applySortForTab(state.activeTab);
-  applyTheme(lsGet(THEME_KEY) === 'dark');
+  applyTheme(EMBED_THEME ? EMBED_THEME === 'dark' : lsGet(THEME_KEY) === 'dark');
   bindEvents();
   bindScreenerEvents();
   bindTickerPageEvents();

@@ -420,6 +420,11 @@
 .tp-open{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .tp-open:hover,.tp-open:focus-visible{text-decoration:underline;outline:none}
 .tp-card{width:min(80rem,100%)}
+/* embed mode (?embed=1, accounts' Fundamentals window): only the ticker page, the whole frame, no backdrop, no ✕ */
+html.embed main,html.embed footer{display:none}
+html.embed #ticker-page{padding:0;background:transparent}
+html.embed .tp-card{width:100%;border:0;border-radius:0;box-shadow:none}
+html.embed #tp-close{display:none}
 .tp-tabs{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .tp-tabs button{font-size:.8125rem;font-weight:500;padding:.3rem .65rem;border-radius:9999px;border:1px solid #e2e8f0;background:#fff;color:#475569;cursor:pointer;white-space:nowrap}
 .tp-tabs button[aria-selected="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
