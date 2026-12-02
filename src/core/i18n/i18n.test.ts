@@ -21,6 +21,15 @@ describe('i18n', () => {
     expect(createI18n({ storage }).getLocale()).toBe('ru');
   });
 
+  test('showIn changes this page only (the embed mode), the saved choice stays', () => {
+    const storage = memory({ [LOCALE_STORAGE_KEY]: 'ru' });
+    const i18n = createI18n({ storage });
+    expect(i18n.showIn('en')).toBe('en');
+    expect(i18n.t('screener.reset')).toBe('Reset');
+    expect(storage.data[LOCALE_STORAGE_KEY]).toBe('ru');
+    expect(i18n.showIn('xx')).toBe('en'); // an unknown one changes nothing
+  });
+
   test('a missing key or locale falls back to English, an unknown key shows the key', () => {
     const i18n = createI18n({ storage: null, dictionaries: { en: { a: 'A', b: 'B {x}' }, ru: { a: 'А' } } });
     i18n.setLocale('ru');

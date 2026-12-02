@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-import { format, getLocale, Params, pick, setLocale, t } from './core/i18n';
+import { format, getLocale, Params, pick, setLocale, showIn, t } from './core/i18n';
 import { groupMetrics, isNumericMetric, MetricDef, REGISTRY } from './core/metrics';
 import {
   createUniverse, normalizeTicker, isReitIndustry, stockRow, Universe, feedMineSet, businessType, dilutionFlags, isNotApplicable, notApplicableReason, BUSINESS_RULES,
@@ -51,10 +51,12 @@ const DASH = '–'; // placeholder for null / unavailable values, never 0
 const THEME_KEY = 'stocks-theme';
 // Embed mode (accounts' Fundamentals window, owner 2026-12-01: "make Stocks ticker page embed mode for the fundamentals
 // window"): ?embed=1 with #ticker=<T> shows only the ticker page over the whole frame, which never closes (the window
-// around it has its own ✕); ?theme=dark|light is its theme, the saved theme is not changed
+// around it has its own ✕); ?theme=dark|light is its theme and ?lang=en|ru its language (owner 2026-12-02: "why we see
+// russian lang on opened modal when our lang is en?"), the saved theme and language are not changed
 const PAGE_QUERY = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 const EMBED = PAGE_QUERY.get('embed') === '1';
 const EMBED_THEME = PAGE_QUERY.get('theme') === 'dark' || PAGE_QUERY.get('theme') === 'light' ? PAGE_QUERY.get('theme') : null;
+if (EMBED && PAGE_QUERY.get('lang')) showIn(PAGE_QUERY.get('lang') ?? '');
 const SELECTED_KEY = 'stocks-selected';
 const BLACKLIST_KEY = 'stocks-blacklisted';
 const CLEAR_CHOICES_KEY = 'stocks-clear-choices'; // what the Clear dialog had ticked at the last OK (not reset by Clear itself)
