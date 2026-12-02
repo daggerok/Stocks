@@ -38,7 +38,7 @@ export function format(text: string, params?: Params): string {
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : whole));
 }
 
-export type I18n = { t(key: string, params?: Params): string; getLocale(): Locale; setLocale(locale: string): Locale };
+export type I18n = { t(key: string, params?: Params): string; getLocale(): Locale; setLocale(locale: string): Locale; showIn(locale: string): Locale };
 
 export function createI18n(options: { storage?: KeyValueStorage | null; dictionaries?: Dictionaries } = {}): I18n {
   const storage = options.storage === undefined ? browserStorage() : options.storage;
@@ -57,6 +57,11 @@ export function createI18n(options: { storage?: KeyValueStorage | null; dictiona
       if (storage) storage.setItem(LOCALE_STORAGE_KEY, locale);
       return locale;
     },
+    // this page only, the saved choice untouched (the embed mode takes the language of the page around it)
+    showIn(next) {
+      if (isLocale(next)) locale = next;
+      return locale;
+    },
   };
 }
 
@@ -64,6 +69,7 @@ const shared = createI18n();
 export const t = (key: string, params?: Params): string => shared.t(key, params);
 export const getLocale = (): Locale => shared.getLocale();
 export const setLocale = (locale: string): Locale => shared.setLocale(locale);
+export const showIn = (locale: string): Locale => shared.showIn(locale);
 
 /** Picks the text of a `{ en, ru }` pair (registry and preset texts) with the same English fallback */
 export const pick = (text: { en: string; ru?: string } | undefined, locale: Locale = getLocale()): string =>
