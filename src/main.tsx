@@ -5,7 +5,7 @@ import {
   createUniverse, normalizeTicker, isReitIndustry, stockRow, Universe, feedMineSet, businessType, dilutionFlags, isNotApplicable, notApplicableReason, BUSINESS_RULES,
   cleanTickers, groupName, groupsOf, peersKey, setGroup,
 } from './core/screener';
-import { createScreenerUi, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
+import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
   cents, dcf, DCF_DEFAULTS, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DcfDoc, dcfDocText, DcfFeedInputs, DcfInput, dcfInputsFromMeta, DcfResult, defaultGrowth, EPS_SOURCES, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
@@ -5177,8 +5177,8 @@ function researchToolsHtml(kind: ResearchKind, ticker: string): string {
   return `<span class="scr-ed-actions">
     ${where ? `<span class="scr-muted">${escapeHtml(where)}</span>` : ''}
     ${record.exported ? '' : `<span class="scr-flag" data-research-flag="${kind}" title="${escapeHtml(t('screener.notExported.tip'))}">${escapeHtml(t('screener.notExported'))}</span>`}
-    <button type="button" class="dd-act" data-tp-act="research-export" data-kind="${kind}" title="${escapeHtml(t('research.export.tip', { file, folder }))}">${escapeHtml(t('research.export', { file }))}</button>
-    <label class="dd-act scr-import" title="${escapeHtml(t('research.import.tip', { file }))}">${escapeHtml(t('research.import'))}<input type="file" data-research-import="${kind}" accept="${kind === 'notes' ? '.md,text/markdown,text/plain' : '.json,application/json'}" hidden /></label>
+    ${iconButtonHtml('export', t('research.export.tip', { file, folder }), `data-tp-act="research-export" data-kind="${kind}"`)}
+    ${iconFileHtml('import', t('research.import.tip', { file }), `<input type="file" data-research-import="${kind}" accept="${kind === 'notes' ? '.md,text/markdown,text/plain' : '.json,application/json'}" hidden />`)}
     ${record.source === 'browser' ? `<button type="button" class="dd-act" data-tp-act="research-delete" data-kind="${kind}" title="${escapeHtml(t('research.delete.tip'))}">${escapeHtml(t('research.delete'))}</button>` : ''}
   </span>`;
 }

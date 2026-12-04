@@ -30,6 +30,11 @@
 .scr-chip-and{font-size:.75rem;color:#94a3b8;font-style:italic;font-weight:400}
 .scr-tools{display:inline-flex;gap:.375rem;margin-left:auto}
 .scr-import{cursor:pointer}
+/* Export and Import as icons (src/core/screener-ui/icons.ts, owner 2026-12-04): a 30 px square of the small action buttons with an 18 px
+   tray drawing, the word in the tooltip; on a touch screen an invisible 44 px hit area */
+.dd-act.scr-icon{display:inline-flex;align-items:center;justify-content:center;position:relative;width:1.875rem;height:1.875rem;padding:0;border-radius:.5rem;line-height:1}
+.scr-icon-svg{display:block;width:1.125rem;height:1.125rem;flex:none;pointer-events:none}
+@media (pointer:coarse){.dd-act.scr-icon::after{content:"";position:absolute;inset:-.4375rem}}
 .scr-muted{font-size:.75rem;color:#64748b}
 .scr-hint{margin:.5rem 0 0;font-size:.75rem;color:#94a3b8}
 .scr-error{font-size:.75rem;color:#e11d48}
@@ -147,8 +152,8 @@
 }
 .scr-tools>[data-act="clear"]{width:7.5rem}
 .scr-tools>[data-act="peers"]{width:9rem}
-.scr-tools>.scr-import{width:5.5rem}
 .scr-tools>*{text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scr-tools>.scr-icon{overflow:visible}
 .scr-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:.375rem;margin-top:.5rem}
 .scr-chips-sep{grid-template-columns:2.25rem repeat(auto-fill,minmax(15rem,1fr))}
 .scr-chips-sep>.scr-sep{align-self:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
