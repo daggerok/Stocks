@@ -17,6 +17,10 @@ import {
   presetFileText, presetKey, PresetResult, RELATIVE_SCOPES, samePreset, Scope, SCOPES, setGroup, uniqueId, Universe, validatePreset, withPickers, withVariant,
   BUSINESS_RULES, BUSINESS_TYPES, isNotApplicable,
 } from '../screener';
+import { iconButtonHtml, iconFileHtml } from './icons';
+
+export { iconButtonHtml, iconFileHtml, iconSvg } from './icons';
+export type { IconName } from './icons';
 
 export type ChipMode = 'in' | 'out';
 export type TypeFilter = 'stock' | 'etf' | 'all';
@@ -622,7 +626,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
       <span class="scr-ed-actions">
         ${isDraft ? `<button type="button" class="dd-act" data-act="reset">${escapeHtml(t('screener.reset'))}</button>` : ''}
         ${saveButton}
-        <button type="button" class="dd-act" data-act="export" title="${escapeHtml(t('screener.export.tip', { file: presetFileName(p) }))}">${escapeHtml(t('screener.export'))}</button>
+        ${iconButtonHtml('export', t('screener.export.tip', { file: presetFileName(p) }), 'data-act="export"')}
         <button type="button" class="dd-act" data-act="share" title="${escapeHtml(t('screener.share.tip'))}">${escapeHtml(t('screener.share'))}</button>
         ${own && scr.browserOwn.some(b => b.id === id) ? `<button type="button" class="dd-act" data-act="delete-preset" title="${escapeHtml(t('screener.deletePreset.tip'))}">${escapeHtml(t('screener.deletePreset'))}</button>` : ''}
       </span>
@@ -874,7 +878,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
       <span class="scr-side scr-tools">
         ${chosen ? `<button type="button" class="dd-act" data-act="clear" title="${escapeHtml(t('screener.clear.tip'))}">${escapeHtml(t('screener.clear'))}</button>` : ''}
         ${peersShown ? `<button type="button" class="dd-act" data-act="peers" aria-expanded="${scr.peersOpen}" title="${escapeHtml(t('peers.button.tip'))}">${escapeHtml(t('peers.button'))} (${Object.keys(scr.peers).length})${peersAreExported() ? '' : '<span class="scr-dot"></span>'}</button>` : ''}
-        <label class="dd-act scr-import" title="${escapeHtml(t('screener.import.tip'))}">${escapeHtml(t('screener.import'))}<input type="file" id="scr-import-input" accept=".json,application/json" multiple hidden /></label>
+        ${iconFileHtml('import', t('screener.import.tip'), '<input type="file" id="scr-import-input" accept=".json,application/json" multiple hidden />')}
       </span>
     </div>
     <div id="scr-body" class="scr-body"${collapsed ? ' hidden' : ''}>
@@ -1129,8 +1133,8 @@ export function createScreenerUi(host: ScreenerUiHost) {
       <strong>${escapeHtml(t('peers.title'))}</strong>
       ${peersAreExported() ? '' : `<span class="scr-flag" title="${escapeHtml(t('peers.notExported.tip'))}">${escapeHtml(t('screener.notExported'))}</span>`}
       <span class="scr-ed-actions">
-        <button type="button" class="dd-act" data-act="peer-export" title="${escapeHtml(t('peers.export.tip'))}">${escapeHtml(t('peers.export'))}</button>
-        <label class="dd-act scr-import" title="${escapeHtml(t('peers.import.tip'))}">${escapeHtml(t('peers.import'))}<input type="file" id="scr-peers-import" accept=".json,application/json" hidden /></label>
+        ${iconButtonHtml('export', t('peers.export.tip'), 'data-act="peer-export"')}
+        ${iconFileHtml('import', t('peers.import.tip'), '<input type="file" id="scr-peers-import" accept=".json,application/json" hidden />')}
         <button type="button" class="dd-act" data-act="peer-close">${escapeHtml(t('peers.close'))}</button>
       </span>
     </div>
