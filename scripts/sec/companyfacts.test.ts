@@ -214,3 +214,21 @@ describe('sec companyfacts: debt-free issuers (N13)', () => {
     expect(parseCompanyFacts(old)?.ttm.debt).toBe(0);
   });
 });
+
+describe('sec companyfacts: total revenue tag', () => {
+  test('RegulatedAndUnregulatedOperatingRevenue (NextEra) wins over the contract revenue note; a company without it keeps its tag', () => {
+    const usd = (list: unknown[]) => ({ units: { USD: list } });
+    const nee = { facts: { 'us-gaap': {
+      RegulatedAndUnregulatedOperatingRevenue: usd([K(...FY25, 27410000000), K(...FY24, 24750000000)]),
+      RevenueFromContractWithCustomerExcludingAssessedTax: usd([K(...FY25, 25800000000)]), // the contract note only, no 2024 value
+    } } };
+    const secNee = parseCompanyFacts(nee);
+    if (!secNee) throw new Error('no SEC layer');
+    expect(column(secNee.fy, 'revenue')[secNee.fy.end.indexOf('2025-09-27')]).toBe(27410000000);
+    expect(column(secNee.fy, 'revenue')[secNee.fy.end.indexOf('2024-09-28')]).toBe(24750000000);
+    const other = { facts: { 'us-gaap': { RevenueFromContractWithCustomerExcludingAssessedTax: usd([K(...FY25, 25800000000)]) } } };
+    const secOther = parseCompanyFacts(other);
+    if (!secOther) throw new Error('no SEC layer');
+    expect(column(secOther.fy, 'revenue')[secOther.fy.end.indexOf('2025-09-27')]).toBe(25800000000);
+  });
+});
