@@ -199,7 +199,15 @@
           <nav id="tp-tabs" class="tp-tabs" role="tablist"></nav>
           <button type="button" id="tp-close" class="guide-close" title="Close" aria-label="Close" data-i18n-title="Close" data-i18n-aria="Close">✕</button>
         </div>
-        <div id="tp-body" class="guide-body themed-scroll"></div>
+        <div id="tp-body" class="guide-body themed-scroll">
+          <div id="tp-content"></div>
+          <!-- the SEC charts of the fundamentals app on the Overview tab: outside #tp-content, so a redraw never reloads its frame -->
+          <section id="tp-fundamentals" class="tp-section" data-tp-section="fundamentals" hidden>
+            <h3><span id="tp-fundamentals-title">SEC fundamentals</span> <a id="tp-fundamentals-open" class="tp-fund-open" target="_blank" rel="noopener">↗</a></h3>
+            <p id="tp-fundamentals-loading" class="scr-muted"></p>
+            <iframe id="tp-fundamentals-frame" class="tp-fund-frame" title="SEC fundamentals" loading="lazy"></iframe>
+          </section>
+        </div>
       </div>
     </div>
     <script>document.getElementById('footer-year').textContent = String(new Date().getFullYear());</script>
