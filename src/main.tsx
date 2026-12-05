@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { chartScale, ChartSeries, longRunSeries, peerRow, peerTickers, statementTable, STATEMENTS } from './core/ticker';
+import { chartScale, ChartSeries, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsPageUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -367,6 +367,12 @@ const el = {
   tickerPageTabs: byId('tp-tabs'),
   tickerPageClose: byId('tp-close'),
   tickerPageBody: byId('tp-body'),
+  tickerPageContent: byId('tp-content'),
+  tickerPageFundamentals: byId('tp-fundamentals'),
+  tickerPageFundamentalsTitle: byId('tp-fundamentals-title'),
+  tickerPageFundamentalsOpen: byId('tp-fundamentals-open'),
+  tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
+  tickerPageFundamentalsFrame: byId('tp-fundamentals-frame'),
 };
 
 type AppState = {
@@ -4306,6 +4312,7 @@ function bindEvents(): void {
     const dark = !document.documentElement.classList.contains('dark');
     lsSet(THEME_KEY, dark ? 'dark' : 'light');
     applyTheme(dark);
+    if (tickerPage.ticker && !el.tickerPage.hidden) renderTickerPage();
   });
 
   // The query is stored at once; the table is rebuilt after a short pause in typing, under the spinner (a rebuild costs 0.1-0.8 s at 1000+ mounted rows).
@@ -4841,6 +4848,63 @@ function openTickerPage(ticker: string, tab = ''): void {
   el.tickerPageClose.focus();
 }
 
+// ---- SEC charts of the fundamentals app under the Overview tab (core/ticker FUNDAMENTALS_*) ----
+// One frame, outside #tp-content, so a redraw of the tab never reloads it; it waits invisible over the page colours until
+// the embedded page reports its height (no white while it loads, owner 2026-12-04), and the section goes away for a
+// company the published cache does not hold or the embedded page says it has no data for
+const fundamentalsEmbed: { tickers: Set<string> | null; asked: boolean; missing: Record<string, boolean>; src: string } = { tickers: null, asked: false, missing: {}, src: '' };
+
+function askFundamentalsTickers(): void {
+  if (fundamentalsEmbed.asked) return;
+  fundamentalsEmbed.asked = true;
+  fetch(FUNDAMENTALS_INDEX)
+    .then(r => (r.ok ? r.json() : null))
+    .then(json => { fundamentalsEmbed.tickers = fundamentalsTickers(json); })
+    .catch(() => { fundamentalsEmbed.tickers = new Set<string>(); })
+    .then(() => { if (tickerPage.ticker && !el.tickerPage.hidden) renderTickerPage(); });
+}
+
+function renderFundamentalsEmbed(on: boolean): void {
+  const ticker = tickerPage.ticker;
+  if (on) askFundamentalsTickers();
+  const list = fundamentalsEmbed.tickers;
+  const shown = !!(on && ticker && list && list.has(ticker) && !fundamentalsEmbed.missing[ticker]);
+  el.tickerPageFundamentals.hidden = !shown;
+  if (!shown || !ticker) return;
+  el.tickerPageFundamentalsTitle.textContent = t('tp.fundamentals');
+  el.tickerPageFundamentalsOpen.href = fundamentalsPageUrl(ticker);
+  el.tickerPageFundamentalsOpen.title = t('tp.fundamentalsOpen');
+  el.tickerPageFundamentalsOpen.setAttribute('aria-label', t('tp.fundamentalsOpen'));
+  const dark = document.documentElement.classList.contains('dark');
+  const src = fundamentalsEmbedUrl(ticker, dark, getLocale());
+  if (src === fundamentalsEmbed.src) return;
+  fundamentalsEmbed.src = src;
+  const frame = el.tickerPageFundamentalsFrame;
+  frame.style.opacity = '0';
+  frame.style.height = '';
+  frame.style.colorScheme = dark ? 'dark' : 'light';
+  frame.title = t('tp.fundamentals');
+  el.tickerPageFundamentalsLoading.hidden = false;
+  el.tickerPageFundamentalsLoading.textContent = t('tp.fundamentalsLoading', { ticker });
+  frame.src = src;
+}
+
+// the embedded page's own messages only: its height, or that it has nothing for the ticker
+window.addEventListener('message', event => {
+  const frame = el.tickerPageFundamentalsFrame;
+  if (event.source !== frame.contentWindow) return;
+  const message = readFundamentalsMessage(event.data);
+  if (!message) return;
+  if (message.kind === 'height') {
+    frame.style.height = `${message.height}px`;
+    frame.style.opacity = '1';
+    el.tickerPageFundamentalsLoading.hidden = true;
+  } else {
+    fundamentalsEmbed.missing[message.ticker || String(tickerPage.ticker)] = true;
+    el.tickerPageFundamentals.hidden = true;
+  }
+});
+
 function closeTickerPage(): void {
   if (EMBED) return;
   tickerPage.ticker = null;
@@ -4912,7 +4976,8 @@ function renderTickerPage(): void {
   el.tickerPageClose.setAttribute('aria-label', t('tp.close'));
   el.tickerPageTabs.innerHTML = TICKER_PAGE_TABS.map(tab => `<button type="button" role="tab" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
   if (index === undefined || !s) {
-    el.tickerPageBody.innerHTML = `<p class="scr-muted">${escapeHtml(t('tp.noStock', { ticker }))}</p>`;
+    el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t('tp.noStock', { ticker }))}</p>`;
+    renderFundamentalsEmbed(false);
     return;
   }
   const scroll = el.tickerPageBody.scrollTop;
@@ -4931,7 +4996,8 @@ function renderTickerPage(): void {
   else if (tab === 'dcf') body = dcfTabHtml(ticker, index, meta);
   else if (tab === 'tam') body = message + tamTabHtml(ticker, meta);
   else if (tab === 'notes') body = message + notesTabHtml(ticker, meta);
-  el.tickerPageBody.innerHTML = body;
+  el.tickerPageContent.innerHTML = body;
+  renderFundamentalsEmbed(ready && tab === 'overview');
   el.tickerPageBody.scrollTop = scroll;
   if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && typeof again.focus === 'function') again.focus(); }
 }

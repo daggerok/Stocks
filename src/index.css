@@ -430,6 +430,11 @@ html.embed #tp-close{display:none}
 .tp-tabs button[aria-selected="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
 .tp-section{margin-bottom:1rem}
 .tp-section h3{font-size:.95rem;font-weight:700;margin:0 .5rem 0 0}
+/* the SEC charts of the fundamentals app on the Overview tab: one frame as tall as its page says, invisible until then */
+#tp-fundamentals > h3{margin:.9rem 0 .4rem}
+.tp-fund-open{color:#2563eb;text-decoration:none}
+.tp-fund-open:hover{text-decoration:underline}
+.tp-fund-frame{display:block;width:100%;height:24rem;border:0;background:transparent;transition:opacity .15s ease-in}
 .tp-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .6rem;margin-bottom:.4rem}
 .tp-custom{width:22rem}
 .tp-table-wrap{max-height:none}

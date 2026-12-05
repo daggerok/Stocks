@@ -216,3 +216,38 @@ export function peerTickers(x: string, groups: Record<string, string[]>, rows: J
   const others = rows.filter((r) => r.industry === industry && r.ticker !== x).sort((a, b) => capOf(b) - capOf(a)).map((r) => String(r.ticker));
   return { tickers: [x].concat(others.slice(0, limit - 1)), basis: 'industry', group: null };
 }
+
+// ---- SEC charts of the fundamentals app on the Overview tab ----
+// owner 2026-12-04: "on our overview page I want to in addition fetch and show data from my fundamentals gh repo ...
+// similarly to how we render data from Stocks/ETFs": the fundamentals app has an embed mode like the Stocks ticker page
+// in accounts, so its charts and calculations stay in one place; the Overview tab frames it for the companies its
+// published cache holds (data/fundamentals/index.json, a few hundred) and sizes the frame by the height it reports
+
+export const FUNDAMENTALS_URL = 'https://daggerok.github.io/fundamentals/';
+/** the tickers of the published cache, `{ files: ["AAPL", "BRK-B", ...] }`, the same dash spelling as Stocks */
+export const FUNDAMENTALS_INDEX = `${FUNDAMENTALS_URL}data/fundamentals/index.json`;
+
+/** the published tickers out of the cache's index.json, upper case; anything else gives none */
+export function fundamentalsTickers(json: unknown): Set<string> {
+  const files = json && typeof json === 'object' ? (json as { files?: unknown }).files : null;
+  return new Set(Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && f.length > 0).map(f => f.toUpperCase()) : []);
+}
+
+/** the embed mode of the fundamentals app for one ticker: annual charts, this page's theme and language */
+export const fundamentalsEmbedUrl = (ticker: string, dark: boolean, lang: string): string =>
+  `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&embed=1&theme=${dark ? 'dark' : 'light'}&lang=${lang === 'ru' ? 'ru' : 'en'}`;
+
+/** the same company on the fundamentals app itself, for its link in a new tab */
+export const fundamentalsPageUrl = (ticker: string): string => `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&p=Y&v=C`;
+
+export type FundamentalsMessage = { kind: 'height'; ticker: string; height: number } | { kind: 'missing'; ticker: string };
+
+/** a message of the embedded fundamentals page: its content height, or that it has no data for the ticker */
+export function readFundamentalsMessage(data: unknown): FundamentalsMessage | null {
+  if (!data || typeof data !== 'object') return null;
+  const m = data as { type?: unknown; ticker?: unknown; height?: unknown };
+  const ticker = typeof m.ticker === 'string' ? m.ticker.toUpperCase() : '';
+  if (m.type === 'fundamentals:height' && typeof m.height === 'number' && Number.isFinite(m.height) && m.height > 0) return { kind: 'height', ticker, height: Math.ceil(m.height) };
+  if (m.type === 'fundamentals:missing') return { kind: 'missing', ticker };
+  return null;
+}

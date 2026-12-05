@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { chartScale, longRunSeries, peerRow, peerTickers, statementTable, yoyChange } from '.';
+import { chartScale, fundamentalsEmbedUrl, fundamentalsPageUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
 
 // a SEC layer in the meta.json shape: arrays by field, newest first, plus TTM
 const META = {
@@ -63,5 +63,20 @@ describe('ticker', () => {
     expect(peerTickers('V', { cards: ['V', 'MA', 'PYPL'] }, rows)).toEqual({ tickers: ['V', 'MA'], basis: 'group', group: 'cards' });
     expect(peerTickers('COF', {}, rows, 3)).toEqual({ tickers: ['COF', 'V', 'MA'], basis: 'industry', group: null });
     expect(peerTickers('ZZZ', {}, rows).basis).toBe('none');
+  });
+
+  test('fundamentals: the published tickers, the embed and page links, and the messages of the embedded page', () => {
+    expect(Array.from(fundamentalsTickers({ files: ['AAPL', 'brk-b', 3, ''] }))).toEqual(['AAPL', 'BRK-B']);
+    expect(fundamentalsTickers(null).size).toBe(0);
+    expect(fundamentalsTickers({ files: 'AAPL' }).size).toBe(0);
+    expect(fundamentalsEmbedUrl('BRK-B', true, 'ru')).toBe('https://daggerok.github.io/fundamentals/?t=BRK-B&embed=1&theme=dark&lang=ru');
+    expect(fundamentalsEmbedUrl('NFLX', false, 'de')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&embed=1&theme=light&lang=en');
+    expect(fundamentalsPageUrl('NFLX')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&p=Y&v=C');
+    expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'nflx', height: 1234.2 })).toEqual({ kind: 'height', ticker: 'NFLX', height: 1235 });
+    expect(readFundamentalsMessage({ type: 'fundamentals:missing', ticker: 'SPY' })).toEqual({ kind: 'missing', ticker: 'SPY' });
+    expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'NFLX', height: 0 })).toBeNull();
+    expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'NFLX', height: '9' })).toBeNull();
+    expect(readFundamentalsMessage('fundamentals:missing')).toBeNull();
+    expect(readFundamentalsMessage({ type: 'other' })).toBeNull();
   });
 });
