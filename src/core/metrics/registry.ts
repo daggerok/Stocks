@@ -981,6 +981,101 @@ const SEC_DERIVED: MetricDef[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// own valuation (valuation data audit 2026-12-05, PR 2): yields and share-based compensation from the SEC layer, computed by the
+// updater (scripts/metrics/valuation.ts)
+
+const SBC_NULL: Text = {
+  en: 'the company does not tag share-based compensation (cash flow line ShareBasedCompensation, else AllocatedShareBasedCompensationExpense; IFRS: AdjustmentsForSharebasedPayments), or the market cap or free cash flow input is missing; banks and insurers have no value',
+  ru: 'компания не размечает компенсацию акциями (строка денежного потока ShareBasedCompensation, иначе AllocatedShareBasedCompensationExpense; IFRS: AdjustmentsForSharebasedPayments) либо нет капитализации или свободного денежного потока; у банков и страховых значения нет',
+};
+const OWN_NOTE: Text = {
+  en: 'Banks and insurers have no free cash flow in a meaningful sense, so the value is empty for them. A TTM that is a stale fiscal year of an issuer without quarterly XBRL is empty too',
+  ru: 'У банков и страховых свободный денежный поток не имеет смысла, поэтому значение пусто. Пусто и тогда, когда TTM - устаревший финансовый год эмитента без квартального XBRL',
+};
+
+const OWN_VALUATION: MetricDef[] = [
+  def({
+    id: 'fcfYield', name: { en: 'FCF yield', ru: 'Доходность FCF' }, formula: '(operating cash flow - capex) / market cap × 100, TTM (SEC 10-K and 10-Q)',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'higher-is-better', thresholds: { good: 5 },
+    nullWhen: { en: 'operating cash flow, capex or market cap is missing, or the market cap is not positive', ru: 'нет операционного денежного потока, капзатрат или капитализации либо капитализация не положительна' }, sectorNotes: OWN_NOTE,
+    short: { en: 'Free cash flow as a share of the company price', ru: 'Свободный денежный поток как доля цены компании' },
+    guide: {
+      en: 'FCF yield is the free cash flow of the last twelve months (operating cash flow minus capex, from the SEC filings) divided by the market cap: the cash the business makes per dollar you pay for the whole company. It is the inverse of P/FCF. Above 5% is a cash-rich price, below 2% asks for strong growth. It still treats pay in shares as free: compare it with the yield after share-based compensation',
+      ru: 'Доходность FCF - свободный денежный поток за последние двенадцать месяцев (операционный поток минус капзатраты, по отчётности SEC), делённый на капитализацию: сколько денег бизнес зарабатывает на доллар, который ты платишь за всю компанию. Это величина, обратная P/FCF. Выше 5% - цена с запасом денег, ниже 2% - нужен сильный рост. Она всё ещё считает оплату акциями бесплатной: сравни её с доходностью после компенсации акциями',
+    },
+  }),
+  def({
+    id: 'sbcToFcf', name: { en: 'SBC / FCF', ru: 'SBC / FCF' }, formula: 'share-based compensation / (operating cash flow - capex) × 100, TTM (SEC)',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'lower-is-better', thresholds: { good: 10, bad: 20 },
+    nullWhen: { en: `${SBC_NULL.en}; free cash flow is not positive`, ru: `${SBC_NULL.ru}; свободный денежный поток не положителен` }, sectorNotes: OWN_NOTE,
+    short: { en: 'How much of free cash flow is paid out in shares', ru: 'Какая доля свободного денежного потока выплачена акциями' },
+    guide: {
+      en: 'Share-based compensation is real pay that does not leave the bank account: the company pays staff in new shares, so owners are diluted instead of cash being spent. This ratio sets that pay against free cash flow. Among industrial companies with an SBC tag the median is about 12%, above 20% is heavy, and a few (Amazon, Snowflake) pay more in shares than they earn in free cash',
+      ru: 'Компенсация акциями - настоящая оплата труда, которая не уходит со счёта: компания платит сотрудникам новыми акциями, и вместо расхода денег разводняются владельцы. Показатель сравнивает эту оплату со свободным денежным потоком. У промышленных компаний с тегом SBC медиана около 12%, выше 20% - много, а некоторые (Amazon, Snowflake) платят акциями больше, чем зарабатывают свободных денег',
+    },
+  }),
+  def({
+    id: 'sbcToRevenue', name: { en: 'SBC / revenue', ru: 'SBC / выручка' }, formula: 'share-based compensation / revenue × 100, TTM (SEC)',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'lower-is-better', thresholds: { good: 3, bad: 10 },
+    nullWhen: { en: `${SBC_NULL.en}; revenue is not positive`, ru: `${SBC_NULL.ru}; выручка не положительна` }, sectorNotes: OWN_NOTE,
+    short: { en: 'Pay in shares as a share of sales', ru: 'Оплата акциями как доля продаж' },
+    guide: {
+      en: 'Share-based compensation over revenue shows how much of each sales dollar is paid to staff in stock. Mature companies sit near 1% to 3%, software and young growth companies often 10% to 25%. Unlike the ratio to free cash flow it still works when free cash flow is small or negative',
+      ru: 'Компенсация акциями к выручке показывает, какая часть каждого доллара продаж выплачена сотрудникам акциями. У зрелых компаний около 1-3%, у софтверных и молодых растущих часто 10-25%. В отличие от доли в свободном денежном потоке, показатель работает и тогда, когда свободный поток мал или отрицателен',
+    },
+  }),
+  def({
+    id: 'fcfAfterSbcYield', name: { en: 'FCF yield after SBC', ru: 'Доходность FCF после SBC' }, formula: '(operating cash flow - capex - share-based compensation) / market cap × 100, TTM (SEC)',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'higher-is-better', thresholds: { good: 4 }, nullWhen: SBC_NULL, sectorNotes: OWN_NOTE,
+    short: { en: 'Free cash yield once pay in shares is counted as a cost', ru: 'Доходность свободных денег, если оплату акциями считать расходом' },
+    guide: {
+      en: 'The same yield as FCF yield, but share-based compensation is subtracted from the free cash flow, as if the company paid its staff in cash and then sold new shares. It is the honest yield for companies that pay heavily in stock. There is no fallback to the plain FCF yield: without an SBC tag the cell stays empty so a missing tag is never read as zero pay',
+      ru: 'Та же доходность, что и доходность FCF, но компенсация акциями вычтена из свободного денежного потока, будто компания платила сотрудникам деньгами и потом продавала новые акции. Это честная доходность для компаний, которые много платят акциями. Запасного значения нет: без тега SBC ячейка пуста, чтобы отсутствие тега не читалось как нулевая оплата',
+    },
+  }),
+  def({
+    id: 'netBuybackYield', name: { en: 'Net buyback yield', ru: 'Чистая доходность выкупов' }, formula: '(buybacks + tax withheld on vested shares - stock issued) / market cap × 100, TTM (SEC); a missing part counts 0',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'higher-is-better', thresholds: { good: 2 },
+    nullWhen: { en: 'neither buybacks nor stock issuance is tagged, or the market cap is missing; banks and insurers have no value', ru: 'не размечены ни выкупы, ни выпуск акций, либо нет капитализации; у банков и страховых значения нет' },
+    short: { en: 'Cash spent on buying back shares minus cash raised by issuing them', ru: 'Деньги на выкуп акций минус деньги от их выпуска' },
+    guide: {
+      en: 'Buybacks (PaymentsForRepurchaseOfCommonStock) plus the tax a company pays in cash on staff shares that vest, minus the cash it takes in from issuing stock and option exercises, over the market cap. Positive means the share count is being cut; negative means the company funds itself by selling shares. A buyback that only offsets share-based compensation shows up here as a small value next to a large SBC / FCF',
+      ru: 'Выкуп акций (PaymentsForRepurchaseOfCommonStock) плюс налог, который компания платит деньгами за вышедшие из ограничения акции сотрудников, минус деньги от выпуска акций и исполнения опционов, к капитализации. Плюс - число акций сокращается, минус - компания финансируется продажей акций. Выкуп, который лишь гасит компенсацию акциями, виден здесь малым значением рядом с большим SBC / FCF',
+    },
+  }),
+  def({
+    id: 'shareholderYield', name: { en: 'Shareholder yield', ru: 'Доходность акционеру' }, formula: '(dividends paid + buybacks + tax withheld on vested shares - stock issued) / market cap × 100, TTM (SEC); a missing part counts 0',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'higher-is-better', thresholds: { good: 4 },
+    nullWhen: { en: 'none of dividends paid, buybacks and stock issuance is tagged, or the market cap is missing; banks and insurers have no value', ru: 'не размечены ни дивиденды, ни выкупы, ни выпуск акций, либо нет капитализации; у банков и страховых значения нет' },
+    short: { en: 'Dividends plus net buybacks over the company price', ru: 'Дивиденды плюс чистые выкупы к цене компании' },
+    guide: {
+      en: 'All the cash returned to owners in the last twelve months: dividends paid plus the net buyback amount (see Net buyback yield), over the market cap. It is broader than the dividend yield for companies that return cash by buybacks. A negative value means the company raised more from share sales than it paid out. REITs often show a small or negative value because they issue stock to buy property',
+      ru: 'Все деньги, возвращённые владельцам за последние двенадцать месяцев: выплаченные дивиденды плюс чистый выкуп (см. чистую доходность выкупов) к капитализации. Шире дивидендной доходности для компаний, которые возвращают деньги выкупами. Отрицательное значение - компания привлекла продажей акций больше, чем выплатила. У REIT оно часто малое или отрицательное, потому что они выпускают акции для покупки недвижимости',
+    },
+  }),
+  def({
+    id: 'buybackToSbc', name: { en: 'Buyback / SBC', ru: 'Выкуп / SBC' }, formula: '(buybacks + tax withheld on vested shares) / share-based compensation, TTM (SEC)',
+    unit: 'ratio', basis: 'ttm', source: 'sec', direction: 'higher-is-better', thresholds: { good: 1.5, bad: 1 },
+    nullWhen: { en: 'share-based compensation is missing or not positive, or buybacks are not tagged; banks and insurers have no value', ru: 'компенсация акциями не размечена или не положительна, либо не размечены выкупы; у банков и страховых значения нет' },
+    short: { en: 'Does the buyback do more than offset pay in shares', ru: 'Больше ли выкуп, чем просто гашение оплаты акциями' },
+    guide: {
+      en: 'Cash spent on buybacks and on tax for vested shares, divided by the share-based compensation of the same period. Below 1 the buyback does not even offset the new shares given to staff, so the share count still grows (23 of 142 buyback companies in the audit). Well above 1 means the company really shrinks the count',
+      ru: 'Деньги на выкуп и на налог за вышедшие из ограничения акции, делённые на компенсацию акциями за тот же период. Ниже 1 выкуп не покрывает даже новые акции, выданные сотрудникам, и число акций продолжает расти (23 из 142 компаний с выкупами в аудите). Заметно выше 1 - компания действительно сокращает число акций',
+    },
+  }),
+  def({
+    id: 'acquisitionsToCfo3y', name: { en: 'Acquisitions / CFO 3Y', ru: 'Покупки компаний / CFO за 3 года' }, formula: 'sum of acquisitions (PaymentsToAcquireBusinessesNetOfCashAcquired) over the 3 latest fiscal years / sum of operating cash flow over the same years × 100; a year without the tag counts 0',
+    unit: 'percent', basis: 'fy', source: 'sec', direction: 'neutral',
+    nullWhen: { en: 'the acquisitions tag is missing in all 3 years, or the 3-year operating cash flow is not positive; banks and insurers have no value', ru: 'тег покупок компаний отсутствует во все 3 года либо операционный поток за 3 года не положителен; у банков и страховых значения нет' },
+    short: { en: 'How much of operating cash went into buying companies', ru: 'Какая доля операционных денег ушла на покупку компаний' },
+    guide: {
+      en: 'Free cash flow subtracts capex but not acquisitions, so a serial acquirer looks cheaper than the cash its growth really cost. This ratio sums the cash paid for businesses over three fiscal years and sets it against the operating cash flow of the same years. Above 30% means growth is partly bought; a value near 0 means organic growth. It is a flag for reading FCF, not a good or bad score',
+      ru: 'Свободный денежный поток вычитает капзатраты, но не покупки компаний, поэтому серийный покупатель выглядит дешевле, чем реально стоил его рост. Показатель суммирует деньги, уплаченные за бизнесы за три финансовых года, и сравнивает с операционным потоком тех же лет. Выше 30% - рост частично куплен, около 0 - органический рост. Это пометка для чтения FCF, а не оценка хорошо или плохо',
+    },
+  }),
+];
+
+// ---------------------------------------------------------------------------
 // estimates and own history (plan 1.4 and 1.5): Yahoo quoteSummary earningsTrend, the two PEGs (owner decision В7) and the
 // percentiles of the company's own 5-year monthly series, computed by the updater (scripts/metrics/estimates.ts, history.ts)
 
@@ -1719,7 +1814,7 @@ const BENCHMARK_METRICS: MetricDef[] = [
   }),
 ];
 
-const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS];
+const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...OWN_VALUATION, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS];
 
 const textCompanion = (base: MetricDef): MetricDef => def({
   id: `${base.id}Text`, name: { en: `${base.name.en} (text)`, ru: `${base.name.ru} (текст)` }, formula: `issuer display text of ${base.id}`,
