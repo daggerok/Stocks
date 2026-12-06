@@ -119,7 +119,7 @@ describe('dcf', () => {
     expect(defaultGrowth({ revenueGrowth3y: null, epsGrowth3y: 7.4 })).toEqual({ g1: 7, g2: 3.5 });
     expect(defaultGrowth(null)).toEqual({ g1: 5, g2: 2.5 });
     const meta = { fundamentals: { sec: { currency: 'USD', ttm: { end: '2026-09-30', cfo: 1000, capex: 400, revenue: 4000, epsDiluted: 2.5, sharesDiluted: 100, debt: 300, cash: 50, shortTermInvestments: null, netIncome: 250 } } } };
-    expect(dcfInputsFromMeta(meta, { metrics: { sharesOutstanding: 90 } })).toEqual({ fcf: 600, eps: 2.5, epsOperating: null, taxRate: null, netDebt: 250, sbc: null, claims: 0, impliedOk: true, shares: 100, capexToRevenue: 10, capexToCfo: 40, basis: 'SEC TTM to 2026-09-30', foreign: false });
+    expect(dcfInputsFromMeta(meta, { metrics: { sharesOutstanding: 90 } })).toEqual({ fcf: 600, eps: 2.5, epsOperating: null, taxRate: null, netDebt: 250, fcfAfterSbc: null, sbc: null, claims: 0, impliedOk: true, shares: 100, capexToRevenue: 10, capexToCfo: 40, basis: 'SEC TTM to 2026-09-30', foreign: false });
     // no EPS tag (V, owner answer N36): EPS = net income / the SEC diluted shares of all classes, said in the basis; never over
     // Yahoo's count (one class only), which stays only for the per-share value of the FCF flow
     const noEps = { fundamentals: { sec: { currency: 'USD', fy: { end: ['2026-09-30'], epsDiluted: [null], sharesDiluted: [5] as Array<number | null> }, ttm: { end: '2026-09-30', cfo: 10, capex: 1, revenue: 40, netIncome: 20, epsDiluted: null, sharesDiluted: null, debt: 2, cash: 1 } } } };
@@ -132,7 +132,7 @@ describe('dcf', () => {
     // an older feed without the SEC layer: the latest annual row, Yahoo shares
     const old = { financialCurrency: 'USD', fundamentals: { annual: [{ end: '2025-12-31', revenue: 1000, operatingCashFlow: 300, capex: -100, fcf: 200, eps: 3, debt: 50, cash: 20 }] } };
     expect(dcfInputsFromMeta({ fundamentals: { annual: [{ end: '2026-09-30', netIncome: 30, eps: null }] } }, { metrics: { sharesOutstanding: 10 } })).toMatchObject({ eps: 3, basis: 'fiscal year 2026-09-30; EPS = net income / shares' });
-    expect(dcfInputsFromMeta(old, { metrics: { sharesOutstanding: 10 } })).toEqual({ fcf: 200, eps: 3, epsOperating: null, taxRate: null, netDebt: 30, sbc: null, claims: null, impliedOk: false, shares: 10, capexToRevenue: 10, capexToCfo: (100 / 300) * 100, basis: 'fiscal year 2025-12-31', foreign: false });
+    expect(dcfInputsFromMeta(old, { metrics: { sharesOutstanding: 10 } })).toEqual({ fcf: 200, eps: 3, epsOperating: null, taxRate: null, netDebt: 30, fcfAfterSbc: null, sbc: null, claims: null, impliedOk: false, shares: 10, capexToRevenue: 10, capexToCfo: (100 / 300) * 100, basis: 'fiscal year 2025-12-31', foreign: false });
   });
 
   test('operating income after tax per share as the EPS flow base (owner answer N37)', () => {
@@ -153,11 +153,11 @@ describe('dcf', () => {
   });
 
   test('the edited DCF inputs as user-data/dcf/<T>.json: written, read back, broken files rejected (owner answer N39)', () => {
-    const doc = { schemaVersion: 1, ticker: 'GOOGL', epsSource: 'operating' as const, g1: 12, g2: 6, wacc: 9.5, terminalGrowth: 3, fcf: 7.3e10, eps: 19.15, epsOperating: 11.2, netDebt: -6e10, shares: 1.22e10 };
+    const doc = { schemaVersion: 1, ticker: 'GOOGL', epsSource: 'operating' as const, fcfSource: 'afterSbc' as const, g1: 12, g2: 6, wacc: 9.5, terminalGrowth: 3, fcf: 7.3e10, eps: 19.15, epsOperating: 11.2, netDebt: -6e10, claims: 2e9, shares: 1.22e10 };
     const text = dcfDocText(doc);
     expect(text.endsWith('\n')).toBe(true);
     expect(parseDcfDoc(text, 'GOOGL')).toEqual({ doc, errors: [] });
-    expect(parseDcfDoc(JSON.stringify({ schemaVersion: 1, ticker: 'GOOGL', g1: 1, g2: 1, wacc: 9, terminalGrowth: 2 }), 'GOOGL').doc).toMatchObject({ epsSource: 'reported', fcf: null, eps: null });
+    expect(parseDcfDoc(JSON.stringify({ schemaVersion: 1, ticker: 'GOOGL', g1: 1, g2: 1, wacc: 9, terminalGrowth: 2 }), 'GOOGL').doc).toMatchObject({ epsSource: 'reported', fcfSource: 'reported', claims: null, fcf: null, eps: null });
     expect(parseDcfDoc(text, 'V').errors).toEqual(['the file is for GOOGL, not V']);
     expect(parseDcfDoc(JSON.stringify({ ...doc, wacc: '9', epsSource: 'magic', shares: 'x' }), 'GOOGL').errors).toEqual(['epsSource must be one of reported, operating', 'wacc must be a number', 'shares must be a number or null']);
     expect(parseDcfDoc('{', 'GOOGL').errors[0]).toContain('not JSON');
@@ -229,5 +229,22 @@ describe('reverse dcf on the tab: the same rules as the published column', () =>
 
   test('a WACC at or below -100% makes no answer instead of a bound or a number', () => {
     expect(reverseDcf({ base: 100, wacc: -100, terminalGrowth: -110, netDebt: 0, target: 1000 })).toEqual({ g1: null, bound: null });
+  });
+
+  test('FCF after SBC from the feed: AAPL TTM cfo 111,482, capex 12,715, sbc 12,863 -> fcf 98,767, after SBC 85,904; no SBC tag -> null', () => {
+    const base = { currency: 'USD', ttm: { end: '2026-09-30', basis: 'q', cfo: 111482, capex: 12715, sbc: 12863, debt: 98000, cash: 54040, sharesDiluted: 15000 } };
+    const withSbc = dcfInputsFromMeta({ fundamentals: { sec: base } }, null);
+    expect([withSbc.fcf, withSbc.fcfAfterSbc, withSbc.sbc]).toEqual([98767, 85904, 12863]);
+    const noSbc = dcfInputsFromMeta({ fundamentals: { sec: { ...base, ttm: { ...base.ttm, sbc: null } } } }, null);
+    expect([noSbc.fcf, noSbc.fcfAfterSbc]).toEqual([98767, null]);
+  });
+
+  test('a doc without fcfSource reads as reported, an unknown fcfSource is rejected, an older file keeps its numbers (no claims -> null)', () => {
+    const old = { schemaVersion: 1, ticker: 'GOOGL', epsSource: 'reported', g1: 12, g2: 6, wacc: 9.5, terminalGrowth: 3, fcf: 7.3e10, eps: 19.15, netDebt: -6e10, shares: 1.22e10 };
+    const parsed = parseDcfDoc(JSON.stringify(old), 'GOOGL');
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.doc).toMatchObject({ fcfSource: 'reported', claims: null, fcf: 7.3e10, netDebt: -6e10 });
+    expect(parseDcfDoc(JSON.stringify({ ...old, fcfSource: 'magic' }), 'GOOGL').errors).toEqual(['fcfSource must be one of reported, afterSbc']);
+    expect(parseDcfDoc(JSON.stringify({ ...old, claims: 'x' }), 'GOOGL').errors).toEqual(['claims must be a number or null']);
   });
 });
