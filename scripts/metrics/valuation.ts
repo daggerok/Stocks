@@ -7,7 +7,7 @@
 import { column, type SecFundamentals } from '../sec/companyfacts';
 import { FY_TTM_ONLY } from '../sec/tags';
 import { DCF_DEFAULTS, reverseDcf } from '../../src/core/dcf';
-import { isFinancial, isReit } from './fundamentals';
+import { ffoTtm, isBank, isFinancial, isInsurer, isReit } from './fundamentals';
 
 type Num = number | null;
 export type ValuationContext = { marketCap: Num; industry: string | null };
@@ -133,5 +133,43 @@ export function leaseAndTaxMetrics(sec: SecFundamentals | null, ctx: { industry:
   const avg = c0 !== null && c1 !== null ? (c0 + c1) / 2 : c0;
   const oi0 = fy('operatingIncome');
   if (out.taxRate3y !== null && fin(oi0) && pos(avg)) out.roic3yTax = r2((oi0 * (1 - (out.taxRate3y as number) / 100) / avg) * 100);
+  return out;
+}
+
+export const SECTOR_VALUATION_KEYS = ['rotce', 'efficiencyRatio', 'pbExAoci', 'pFfo'] as const;
+
+/**
+ * The measures the plain multiples miss for banks (`rotce`, `efficiencyRatio`), insurers (`pbExAoci`) and REITs (`pFfo`), audit PR 6.
+ * Every other industry gets null for all four. Banks: return on average tangible common equity of the two latest fiscal year ends
+ * (a single year end when the earlier one is missing; both ends must be positive) and noninterest expense over revenue (TTM pair,
+ * else the latest fiscal year pair). Insurers: market cap over equity without accumulated other comprehensive income (same date
+ * for both: TTM balance, else the latest fiscal year end). REITs: market cap over FFO (`ffoTtm`)
+ */
+export function sectorValuationMetrics(sec: SecFundamentals | null, ctx: ValuationContext): Record<string, Num> {
+  const out: Record<string, Num> = {};
+  SECTOR_VALUATION_KEYS.forEach((k) => { out[k] = null; });
+  if (!sec) return out;
+  const fy = (k: string, i = 0): Num => column(sec.fy, k)[i] ?? null;
+  const ttm = (k: string): Num => (fin(sec.ttm?.[k]) ? (sec.ttm[k] as number) : null);
+  if (isBank(ctx.industry)) {
+    const tce = (i: number): Num => {
+      const e = fy('equity', i);
+      return fin(e) ? e - (fy('preferredStock', i) ?? 0) - (fy('goodwill', i) ?? 0) - (fy('intangibles', i) ?? 0) : null;
+    };
+    const t0 = tce(0), t1 = tce(1);
+    const income = fy('netIncomeCommon') ?? fy('netIncome');
+    const avg = t0 !== null && t1 !== null ? (pos(t0) && pos(t1) ? (t0 + t1) / 2 : null) : t0;
+    if (fin(income) && pos(avg)) out.rotce = r2((income / avg) * 100);
+    const [cost, revenue] = fin(ttm('noninterestExpense')) && fin(ttm('revenue')) ? [ttm('noninterestExpense'), ttm('revenue')] : [fy('noninterestExpense'), fy('revenue')];
+    if (fin(cost) && pos(revenue)) out.efficiencyRatio = r2((cost / revenue) * 100);
+  }
+  if (isInsurer(ctx.industry) && pos(ctx.marketCap)) {
+    const [equity, aoci] = fin(ttm('aoci')) && fin(ttm('equity')) ? [ttm('equity'), ttm('aoci')] : [fy('equity'), fy('aoci')];
+    if (fin(equity) && fin(aoci) && equity - aoci > 0) out.pbExAoci = r2(ctx.marketCap / (equity - aoci));
+  }
+  if (isReit(ctx.industry) && pos(ctx.marketCap)) {
+    const ffo = ffoTtm(sec);
+    if (pos(ffo)) out.pFfo = r2(ctx.marketCap / ffo);
+  }
   return out;
 }
