@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { altman, capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, ownEbitdaMetrics, piotroski, slope, staleAnnualTtm, stdev, ttmAmounts, withRevenueSanity, withSectorExceptions, REVENUE_RATIO_KEYS } from './fundamentals';
+import { altman, capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, ownEbitdaMetrics, ownPFcf, piotroski, slope, staleAnnualTtm, stdev, ttmAmounts, withRevenueSanity, withSectorExceptions, REVENUE_RATIO_KEYS } from './fundamentals';
 
 type Row = Record<string, number | null>;
 /** Fiscal years newest first, one per calendar year ending 2025-12-31, plus TTM values */
@@ -199,5 +199,24 @@ describe('revenue sanity (owner 2026-11-15, FUTU)', () => {
     for (const m of [{ netMargin: 100, grossMargin: 100, fcfMargin: 100 }, { netMargin: 90, operatingMargin: 92, fcfMargin: 99 }, { netMargin: -19343, fcfMargin: -500 }, { netMargin: null, revenueTtm: 0, netIncomeTtm: 5 }]) {
       expect(withRevenueSanity(m)).toBe(m);
     }
+  });
+});
+
+describe('own P/FCF and EV of banks (audit 2026-12-05, F1 F3)', () => {
+  test('P/FCF = market cap / (TTM cfo - capex) of the SEC layer: market cap 3,530,858,430,464 over 195,878M - 135,921M gives 58.89', () => {
+    expect(ownPFcf(sec([GOOD], { cfo: 195878000000, capex: 135921000000 }), 3530858430464)).toEqual({ pFcf: 58.89 });
+  });
+
+  test('no override without a positive free cash flow, a market cap or a layer: the Yahoo value stays', () => {
+    expect(ownPFcf(sec([GOOD], { cfo: 100, capex: 150 }), 1000)).toEqual({});
+    expect(ownPFcf(sec([GOOD], { cfo: 100, capex: 100 }), 1000)).toEqual({});
+    expect(ownPFcf(sec([GOOD], { cfo: 100, capex: 50 }), null)).toEqual({});
+    expect(ownPFcf(null, 1000)).toEqual({});
+  });
+
+  test('the enterprise value is empty for a bank and an insurer, kept for an industrial company', () => {
+    expect(withSectorExceptions({ enterpriseValue: 625, pe: 12 }, 'Banks - Diversified')).toEqual({ enterpriseValue: null, pe: 12 });
+    expect(withSectorExceptions({ enterpriseValue: 625 }, 'Insurance - Life')).toEqual({ enterpriseValue: null });
+    expect(withSectorExceptions({ enterpriseValue: 625 }, 'Software - Application')).toEqual({ enterpriseValue: 625 });
   });
 });

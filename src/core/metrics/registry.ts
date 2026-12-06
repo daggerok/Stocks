@@ -52,6 +52,7 @@ const MARKET: MetricDef[] = [
   def({
     id: 'enterpriseValue', name: { en: 'Enterprise value', ru: 'Стоимость компании (EV)' }, formula: 'market cap + debt - cash (Yahoo quoteSummary enterpriseValue); foreign issuers: market cap + debt + minority interest + preferred - cash - short-term investments of the SEC layer in USD',
     unit: 'usd', basis: 'snapshot', source: 'yahoo-summary', direction: 'neutral', nullWhen: FOREIGN_NULL,
+    sectorNotes: { en: 'Empty for banks and insurers: deposits and funding are their raw material, so debt-based EV says nothing about them (compare them on P/B, P/TBV and ROE-type measures)', ru: 'У банков и страховых пусто: вклады и фондирование - их сырьё, поэтому EV на основе долга о них ничего не говорит (сравнивай по P/B, P/TBV и доходности капитала)' },
     short: { en: 'Price of the whole business: equity plus net debt', ru: 'Цена всего бизнеса: капитал плюс чистый долг' },
     guide: {
       en: 'Enterprise value is what a buyer would pay for the whole business: market cap plus debt minus cash, as reported by Yahoo. Unlike market cap it does not reward a company for borrowing, so it is the numerator of EV/EBITDA. A value far above market cap means heavy debt; below it means a cash pile',
@@ -158,12 +159,12 @@ const VALUATION: MetricDef[] = [
     },
   }),
   def({
-    id: 'pFcf', name: { en: 'P/FCF', ru: 'P/FCF' }, formula: 'market cap / free cash flow of the trailing twelve months (Yahoo financialData.freeCashflow); foreign issuers: over SEC TTM CFO - capex in USD',
+    id: 'pFcf', name: { en: 'P/FCF', ru: 'P/FCF' }, formula: 'market cap / (operating cash flow - capex) of the trailing twelve months (SEC); Yahoo freeCashflow only without an SEC layer',
     unit: 'ratio', basis: 'ttm', source: 'computed', direction: 'lower-is-better', thresholds: { good: 15, bad: 30 }, nullWhen: { en: 'free cash flow is not positive or ' + MULTIPLE_NULL.en, ru: 'свободный денежный поток не положителен или ' + MULTIPLE_NULL.ru }, sectorNotes: FIN_NOTE,
     short: { en: 'Price over a year of free cash flow', ru: 'Цена к годовому свободному денежному потоку' },
     guide: {
-      en: 'P/FCF divides the market cap by the free cash flow of the last twelve months (Yahoo). Cash is harder to dress up than earnings, so a low P/FCF next to a high P/E often means accounting charges, and the reverse means heavy investment. Below 15 is cheap, above 30 expensive for a mature company. Empty when FCF is zero or negative',
-      ru: 'P/FCF делит капитализацию на свободный денежный поток за последние двенадцать месяцев (Yahoo). Деньги труднее приукрасить, чем прибыль, поэтому низкий P/FCF при высоком P/E часто означает бумажные списания, а обратная картина - большие инвестиции. Ниже 15 - дёшево, выше 30 - дорого для зрелой компании. Пусто при нулевом или отрицательном FCF',
+      en: 'P/FCF divides the market cap by the free cash flow of the last twelve months: operating cash flow minus capex from the SEC filings, the same free cash flow as FCF margin, FCF yield, the percentile and the DCF (Yahoo\'s own free cash flow is used only for a stock without an SEC layer; before 2026-12 it was Yahoo\'s for everyone and differed by more than 25% for half of the stocks). Cash is harder to dress up than earnings, so a low P/FCF next to a high P/E often means accounting charges, and the reverse means heavy investment. Below 15 is cheap, above 30 expensive for a mature company. Empty when FCF is zero or negative',
+      ru: 'P/FCF делит капитализацию на свободный денежный поток за последние двенадцать месяцев: операционный поток минус капзатраты по отчётности SEC, тот же свободный поток, что в марже FCF, доходности FCF, перцентиле и DCF (собственный свободный поток Yahoo берётся только для акции без слоя SEC; до декабря 2026 он брался у всех и расходился с SEC больше чем на 25% у половины акций). Деньги труднее приукрасить, чем прибыль, поэтому низкий P/FCF при высоком P/E часто означает бумажные списания, а обратная картина - большие инвестиции. Ниже 15 - дёшево, выше 30 - дорого для зрелой компании. Пусто при нулевом или отрицательном FCF',
     },
   }),
   def({

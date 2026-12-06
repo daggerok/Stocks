@@ -62,6 +62,8 @@ export const FINANCIALS_NULL_KEYS = [
   'netDebtToEbitda', 'evEbitda', 'quickRatio', 'currentRatio', 'pFcf', 'fcfToEbitda', 'fcfPayout', 'fcfMargin', 'fcfMarginDelta', 'fcfMarginDelta3y',
   'fcfGrowth', 'fcfGrowth3y', 'fcfGrowth5y', 'fcfToNi', 'fcfVolatility5y', 'cashRunwayMonths', 'altmanZ', 'altmanVariant', 'piotroskiF',
   'interestCoverage', 'interestCoverageNote', 'pFcfPct5y', 'fcfNegativeYears', 'fcfTtm',
+  // Yahoo's EV counts deposits and funding as debt: it means nothing for a bank or an insurer (JPM 625B against a market cap of 861B)
+  'enterpriseValue',
 ];
 
 const DAY = 86_400_000;
@@ -417,6 +419,18 @@ export function ownEbitdaMetrics(sec: SecFundamentals | null, marketCap: Num): {
     fcfToEbitda: fin(fcf) ? r2((fcf / ebitda) * 100) : null,
     netDebtToEbitda: fin(debt) && fin(cash) ? r2((debt - cash - sti - (v.ttm('longTermInvestments') ?? 0)) / ebitda) : null,
   };
+}
+
+/**
+ * P/FCF on the same free cash flow as `fcfTtm`, the margin, the percentile and the DCF base: market cap / (TTM operating cash flow -
+ * capex) of the SEC layer (USD layer for a foreign issuer), rounded to 2 decimals. `{}` when the layer is missing or the free cash
+ * flow is not positive: the caller then keeps the Yahoo value (financialData.freeCashflow, which is levered FCF and disagreed with the
+ * SEC one by more than 25% for 944 of 1,812 stocks, audit 2026-12-05 F1). A stale annual-only TTM is nulled by the caller afterwards
+ */
+export function ownPFcf(sec: SecFundamentals | null, marketCap: Num): { pFcf?: Num } {
+  if (!sec || !pos(marketCap)) return {};
+  const fcf = ttmAmounts(sec).fcfTtm;
+  return pos(fcf) ? { pFcf: r2(marketCap / fcf) } : {};
 }
 
 export type CapMultiples = { pe: Num; ps: Num; pFcf: Num; pb: Num; enterpriseValue: Num };
