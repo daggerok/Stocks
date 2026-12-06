@@ -71,12 +71,12 @@
         <!-- Search, Tabs & Action Bar -->
         <div id="toolbar-panel" class="am-bar max-lg:mb-6 relative z-50 flex flex-wrap items-center gap-x-2.5 gap-y-2.5 bg-white dark:bg-slate-800/80 px-3 py-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs backdrop-blur-sm">
 
-          <div class="am-row w-full lg:w-auto lg:flex-1 lg:min-w-[8rem] lg:max-w-sm">
+          <div class="am-row w-full lg:w-auto lg:flex-1 lg:min-w-[9rem] lg:max-w-sm">
             <div class="relative flex items-center">
               <input
                 type="text"
                 id="search-input"
-                placeholder="Ticker, company, sector..." title="Search by ticker, company, sector or exchange:nyse" data-i18n-title="Search by ticker, company, sector or exchange:nyse"
+                placeholder="Search stocks..." aria-label="Search stocks" aria-describedby="search-help" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
                 disabled
                 class="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg pl-4 pr-8 py-2 w-full focus:outline-hidden focus:border-blue-500 text-sm placeholder-slate-400 dark:placeholder-slate-500 disabled:opacity-50 disabled:cursor-not-allowed transition"
               />
@@ -88,6 +88,10 @@
                 aria-label="Clear search filter" data-i18n-aria="Clear search filter"
               >✕</button>
               <div id="search-suggest" class="sg-panel" role="listbox" aria-label="Filter suggestions" data-i18n-aria="Filter suggestions" hidden></div>
+              <!-- ui-std search hint: start (search-hint.html, ported by search-hint.ts): the description of the search and its hint panel, filled by the search hint block of main.tsx -->
+              <span id="search-help" class="sr-only"></span>
+              <div id="search-hint" class="sh-panel sg-panel" hidden><div id="search-hint-list" role="listbox" aria-label="Search examples"></div></div>
+              <!-- ui-std search hint: end -->
             </div>
           </div>
 
