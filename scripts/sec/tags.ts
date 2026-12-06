@@ -94,7 +94,24 @@ export const SEC_FIELDS: Record<string, FieldDef> = {
   intangibles: { kind: 'instant', tags: ['IntangibleAssetsNetExcludingGoodwill'], ifrs: ['IntangibleAssetsOtherThanGoodwill'] }, // else finite + indefinite lived
   // net asset value per share: tagged by business development companies (ARCC, MAIN, OBDC), not by asset managers (BLK, KKR)
   navPerShare: { kind: 'perShareInstant', tags: ['NetAssetValuePerShare'] },
+  // valuation inputs (valuation data audit 2026-12-05, PR 1): stored for fiscal years and TTM only, see FY_TTM_ONLY
+  sbc: { kind: 'flow', tags: ['ShareBasedCompensation', 'AllocatedShareBasedCompensationExpense'], ifrs: ['AdjustmentsForSharebasedPayments', 'ExpenseFromSharebasedPaymentTransactionsWithEmployees'], abs: true },
+  stockIssued: { kind: 'flow', tags: ['ProceedsFromIssuanceOfCommonStock', 'ProceedsFromStockOptionsExercised', 'ProceedsFromIssuanceOfSharesUnderIncentiveAndShareBasedCompensationPlansIncludingStockOptions'], ifrs: ['ProceedsFromIssuingShares'], abs: true },
+  sbcTaxWithheld: { kind: 'flow', tags: ['PaymentsRelatedToTaxWithholdingForShareBasedCompensation'], abs: true },
+  acquisitions: { kind: 'flow', tags: ['PaymentsToAcquireBusinessesNetOfCashAcquired'], abs: true },
+  intangiblesPurchased: { kind: 'flow', tags: ['PaymentsToAcquireIntangibleAssets', 'PaymentsToDevelopSoftware', 'PaymentsForSoftware'], ifrs: ['PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities'], abs: true },
+  operatingLeaseCost: { kind: 'flow', tags: ['OperatingLeaseCost'], abs: true },
+  interestPaid: { kind: 'flow', tags: ['InterestPaidNet', 'InterestPaid'], ifrs: ['InterestPaidClassifiedAsOperatingActivities', 'InterestPaidClassifiedAsFinancingActivities'], abs: true },
+  realEstateImpairment: { kind: 'flow', tags: ['ImpairmentOfRealEstate'], abs: true },
+  noninterestExpense: { kind: 'flow', tags: ['NoninterestExpense'] },
+  netIncomeCommon: { kind: 'flow', tags: ['NetIncomeLossAvailableToCommonStockholdersBasic'] },
+  operatingLeaseLiability: { kind: 'instant', tags: ['OperatingLeaseLiability'] }, // else current + noncurrent parts, see HELPER_TAGS
+  financeLeaseLiability: { kind: 'instant', tags: ['FinanceLeaseLiability'], ifrs: ['LeaseLiabilities'] }, // else current + noncurrent parts
+  aoci: { kind: 'instant', tags: ['AccumulatedOtherComprehensiveIncomeLossNetOfTax'] },
 };
+
+/** The 13 valuation inputs of the audit: stored in `fy`, `ttm` and `units` only, not in the 40 quarters (feed size) */
+export const FY_TTM_ONLY = ['sbc', 'stockIssued', 'sbcTaxWithheld', 'acquisitions', 'intangiblesPurchased', 'operatingLeaseCost', 'interestPaid', 'realEstateImpairment', 'noninterestExpense', 'netIncomeCommon', 'operatingLeaseLiability', 'financeLeaseLiability', 'aoci'];
 
 /** Tags read only to build or check a stored field (us-gaap) */
 export const HELPER_TAGS = {
@@ -115,6 +132,13 @@ export const HELPER_TAGS = {
   // intangibles for a period without IntangibleAssetsNetExcludingGoodwill (JPM tags the two parts)
   intangiblesFinite: ['FiniteLivedIntangibleAssetsNet'],
   intangiblesIndefinite: ['IndefiniteLivedIntangibleAssetsExcludingGoodwill'],
+  // lease liabilities of a filer that tags only the parts, and the debt tag that already includes finance leases
+  operatingLeaseCurrent: ['OperatingLeaseLiabilityCurrent'],
+  operatingLeaseNoncurrent: ['OperatingLeaseLiabilityNoncurrent'],
+  financeLeaseCurrent: ['FinanceLeaseLiabilityCurrent'],
+  financeLeaseNoncurrent: ['FinanceLeaseLiabilityNoncurrent'],
+  debtWithLeases: ['LongTermDebtAndCapitalLeaseObligations'],
+  debtNoncurrentOnly: ['LongTermDebtNoncurrent'], // when it has a fact, the debt line is not the one that includes leases
 };
 
 /** Helper keys whose facts are debt lines: a filer with no nonzero fact of them (nor of longTermDebt) is debt-free, see DEBT_PRESENCE_TAGS */
@@ -153,4 +177,6 @@ export const HELPER_IFRS: Record<string, string[]> = {
   borrowingsShortTerm: ['ShorttermBorrowings'],
   bondsNoncurrent: ['NoncurrentPortionOfNoncurrentBondsIssued'],
   bondsCurrent: ['CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued'],
+  financeLeaseCurrent: ['CurrentLeaseLiabilities'],
+  financeLeaseNoncurrent: ['NoncurrentLeaseLiabilities'],
 };

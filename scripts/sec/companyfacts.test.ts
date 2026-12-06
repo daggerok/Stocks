@@ -1,6 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import { column, fiscalYearOf, parseCompanyFacts } from './companyfacts';
+import { FY_TTM_ONLY } from './tags';
 
 // A slice of Apple's companyfacts (CIK 0000320193, real values): fiscal year 2025 ends 2025-09-27, 10-Q income lines carry
 // the 3-month and the year-to-date facts, the cash flow statement only the year-to-date ones
@@ -230,5 +231,103 @@ describe('sec companyfacts: total revenue tag', () => {
     const secOther = parseCompanyFacts(other);
     if (!secOther) throw new Error('no SEC layer');
     expect(column(secOther.fy, 'revenue')[secOther.fy.end.indexOf('2025-09-27')]).toBe(25800000000);
+  });
+});
+
+describe('sec companyfacts: valuation inputs (audit 2026-12-05, F5 F6)', () => {
+  const usd = (list: unknown[]) => ({ units: { USD: list } });
+  const withTags = (extra: Record<string, unknown>) => {
+    const facts = apple();
+    Object.assign(facts.facts['us-gaap'], extra);
+    return facts;
+  };
+  const fy25 = (sec: ReturnType<typeof parseCompanyFacts>, key: string) => column(sec?.fy, key)[(sec?.fy.end ?? []).indexOf('2025-09-27')];
+
+  test('Apple share-based compensation and tax withheld on vested shares; no issuance tag stays null, never 0', () => {
+    const sec = parseCompanyFacts(withTags({
+      ShareBasedCompensation: usd([K(...FY24, 11688000000), K(...FY25, 12863000000)]),
+      PaymentsRelatedToTaxWithholdingForShareBasedCompensation: usd([K(...FY25, 5960000000)]),
+    }));
+    expect(fy25(sec, 'sbc')).toBe(12863000000);
+    expect(column(sec?.fy, 'sbc')[(sec?.fy.end ?? []).indexOf('2024-09-28')]).toBe(11688000000);
+    expect(fy25(sec, 'sbcTaxWithheld')).toBe(5960000000);
+    expect(fy25(sec, 'stockIssued')).toBeNull();
+    expect(sec?.ttm.stockIssued).toBeNull();
+  });
+
+  test('operating lease liability from its two parts, the total tag wins when also given; finance leases the same', () => {
+    const parts = {
+      OperatingLeaseLiabilityCurrent: usd([I('2025-09-27', 1579000000)]),
+      OperatingLeaseLiabilityNoncurrent: usd([I('2025-09-27', 10911000000)]),
+      FinanceLeaseLiabilityCurrent: usd([I('2025-09-27', 538000000)]),
+      FinanceLeaseLiabilityNoncurrent: usd([I('2025-09-27', 692000000)]),
+    };
+    const sec = parseCompanyFacts(withTags(parts));
+    expect(fy25(sec, 'operatingLeaseLiability')).toBe(12490000000);
+    expect(fy25(sec, 'financeLeaseLiability')).toBe(1230000000);
+    const total = parseCompanyFacts(withTags({ ...parts, OperatingLeaseLiability: usd([I('2025-09-27', 12490000000)]) }));
+    expect(fy25(total, 'operatingLeaseLiability')).toBe(12490000000);
+    const oneSide = parseCompanyFacts(withTags({ OperatingLeaseLiabilityNoncurrent: usd([I('2025-09-27', 700)]) }));
+    expect(fy25(oneSide, 'operatingLeaseLiability')).toBe(700); // a missing part counts 0
+  });
+
+  test('double-count guard: debt from LongTermDebtAndCapitalLeaseObligations already holds the finance leases', () => {
+    const only = parseCompanyFacts(withTags({
+      LongTermDebtAndCapitalLeaseObligations: usd([I('2025-09-27', 500)]),
+      FinanceLeaseLiability: usd([I('2025-09-27', 80)]),
+    }));
+    expect([fy25(only, 'financeLeaseLiability'), fy25(only, 'debt')]).toEqual([0, 500]);
+    const both = parseCompanyFacts(withTags({
+      LongTermDebtAndCapitalLeaseObligations: usd([I('2025-09-27', 500)]),
+      LongTermDebtNoncurrent: usd([I('2025-09-27', 420)]),
+      FinanceLeaseLiability: usd([I('2025-09-27', 80)]),
+    }));
+    expect([fy25(both, 'financeLeaseLiability'), fy25(both, 'debt')]).toEqual([80, 420]);
+    // both tags with the same value (GOOG 2024: bonds only, finance leases 1,677M outside): the leases are kept
+    const same = parseCompanyFacts(withTags({
+      LongTermDebtAndCapitalLeaseObligations: usd([I('2025-09-27', 500)]),
+      LongTermDebtNoncurrent: usd([I('2025-09-27', 500)]),
+      FinanceLeaseLiability: usd([I('2025-09-27', 80)]),
+    }));
+    expect([fy25(same, 'financeLeaseLiability'), fy25(same, 'debt')]).toEqual([80, 500]);
+  });
+
+  test('the 13 new keys are in fy, ttm and units and absent from quarters; existing fields do not move', () => {
+    const base = parseCompanyFacts(apple());
+    const sec = parseCompanyFacts(withTags({ ShareBasedCompensation: usd([K(...FY25, 12863000000), Q(...NEXT_Q1, 3000000000, FILED.next)]) }));
+    if (!sec || !base) throw new Error('no SEC layer');
+    FY_TTM_ONLY.forEach((k) => {
+      expect(k in sec.fy).toBe(true);
+      expect(k in sec.ttm).toBe(true);
+      expect(k in sec.units).toBe(true);
+      expect(k in sec.quarters).toBe(false);
+    });
+    expect(FY_TTM_ONLY.length).toBe(13);
+    expect(sec.fy.end).toEqual(base.fy.end);
+    expect(sec.quarters.end).toEqual(base.quarters.end);
+    expect(column(sec.quarters, 'revenue')).toEqual(column(base.quarters, 'revenue'));
+    expect(sec.ttm.revenue).toBe(base.ttm.revenue);
+  });
+
+  test('a late filing of a new tag does not change the filed column of existing periods', () => {
+    const base = parseCompanyFacts(apple());
+    const late = parseCompanyFacts(withTags({ ShareBasedCompensation: usd([K(...FY25, 12863000000, '2026-06-01'), Q(...NEXT_Q1, 3000000000, '2026-06-01')]) }));
+    expect(late?.fy.filed).toEqual(base?.fy.filed);
+    expect(late?.quarters.filed).toEqual(base?.quarters.filed);
+    expect(late?.ttm.filed).toEqual(base?.ttm.filed);
+  });
+
+  test('IFRS: lease liabilities from current + noncurrent (NVO 2025, DKK millions), share-based payments', () => {
+    const dkk = (list: unknown[]) => ({ units: { DKK: list } });
+    const facts = { facts: { 'ifrs-full': {
+      Revenue: dkk([F(...Y24, 309064000000)]),
+      ProfitLossAttributableToOwnersOfParent: dkk([F(...Y24, 100987000000)]),
+      CurrentLeaseLiabilities: dkk([F(null, Y24[1], 1336000000)]),
+      NoncurrentLeaseLiabilities: dkk([F(null, Y24[1], 7236000000)]),
+      AdjustmentsForSharebasedPayments: dkk([F(...Y24, 1435000000)]),
+    } } };
+    const sec = parseCompanyFacts(facts);
+    expect(column(sec?.fy, 'financeLeaseLiability')[0]).toBe(8572000000);
+    expect(column(sec?.fy, 'sbc')[0]).toBe(1435000000);
   });
 });
