@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { cents, dcf, dcfDocText, DcfInput, dcfInputsFromMeta, defaultGrowth, marginOfSafety, operatingEpsAfterTax, parseDcfDoc, scenarioInput, valueGap } from '.';
+import { cents, dcf, dcfDocText, DcfInput, dcfInputsFromMeta, defaultGrowth, impliedGrowthOfFeed, marginOfSafety, operatingEpsAfterTax, parseDcfDoc, reverseDcf, REVERSE_DCF_MAX, REVERSE_DCF_MIN, scenarioInput, valueGap } from '.';
 
 const value = (input: DcfInput): number => {
   const r = dcf(input);
@@ -119,7 +119,7 @@ describe('dcf', () => {
     expect(defaultGrowth({ revenueGrowth3y: null, epsGrowth3y: 7.4 })).toEqual({ g1: 7, g2: 3.5 });
     expect(defaultGrowth(null)).toEqual({ g1: 5, g2: 2.5 });
     const meta = { fundamentals: { sec: { currency: 'USD', ttm: { end: '2026-09-30', cfo: 1000, capex: 400, revenue: 4000, epsDiluted: 2.5, sharesDiluted: 100, debt: 300, cash: 50, shortTermInvestments: null, netIncome: 250 } } } };
-    expect(dcfInputsFromMeta(meta, { metrics: { sharesOutstanding: 90 } })).toEqual({ fcf: 600, eps: 2.5, epsOperating: null, taxRate: null, netDebt: 250, shares: 100, capexToRevenue: 10, capexToCfo: 40, basis: 'SEC TTM to 2026-09-30', foreign: false });
+    expect(dcfInputsFromMeta(meta, { metrics: { sharesOutstanding: 90 } })).toEqual({ fcf: 600, eps: 2.5, epsOperating: null, taxRate: null, netDebt: 250, sbc: null, claims: 0, impliedOk: true, shares: 100, capexToRevenue: 10, capexToCfo: 40, basis: 'SEC TTM to 2026-09-30', foreign: false });
     // no EPS tag (V, owner answer N36): EPS = net income / the SEC diluted shares of all classes, said in the basis; never over
     // Yahoo's count (one class only), which stays only for the per-share value of the FCF flow
     const noEps = { fundamentals: { sec: { currency: 'USD', fy: { end: ['2026-09-30'], epsDiluted: [null], sharesDiluted: [5] as Array<number | null> }, ttm: { end: '2026-09-30', cfo: 10, capex: 1, revenue: 40, netIncome: 20, epsDiluted: null, sharesDiluted: null, debt: 2, cash: 1 } } } };
@@ -132,7 +132,7 @@ describe('dcf', () => {
     // an older feed without the SEC layer: the latest annual row, Yahoo shares
     const old = { financialCurrency: 'USD', fundamentals: { annual: [{ end: '2025-12-31', revenue: 1000, operatingCashFlow: 300, capex: -100, fcf: 200, eps: 3, debt: 50, cash: 20 }] } };
     expect(dcfInputsFromMeta({ fundamentals: { annual: [{ end: '2026-09-30', netIncome: 30, eps: null }] } }, { metrics: { sharesOutstanding: 10 } })).toMatchObject({ eps: 3, basis: 'fiscal year 2026-09-30; EPS = net income / shares' });
-    expect(dcfInputsFromMeta(old, { metrics: { sharesOutstanding: 10 } })).toEqual({ fcf: 200, eps: 3, epsOperating: null, taxRate: null, netDebt: 30, shares: 10, capexToRevenue: 10, capexToCfo: (100 / 300) * 100, basis: 'fiscal year 2025-12-31', foreign: false });
+    expect(dcfInputsFromMeta(old, { metrics: { sharesOutstanding: 10 } })).toEqual({ fcf: 200, eps: 3, epsOperating: null, taxRate: null, netDebt: 30, sbc: null, claims: null, impliedOk: false, shares: 10, capexToRevenue: 10, capexToCfo: (100 / 300) * 100, basis: 'fiscal year 2025-12-31', foreign: false });
   });
 
   test('operating income after tax per share as the EPS flow base (owner answer N37)', () => {
@@ -161,5 +161,73 @@ describe('dcf', () => {
     expect(parseDcfDoc(text, 'V').errors).toEqual(['the file is for GOOGL, not V']);
     expect(parseDcfDoc(JSON.stringify({ ...doc, wacc: '9', epsSource: 'magic', shares: 'x' }), 'GOOGL').errors).toEqual(['epsSource must be one of reported, operating', 'wacc must be a number', 'shares must be a number or null']);
     expect(parseDcfDoc('{', 'GOOGL').errors[0]).toContain('not JSON');
+  });
+});
+
+describe('reverse dcf (audit 2026-12-05, G1)', () => {
+  const R = { wacc: 9.5, terminalGrowth: 3 };
+  test('forward check first: base 100, g1 10, g2 5, WACC 9.5, terminal 3, net debt 200, 10 shares is 207.30 a share', () => {
+    expect(cents(value({ kind: 'fcf', base: 100, g1: 10, g2: 5, wacc: 9.5, terminalGrowth: 3, netDebt: 200, shares: 10 }))).toBe(207.3);
+  });
+
+  test('the growth that values the equity at the target; outside the search range there is a bound, not a number', () => {
+    const input = { base: 100, ...R, netDebt: 200 };
+    expect(reverseDcf({ ...input, target: 2500 })).toEqual({ g1: 12.98, bound: null });
+    expect(reverseDcf({ ...input, target: 1000 })).toEqual({ g1: -0.93, bound: null });
+    expect(reverseDcf({ ...input, target: 50 })).toEqual({ g1: -28.61, bound: null });
+    expect(reverseDcf({ ...input, target: 1_000_000 })).toEqual({ g1: null, bound: 'above' });
+    expect(reverseDcf({ ...input, target: 0.5 })).toEqual({ g1: null, bound: 'below' });
+    expect([REVERSE_DCF_MIN, REVERSE_DCF_MAX]).toEqual([-30, 60]);
+  });
+
+  test('round trip: the equity of the forward DCF with g2 = g1 / 2 fed back as the target returns g1 within 0.01', () => {
+    [0, 8, 25].forEach((g1) => {
+      const r = dcf({ kind: 'fcf', base: 100, g1, g2: g1 / 2, ...R, netDebt: 200, shares: 1 });
+      if (!r.ok) throw new Error(r.error);
+      const back = reverseDcf({ base: 100, ...R, netDebt: 200, target: r.equity });
+      expect(Math.abs((back.g1 as number) - g1)).toBeLessThanOrEqual(0.01);
+    });
+  });
+
+  test('Apple FY2025 in millions: market cap 250 x 15,004.697 asks for 19.17% on the FCF, 21.65% on the FCF after SBC', () => {
+    const target = 250 * 15004.697;
+    expect(reverseDcf({ base: 98767, ...R, netDebt: 43960, target }).g1).toBe(19.17);
+    expect(reverseDcf({ base: 85904, ...R, netDebt: 43960, target }).g1).toBe(21.65);
+  });
+
+  test('guards: base 0, WACC equal to the terminal growth, a non-positive target and NaN give no answer', () => {
+    expect(reverseDcf({ base: 0, ...R, netDebt: 0, target: 5 })).toEqual({ g1: null, bound: null });
+    expect(reverseDcf({ base: 1, wacc: 3, terminalGrowth: 3, netDebt: 0, target: 5 })).toEqual({ g1: null, bound: null });
+    expect(reverseDcf({ base: 1, ...R, netDebt: 0, target: 0 })).toEqual({ g1: null, bound: null });
+    expect(reverseDcf({ base: NaN, ...R, netDebt: 0, target: 5 })).toEqual({ g1: null, bound: null });
+  });
+
+  test('the tab line: FCF after SBC and net debt plus claims, the tab WACC and terminal growth; no answer without an FCF or market cap', () => {
+    const feed = dcfInputsFromMeta({ fundamentals: { sec: { currency: 'USD', ttm: { end: '2025-12-31', basis: 'fy', cfo: 130, capex: 30, sbc: 15, debt: 60, cash: 40, shortTermInvestments: 10, financeLeaseLiability: 20, minorityInterest: 5, preferredStock: null }, fy: { end: ['2025-12-31'] } } } }, null);
+    expect([feed.sbc, feed.claims, feed.netDebt]).toEqual([15, 25, 10]);
+    // base 100 - 15 = 85, net debt 10 + 25 = 35: the same call as reverseDcf with those numbers
+    expect(impliedGrowthOfFeed(feed, 1500, 9.5, 3)).toEqual(reverseDcf({ base: 85, wacc: 9.5, terminalGrowth: 3, netDebt: 35, target: 1500 }));
+    expect(impliedGrowthOfFeed(feed, null, 9.5, 3)).toEqual({ g1: null, bound: null });
+    expect(impliedGrowthOfFeed({ ...feed, fcf: null }, 1500, 9.5, 3)).toEqual({ g1: null, bound: null });
+  });
+});
+
+describe('reverse dcf on the tab: the same rules as the published column', () => {
+  const meta = (ttm: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ fundamentals: { sec: { currency: 'USD', ttm: { end: '2025-12-31', basis: 'fy', cfo: 130, capex: 30, debt: 60, cash: 40, ...ttm }, fy: { end: ['2025-12-31'] }, ...extra } } });
+  const ok = (m: unknown, row: unknown = null) => dcfInputsFromMeta(m as Record<string, unknown>, row as Record<string, unknown> | null).impliedOk;
+
+  test('banks, insurers, REITs, a stale annual-only TTM, missing debt or cash and a missing SEC layer have no line', () => {
+    expect(ok(meta({}), { industry: 'Software - Application', asOfDate: '2026-02-01' })).toBe(true);
+    ['Banks - Regional', 'Insurance - Life', 'REIT - Retail'].forEach((industry) => expect(ok(meta({}), { industry })).toBe(false));
+    expect(ok(meta({ debt: null }))).toBe(false);
+    expect(ok(meta({ cash: null }))).toBe(false);
+    expect(ok(meta({}, { ttmIsAnnual: true }), { asOfDate: '2027-02-01' })).toBe(false); // the fiscal year ended 13 months before the last close
+    expect(ok({ fundamentals: { annual: [{ end: '2025-12-31', fcf: 100, debt: 1, cash: 1 }] } })).toBe(false);
+    const feed = dcfInputsFromMeta(meta({ debt: null }) as Record<string, unknown>, null);
+    expect(impliedGrowthOfFeed(feed, 1500, 9.5, 3)).toEqual({ g1: null, bound: null });
+  });
+
+  test('a WACC at or below -100% makes no answer instead of a bound or a number', () => {
+    expect(reverseDcf({ base: 100, wacc: -100, terminalGrowth: -110, netDebt: 0, target: 1000 })).toEqual({ g1: null, bound: null });
   });
 });
