@@ -227,4 +227,14 @@ describe('own P/FCF and EV of banks (audit 2026-12-05, F1 F3)', () => {
     const none = fundamentalMetrics(sec([{ operatingIncome: 114301, interestPaid: null }], { revenue: 1000, operatingIncome: 200, interestExpense: null, debt: 300, cash: 50 }), CTX);
     expect(none.interestCoverageNote).not.toBe('interest paid');
   });
+
+  test('REIT FFO adds back the real estate impairment (audit Q3): TTM, the fiscal-year fallback and the growth', () => {
+    const reit = { ...CTX, industry: 'REIT - Retail' };
+    const m = fundamentalMetrics(sec([GOOD], { netIncome: 100, da: 60, gainOnSaleOfProperty: 10, realEstateImpairment: 20, dividendsPaid: 120 }), reit);
+    expect([m.ffoApprox, m.ffoPayoutApprox]).toEqual([170, 70.59]);
+    const fyOnly = fundamentalMetrics(sec([{ ...GOOD, realEstateImpairment: 30 }], { netIncome: 100, da: 60, gainOnSaleOfProperty: 10, dividendsPaid: 120 }), reit);
+    expect(fyOnly.ffoApprox).toBe(180); // no TTM impairment: the latest fiscal year
+    const years: Row[] = [{ ...GOOD, netIncome: 150, da: 60, realEstateImpairment: 20 }, GOOD, GOOD, { ...GOOD, netIncome: 80, da: 20 }];
+    expect(fundamentalMetrics(sec(years, { netIncome: 100, da: 60 }), reit).ffoGrowth3y).toBe(32); // (230 / 100) ^ (1 / 3) - 1 = 1.32
+  });
 });

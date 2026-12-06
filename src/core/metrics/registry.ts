@@ -124,7 +124,7 @@ const VALUATION: MetricDef[] = [
   def({
     id: 'pe', name: { en: 'P/E (TTM)', ru: 'P/E (TTM)' }, formula: 'price / diluted EPS of the trailing twelve months (Yahoo trailingPE); foreign issuers: market cap / TTM net income of the SEC layer in USD',
     unit: 'ratio', basis: 'ttm', source: 'yahoo-summary', direction: 'lower-is-better', thresholds: { good: 15, bad: 30 }, nullWhen: { en: 'the company has a loss (EPS not positive) or ' + MULTIPLE_NULL.en, ru: 'у компании убыток (EPS не положителен) или ' + MULTIPLE_NULL.ru },
-    sectorNotes: { en: 'Cyclicals look cheapest at the peak of profits; fast growers carry high P/E for years', ru: 'Циклические компании выглядят дешевле всего на пике прибыли, у быстрорастущих P/E годами высокий' },
+    sectorNotes: { en: 'Cyclicals look cheapest at the peak of profits; fast growers carry high P/E for years; REITs are read on P/FFO (pFfo), because depreciation hides their cash earnings', ru: 'Циклические компании выглядят дешевле всего на пике прибыли, у быстрорастущих P/E годами высокий; REIT читают по P/FFO (pFfo), потому что амортизация скрывает их денежную прибыль' },
     short: { en: 'Years of current earnings the price pays for', ru: 'Сколько лет текущей прибыли стоит цена' },
     guide: {
       en: 'P/E divides the price by the diluted earnings per share of the last twelve months, taken from the Yahoo snapshot. 10 to 15 is cheap for a mature business, 25 and more prices in growth. A loss leaves it empty, never negative. Compare P/E within a sector or against the company\'s own history: a bank at 10 and a software company at 30 can be equally fair',
@@ -245,7 +245,7 @@ const DIVIDENDS: MetricDef[] = [
     id: 'payoutRatio', name: { en: 'Payout ratio', ru: 'Доля прибыли на дивиденды' }, formula: 'dividends paid / net income × 100, latest fiscal year (SEC 10-K)',
     unit: 'percent', basis: 'fy', source: 'sec', direction: 'lower-is-better', thresholds: { good: 60, bad: 90 },
     nullWhen: { en: 'net income is zero or negative, or no dividends are reported', ru: 'чистая прибыль нулевая или отрицательная либо дивиденды не отражены' },
-    sectorNotes: { en: 'REITs and MLPs pay out most of their cash by design and look over 100% on net income; ffoPayoutApprox (payout of the approximate FFO) replaces it for REITs', ru: 'REIT и MLP по устройству раздают почти все деньги и на чистой прибыли выглядят выше 100%; для REIT его заменяет ffoPayoutApprox (payout от приблизительного FFO)' },
+    sectorNotes: { en: 'REITs and MLPs pay out most of their cash by design and look over 100% on net income; ffoPayoutApprox (payout of the approximate FFO) replaces it for REITs, which are read on P/FFO and the FFO payout', ru: 'REIT и MLP по устройству раздают почти все деньги и на чистой прибыли выглядят выше 100%; для REIT его заменяет ffoPayoutApprox (payout от приблизительного FFO), а саму компанию читают по P/FFO и доле FFO на дивиденды' },
     short: { en: 'Share of profit paid as dividends', ru: 'Какая доля прибыли уходит на дивиденды' },
     guide: {
       en: 'Dividends paid divided by net income of the latest fiscal year from the 10-K cash flow statement. Below 60% leaves room to grow the dividend, above 90% means the dividend depends on profits not falling. A loss leaves it empty rather than negative; then look at the FCF payout',
@@ -947,14 +947,14 @@ const SEC_DERIVED: MetricDef[] = [
     },
   }),
   ttm({
-    id: 'ffoApprox', name: { en: 'Approximate FFO', ru: 'Приблизительный FFO' }, formula: 'REITs only: net income + depreciation and amortization - gains on sale of property, TTM (a missing gain line counts 0)',
+    id: 'ffoApprox', name: { en: 'Approximate FFO', ru: 'Приблизительный FFO' }, formula: 'REITs only: net income + depreciation and amortization - gains on sale of property + real estate impairment, TTM (a missing gain or impairment line counts 0)',
     unit: 'usd', basis: 'ttm', source: 'sec', direction: 'higher-is-better', appliesTo: STOCK,
     nullWhen: { en: 'not a REIT (Yahoo industry starting with REIT) or net income or D&A is missing', ru: 'не REIT (отрасль Yahoo не начинается с REIT) или нет чистой прибыли либо амортизации' },
     sectorNotes: { en: 'Real FFO (NAREIT) and AFFO are non-GAAP numbers the REIT publishes in its press release; they are not tagged in XBRL, so this approximation can differ from them', ru: 'Настоящий FFO (по NAREIT) и AFFO - показатели вне GAAP из пресс-релиза REIT; в XBRL они не размечены, поэтому приближение может от них отличаться' },
     short: { en: 'REIT earnings with property depreciation added back', ru: 'Прибыль REIT с возвращённой амортизацией недвижимости' },
     guide: {
-      en: 'Funds from operations, approximated from the filings: net income plus depreciation and amortization minus gains on the sale of property, over the trailing twelve months. Property depreciation is a large non-cash charge for a REIT, so net income understates what it earns. The D&A line of the cash flow statement stands in for real estate depreciation (the Schedule III figure is annual only), so the value is approximate; it is not the AFFO REITs report, which also subtracts maintenance capex',
-      ru: 'Средства от операций, приближённо по отчётности: чистая прибыль плюс амортизация минус прибыль от продажи объектов, за последние двенадцать месяцев. Амортизация недвижимости - большой неденежный расход REIT, поэтому чистая прибыль занижает его заработок. Вместо амортизации недвижимости берётся строка амортизации из отчёта о движении денег (цифра Schedule III есть только за год), поэтому значение приблизительное; это не AFFO из отчётов REIT, где вычитаются ещё и поддерживающие капзатраты',
+      en: 'Funds from operations, approximated from the filings: net income plus depreciation and amortization minus gains on the sale of property plus real estate impairment charges, over the trailing twelve months (an impairment is a non-cash write-down, so it is added back like depreciation). Property depreciation is a large non-cash charge for a REIT, so net income understates what it earns. The D&A line of the cash flow statement stands in for real estate depreciation (the Schedule III figure is annual only), so the value is approximate; it is not the AFFO REITs report, which also subtracts maintenance capex',
+      ru: 'Средства от операций, приближённо по отчётности: чистая прибыль плюс амортизация минус прибыль от продажи объектов плюс списания стоимости недвижимости, за последние двенадцать месяцев (списание - неденежный расход, поэтому его возвращают, как и амортизацию). Амортизация недвижимости - большой неденежный расход REIT, поэтому чистая прибыль занижает его заработок. Вместо амортизации недвижимости берётся строка амортизации из отчёта о движении денег (цифра Schedule III есть только за год), поэтому значение приблизительное; это не AFFO из отчётов REIT, где вычитаются ещё и поддерживающие капзатраты',
     },
   }),
   ttm({
@@ -969,7 +969,7 @@ const SEC_DERIVED: MetricDef[] = [
     },
   }),
   def({
-    id: 'ffoGrowth3y', name: { en: 'Approximate FFO growth 3Y', ru: 'Рост приблизительного FFO за 3 года' }, formula: 'REITs only: CAGR of the fiscal-year approximate FFO (net income + D&A - gains on sale of property) over 3 years, %',
+    id: 'ffoGrowth3y', name: { en: 'Approximate FFO growth 3Y', ru: 'Рост приблизительного FFO за 3 года' }, formula: 'REITs only: CAGR of the fiscal-year approximate FFO (net income + D&A - gains on sale of property + real estate impairment) over 3 years, %',
     unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
     nullWhen: { en: 'not a REIT, fewer than 4 fiscal years, or FFO zero or negative at either end', ru: 'не REIT, меньше 4 финансовых лет или FFO нулевой либо отрицательный на одном из концов' },
     sectorNotes: { en: 'The archetype rules read it for REITs instead of revenue growth: acquisitions lift a REIT\'s revenue faster than its earnings', ru: 'Правила архетипа берут его у REIT вместо роста выручки: покупки объектов поднимают выручку REIT быстрее, чем его заработок' },
@@ -1590,6 +1590,50 @@ const SCORE_INPUTS: MetricDef[] = [
     guide: {
       en: 'Return on assets: net profit a year on each dollar of everything the company holds, whoever funded it. A bank holds mostly loans paid for with deposits, so its ROA is small: 1% is good, below 0.7% is weak. ROE divided by ROA shows the leverage (a bank with ROE 12% and ROA 1% runs 12 times its equity)',
       ru: 'Доходность активов: чистая прибыль в год на каждый доллар всего, чем владеет компания, кто бы это ни финансировал. Банк держит в основном кредиты, оплаченные вкладами, поэтому его ROA мал: 1% - хорошо, ниже 0,7% - слабо. ROE, делённый на ROA, показывает плечо (банк с ROE 12% и ROA 1% работает на капитале, увеличенном в 12 раз)',
+    },
+  }),
+  def({
+    id: 'rotce', name: { en: 'ROTCE', ru: 'ROTCE' }, formula: 'net income to common (else net income) of the latest fiscal year / average tangible common equity of the two latest fiscal year ends × 100; tangible common equity = equity - preferred stock - goodwill - other intangibles (SEC)',
+    unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better', thresholds: { good: 15, bad: 8 },
+    nullWhen: { en: 'not a bank, no net income, or the tangible common equity of a year end is not positive; with only one year end the single value is used', ru: 'не банк, нет чистой прибыли либо материальный обыкновенный капитал на конец года не положителен; при одном годе берётся он один' },
+    sectorNotes: { en: 'Banks only. Banks are judged on tangible capital: ROE is flattered or depressed by goodwill from old deals, ROTCE is not', ru: 'Только банки. Банки оценивают по материальному капиталу: ROE искажает goodwill старых сделок, ROTCE - нет' },
+    short: { en: 'Bank profit on the capital that really absorbs losses', ru: 'Прибыль банка на капитал, который реально покрывает убытки' },
+    guide: {
+      en: 'Return on average tangible common equity: the profit that belongs to common shareholders over the equity left after removing preferred stock, goodwill and other intangibles, averaged over two year ends. It is the number bank managements and analysts quote, since goodwill does not absorb losses. Above 15% is strong, below 8% is weak. JPMorgan, for example, earns about 20% on tangible common equity. Uses fiscal years',
+      ru: 'Доходность среднего материального обыкновенного капитала: прибыль, принадлежащая держателям обыкновенных акций, к капиталу без привилегированных акций, goodwill и прочих нематериальных активов, в среднем за два конца года. Именно это число называют руководство банков и аналитики, ведь goodwill убытки не покрывает. Выше 15% - сильно, ниже 8% - слабо. JPMorgan, например, зарабатывает около 20% на материальном обыкновенном капитале. Берутся финансовые годы',
+    },
+  }),
+  def({
+    id: 'efficiencyRatio', name: { en: 'Efficiency ratio', ru: 'Коэффициент эффективности' }, formula: 'noninterest expense / revenue × 100, TTM (else the latest fiscal year), SEC',
+    unit: 'percent', basis: 'ttm', source: 'sec', direction: 'lower-is-better', thresholds: { good: 55, bad: 70 },
+    nullWhen: { en: 'not a bank, noninterest expense is not tagged, or revenue is not positive', ru: 'не банк, не размечены непроцентные расходы либо выручка не положительна' },
+    sectorNotes: { en: 'Banks only. Revenue here is the filer\'s total revenue line (net interest income plus noninterest income)', ru: 'Только банки. Выручка здесь - итоговая строка выручки эмитента (чистый процентный доход плюс непроцентный)' },
+    short: { en: 'How many cents of cost a bank spends to earn a dollar', ru: 'Сколько центов расходов банк тратит на доллар дохода' },
+    guide: {
+      en: 'Noninterest expense (salaries, branches, technology) as a percentage of revenue. Lower is better: 50-55% is lean for a large bank, above 70% means costs eat most of what the bank earns. Compare banks of the same size only, a small branch bank runs higher than a trading and card giant',
+      ru: 'Непроцентные расходы (зарплаты, отделения, технологии) в процентах от выручки. Чем ниже, тем лучше: 50-55% - экономно для крупного банка, выше 70% - расходы съедают почти всё, что банк зарабатывает. Сравнивать стоит банки одного размера: небольшой банк с отделениями тратит больше, чем гигант торговли и карт',
+    },
+  }),
+  def({
+    id: 'pbExAoci', name: { en: 'P/B excluding AOCI', ru: 'P/B без AOCI' }, formula: 'market cap / (equity - accumulated other comprehensive income), TTM balance (else the latest fiscal year end), SEC',
+    unit: 'ratio', basis: 'ttm', source: 'sec', direction: 'lower-is-better', thresholds: { good: 1.2, bad: 2.5 },
+    nullWhen: { en: 'not an insurer, AOCI is not tagged, or the equity without AOCI is not positive', ru: 'не страховая, не размечен AOCI либо капитал без AOCI не положителен' },
+    sectorNotes: { en: 'Insurers only. Unrealised bond losses sit in AOCI and swing book value with interest rates; the ratio removes that swing', ru: 'Только страховые. Нереализованные потери по облигациям лежат в AOCI и раскачивают балансовую стоимость вместе со ставками; показатель убирает эту качку' },
+    short: { en: 'Price over book value without the bond mark-to-market swing', ru: 'Цена к балансовой стоимости без переоценки облигаций' },
+    guide: {
+      en: 'Price to book where book value excludes accumulated other comprehensive income. An insurer holds a large bond portfolio and marks it to market inside AOCI, so after a rate rise the plain book value drops and P/B looks high although the earning power is intact. Taking AOCI out shows the price against the capital the insurer earns on. Negative AOCI raises the denominator, so this ratio is below the plain P/B in such years',
+      ru: 'Цена к балансовой стоимости, где из капитала убран накопленный прочий совокупный доход. Страховая держит крупный портфель облигаций и переоценивает его по рынку внутри AOCI, поэтому после роста ставок обычная балансовая стоимость падает и P/B выглядит высоким, хотя доходность капитала цела. Без AOCI видна цена относительно капитала, на котором страховая зарабатывает. Отрицательный AOCI увеличивает знаменатель, поэтому в такие годы показатель ниже обычного P/B',
+    },
+  }),
+  def({
+    id: 'pFfo', name: { en: 'P/FFO', ru: 'P/FFO' }, formula: 'market cap / approximate FFO (ffoApprox: net income + D&A - gains on sale of property + real estate impairment, TTM), SEC',
+    unit: 'ratio', basis: 'ttm', source: 'sec', direction: 'lower-is-better', thresholds: { good: 14, bad: 22 },
+    nullWhen: { en: 'not a REIT, the approximate FFO is missing or not positive, or the market cap is missing', ru: 'не REIT, нет приблизительного FFO либо он не положителен, либо нет капитализации' },
+    sectorNotes: { en: 'REITs only: the P/E equivalent of the sector. The FFO is approximate (see ffoApprox), so it can differ from the REIT\'s own NAREIT figure', ru: 'Только REIT: аналог P/E для сектора. FFO приблизительный (см. ffoApprox), поэтому может отличаться от собственной цифры REIT по NAREIT' },
+    short: { en: 'Price over funds from operations, the REIT version of P/E', ru: 'Цена к средствам от операций, версия P/E для REIT' },
+    guide: {
+      en: 'Market cap divided by the approximate funds from operations of the last twelve months. A REIT depreciates property that often keeps its value, so P/E on net income overstates the price; P/FFO adds the depreciation back. Roughly 12-16 is common for a steady REIT, above 22 is expensive. Realty Income, for example, trades near 14.5 on this measure. Read it next to the FFO payout',
+      ru: 'Капитализация, делённая на приблизительные средства от операций за последние двенадцать месяцев. REIT амортизирует недвижимость, которая часто не дешевеет, поэтому P/E по чистой прибыли завышает цену; P/FFO возвращает амортизацию. Для устойчивого REIT обычно 12-16, выше 22 - дорого. Realty Income, например, торгуется около 14,5 по этому показателю. Читать рядом с долей FFO на дивиденды',
     },
   }),
   def({

@@ -371,22 +371,30 @@ export function fundamentalMetrics(sec: SecFundamentals | null, ctx: Fundamental
 
   if (isReit(ctx.industry) && fin(ni) && fin(v.ttm('da'))) {
     // approximate FFO: net income + depreciation (the cash flow D&A line: Schedule III real estate depreciation is annual only)
-    // - gains on sale of property (a REIT without a gain line counts 0)
-    const ffo = ni + (v.ttm('da') as number) - (v.ttm('gainOnSaleOfProperty') ?? 0);
+    // - gains on sale of property + real estate impairment (a REIT without such a line counts 0; audit 2026-12-05 Q3)
+    const ffo = ffoOf(v) as number;
     const u = ctx.usd ? view(ctx.usd) : null; // the amount is published in USD
-    const ffoUsd = ctx.usd === undefined ? ffo : u && fin(u.ttm('netIncome')) && fin(u.ttm('da')) ? (u.ttm('netIncome') as number) + (u.ttm('da') as number) - (u.ttm('gainOnSaleOfProperty') ?? 0) : null;
+    const ffoUsd = ctx.usd === undefined ? ffo : u ? ffoOf(u) : null;
     out.ffoApprox = ffoUsd === null ? null : Math.round(ffoUsd);
     out.ffoPayoutApprox = pct(v.ttm('dividendsPaid'), ffo);
     // FFO growth of the fiscal years: the REIT archetype rule reads it instead of revenue growth (owner answer N22)
     const ffoFy = (back: number): Num => {
       const n = v.fy('netIncome', back), d = v.fy('da', back);
-      return fin(n) && fin(d) ? n + d - (v.fy('gainOnSaleOfProperty', back) ?? 0) : null;
+      return fin(n) && fin(d) ? n + d - (v.fy('gainOnSaleOfProperty', back) ?? 0) + (v.fy('realEstateImpairment', back) ?? 0) : null;
     };
     const f0 = ffoFy(0), f3 = ffoFy(3);
     out.ffoGrowth3y = pos(f0) && pos(f3) ? r2((Math.pow(f0 / f3, 1 / 3) - 1) * 100) : null;
   }
   return out;
 }
+
+/** FFO of a layer: TTM net income + D&A - gains on sale of property + real estate impairment (a missing gain or impairment counts 0; the impairment takes the latest fiscal year when it has no TTM value); null without net income or D&A */
+function ffoOf(v: View): Num {
+  const n = v.ttm('netIncome'), d = v.ttm('da');
+  if (!fin(n) || !fin(d)) return null;
+  return n + d - (v.ttm('gainOnSaleOfProperty') ?? 0) + (v.ttm('realEstateImpairment') ?? v.fy('realEstateImpairment', 0) ?? 0);
+}
+export const ffoTtm = (sec: SecFundamentals | null): Num => (sec ? ffoOf(view(sec)) : null);
 
 /**
  * Tangible book value at the TTM balance date: equity - preferred stock - goodwill - other intangibles (JPM's definition, without

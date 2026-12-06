@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS } from './valuation';
+import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './valuation';
 
 type Row = Record<string, number | null>;
 /** Fiscal years newest first (ending 2025-12-31, 2024-12-31 ...), TTM = the first row unless given */
@@ -142,5 +142,46 @@ describe('leases and the three-year tax rate', () => {
     expect(m.taxRate3y).toBe(20);
     expect(m.roic3yTax).toBe(15.38);
     expect(leaseAndTaxMetrics(sec([{ ...years[0], equity: -900 }, years[1], years[2]]), { industry: null }).roic3yTax).toBeNull();
+  });
+});
+
+describe('bank, insurer and REIT measures', () => {
+  // JPM (millions): tangible common equity 288,362 at FY2025 and 270,443 at FY2024
+  const JPM: Row[] = [
+    { netIncomeCommon: 55681, netIncome: 58000, equity: 362438, preferredStock: 20045, goodwill: 52731, intangibles: 1300, noninterestExpense: 95640, revenue: 182447 },
+    { equity: 344758, preferredStock: 20050, goodwill: 52565, intangibles: 1700 },
+  ];
+  const bank = { marketCap: 800000, industry: 'Banks - Diversified' };
+
+  test('JPM: ROTCE 19.93 on the average tangible common equity, efficiency ratio 52.42', () => {
+    const m = sectorValuationMetrics(sec(JPM), bank);
+    expect([m.rotce, m.efficiencyRatio, m.pbExAoci, m.pFfo]).toEqual([19.93, 52.42, null, null]);
+  });
+
+  test('ROTCE: net income when the common line is missing; one year end alone; a non-positive tangible equity gives null', () => {
+    expect(sectorValuationMetrics(sec([{ ...JPM[0], netIncomeCommon: null }, JPM[1]]), bank).rotce).toBe(20.76); // 58,000 / 279,402.5
+    expect(sectorValuationMetrics(sec([JPM[0]]), bank).rotce).toBe(19.31); // 55,681 / 288,362 with one year end
+    expect(sectorValuationMetrics(sec([JPM[0], { ...JPM[1], goodwill: 400000 }]), bank).rotce).toBeNull(); // the earlier tangible equity is negative
+  });
+
+  test('insurer: P/B without AOCI is 1.5 for equity 100, AOCI -20 and market cap 180; no AOCI tag -> null', () => {
+    const ins = { marketCap: 180, industry: 'Insurance - Property & Casualty' };
+    expect(sectorValuationMetrics(sec([{ equity: 100, aoci: -20 }]), ins).pbExAoci).toBe(1.5);
+    expect(sectorValuationMetrics(sec([{ equity: 100 }]), ins).pbExAoci).toBeNull();
+    expect(sectorValuationMetrics(sec([{ equity: 100, aoci: 120 }]), ins).pbExAoci).toBeNull(); // equity without AOCI <= 0
+  });
+
+  test('O FY2025: FFO 3,876.485 with the impairment (3,405.15 without), P/FFO 14.46', () => {
+    const o: Row = { netIncome: 1058.59, da: 2524.2, gainOnSaleOfProperty: 177.64, realEstateImpairment: 471.335 };
+    const reit = { marketCap: 56057.2416, industry: 'REIT - Retail' };
+    expect(sectorValuationMetrics(sec([o]), reit).pFfo).toBe(14.46);
+    expect(sectorValuationMetrics(sec([{ ...o, realEstateImpairment: null }]), reit).pFfo).toBe(16.46); // 56,057.2416 / 3,405.15
+    expect(sectorValuationMetrics(sec([{ ...o, netIncome: -5000 }]), reit).pFfo).toBeNull(); // FFO <= 0
+  });
+
+  test('a regular company gets all four null, in key order', () => {
+    const m = sectorValuationMetrics(sec([{ ...JPM[0], aoci: -20, da: 100 }, JPM[1]]), { marketCap: 1000, industry: 'Consumer Electronics' });
+    expect(m).toEqual({ rotce: null, efficiencyRatio: null, pbExAoci: null, pFfo: null });
+    expect(Object.keys(sectorValuationMetrics(null, bank))).toEqual([...SECTOR_VALUATION_KEYS]);
   });
 });
