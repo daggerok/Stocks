@@ -48,6 +48,11 @@ export const DCF_MAX_TAX_PCT = 50;
 /** reported: the diluted EPS of the filing; operating: operating income after tax per diluted share (owner answer N37) */
 export type EpsSource = 'reported' | 'operating';
 export const EPS_SOURCES: EpsSource[] = ['reported', 'operating'];
+/** reported: operating cash flow - capex; afterSbc: that minus share-based compensation (audit 2026-12-05 Q6) */
+export type FcfSource = 'reported' | 'afterSbc';
+export const FCF_SOURCES: FcfSource[] = ['reported', 'afterSbc'];
+/** The chip on the DCF tab warns when share-based compensation is above this share of free cash flow (percent) */
+export const DCF_SBC_WARN_PCT = 20;
 
 /** The two per-share values are flagged as diverging when the smaller is more than this share below the larger (percent) */
 export const DCF_GAP_PCT = 30;
@@ -156,6 +161,8 @@ export type DcfFeedInputs = {
   /** the tax rate behind epsOperating, percent: income tax / pretax income within 0-DCF_MAX_TAX_PCT, else DCF_STATUTORY_TAX_PCT */
   taxRate: number | null;
   netDebt: number | null;
+  /** fcf - sbc, USD; null without an fcf or an SBC tag */
+  fcfAfterSbc: number | null;
   /** TTM share-based compensation, USD (a valuation input without a TTM value takes the latest fiscal year); null when not tagged */
   sbc: number | null;
   /** finance lease liabilities + minority interest + preferred stock, USD, missing parts count 0: the claims on top of net debt (audit F5) */
@@ -224,7 +231,7 @@ export function dcfInputsFromMeta(meta: Json | null, row: Json | null): DcfFeedI
     const impliedOk = !noFcfDcf && !staleAnnual && num(ttm.debt) !== null && num(ttm.cash) !== null;
     const operating = operatingEpsAfterTax(num(ttm.operatingIncome), num(ttm.pretaxIncome), num(ttm.incomeTax), secShares);
     return {
-      fcf: cfo !== null && capex !== null ? cfo - capex : null, eps, epsOperating: operating.value, taxRate: operating.taxRate, netDebt: debt - cash - sti, sbc: ttmOrFy('sbc'), claims: claimParts.reduce<number>((sum, v) => sum + (v ?? 0), 0), impliedOk, shares,
+      fcf: cfo !== null && capex !== null ? cfo - capex : null, eps, epsOperating: operating.value, taxRate: operating.taxRate, netDebt: debt - cash - sti, fcfAfterSbc: cfo !== null && capex !== null && ttmOrFy('sbc') !== null ? cfo - capex - (ttmOrFy('sbc') as number) : null, sbc: ttmOrFy('sbc'), claims: claimParts.reduce<number>((sum, v) => sum + (v ?? 0), 0), impliedOk, shares,
       capexToRevenue: capex !== null && revenue ? (capex / revenue) * 100 : null, capexToCfo: capex !== null && cfo && cfo > 0 ? (capex / cfo) * 100 : null,
       basis: `SEC TTM to ${sec.ttm.end ?? '?'}${foreign ? ` in USD (${sec.currency})` : ''}${epsNote}`, foreign,
     };
@@ -239,14 +246,14 @@ export function dcfInputsFromMeta(meta: Json | null, row: Json | null): DcfFeedI
   const ni = num(annual.netIncome);
   const eps = num(annual.eps) ?? (ni !== null && yahooShares ? ni / yahooShares : null);
   return {
-    fcf, eps, epsOperating: null, taxRate: null, netDebt: (num(annual.debt) ?? 0) - (num(annual.cash) ?? 0), sbc: null, claims: null, impliedOk: false, shares: yahooShares,
+    fcf, eps, epsOperating: null, taxRate: null, netDebt: (num(annual.debt) ?? 0) - (num(annual.cash) ?? 0), fcfAfterSbc: null, sbc: null, claims: null, impliedOk: false, shares: yahooShares,
     capexToRevenue: capex !== null && revenue ? (capex / revenue) * 100 : null, capexToCfo: capex !== null && cfo && cfo > 0 ? (capex / cfo) * 100 : null,
     basis: `fiscal year ${annual.end ?? '?'}${num(annual.eps) === null && eps !== null ? '; EPS = net income / shares' : ''}`, foreign: false,
   };
 }
 
 function emptyInputs(basis: string, foreign: boolean): DcfFeedInputs {
-  return { fcf: null, eps: null, epsOperating: null, taxRate: null, netDebt: null, sbc: null, claims: null, impliedOk: false, shares: null, capexToRevenue: null, capexToCfo: null, basis, foreign };
+  return { fcf: null, eps: null, epsOperating: null, taxRate: null, netDebt: null, fcfAfterSbc: null, sbc: null, claims: null, impliedOk: false, shares: null, capexToRevenue: null, capexToCfo: null, basis, foreign };
 }
 
 /**
@@ -278,6 +285,8 @@ export type DcfDoc = {
   schemaVersion: number;
   ticker: string;
   epsSource: EpsSource;
+  /** which cash flow `fcf` holds; missing in an older file = reported */
+  fcfSource: FcfSource;
   g1: number;
   g2: number;
   wacc: number;
@@ -286,13 +295,15 @@ export type DcfDoc = {
   eps: number | null;
   epsOperating: number | null;
   netDebt: number | null;
+  /** finance leases + minority interest + preferred stock, USD: added to netDebt in the equity bridge; missing in an older file = null (counts 0) */
+  claims: number | null;
   shares: number | null;
 };
 const DOC_RATES = ['g1', 'g2', 'wacc', 'terminalGrowth'] as const;
-const DOC_AMOUNTS = ['fcf', 'eps', 'epsOperating', 'netDebt', 'shares'] as const;
+const DOC_AMOUNTS = ['fcf', 'eps', 'epsOperating', 'netDebt', 'claims', 'shares'] as const;
 
 export function dcfDocText(doc: DcfDoc): string {
-  const out: Record<string, unknown> = { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker: doc.ticker, epsSource: doc.epsSource };
+  const out: Record<string, unknown> = { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker: doc.ticker, epsSource: doc.epsSource, fcfSource: doc.fcfSource };
   DOC_RATES.forEach((k) => { out[k] = doc[k]; });
   DOC_AMOUNTS.forEach((k) => { out[k] = finite(doc[k]) ? doc[k] : null; });
   return `${JSON.stringify(out, null, 2)}\n`;
@@ -308,12 +319,14 @@ export function parseDcfDoc(textIn: string, ticker: string): { doc: DcfDoc | nul
   if (data.ticker !== ticker) errors.push(`the file is for ${String(data.ticker)}, not ${ticker}`);
   const epsSource = data.epsSource === undefined ? 'reported' : data.epsSource;
   if (EPS_SOURCES.indexOf(epsSource) < 0) errors.push(`epsSource must be one of ${EPS_SOURCES.join(', ')}`);
+  const fcfSource = data.fcfSource === undefined ? 'reported' : data.fcfSource;
+  if (FCF_SOURCES.indexOf(fcfSource) < 0) errors.push(`fcfSource must be one of ${FCF_SOURCES.join(', ')}`);
   DOC_RATES.forEach((k) => { if (!finite(data[k])) errors.push(`${k} must be a number`); });
   DOC_AMOUNTS.forEach((k) => { if (data[k] !== undefined && data[k] !== null && !finite(data[k])) errors.push(`${k} must be a number or null`); });
   if (errors.length) return { doc: null, errors };
   const amount = (k: (typeof DOC_AMOUNTS)[number]): number | null => (finite(data[k]) ? data[k] : null);
   return {
-    doc: { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, epsSource, g1: data.g1, g2: data.g2, wacc: data.wacc, terminalGrowth: data.terminalGrowth, fcf: amount('fcf'), eps: amount('eps'), epsOperating: amount('epsOperating'), netDebt: amount('netDebt'), shares: amount('shares') },
+    doc: { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, epsSource, fcfSource, g1: data.g1, g2: data.g2, wacc: data.wacc, terminalGrowth: data.terminalGrowth, fcf: amount('fcf'), eps: amount('eps'), epsOperating: amount('epsOperating'), netDebt: amount('netDebt'), claims: amount('claims'), shares: amount('shares') },
     errors,
   };
 }
