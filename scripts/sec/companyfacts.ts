@@ -22,11 +22,13 @@
  *   the last quarter; per-share values the same formula on the per-share facts, share counts those of the last quarter
  * - the fiscal year label is the year of the end date (a 52/53-week year ending in the first days of January belongs to the
  *   year before); share counts and per-share values filed before a stock split are restated with the split ratio
+ * - the valuation inputs of FY_TTM_ONLY (share-based compensation, leases, ...) are stored for fiscal years and TTM only, never for
+ *   quarters, and do not take part in finding fiscal years and quarter ends (so adding them cannot move a period)
  * - values are stored in the SEC unit of the field with scale 1 (currency, currency/shares, shares)
  * - an issuer that tags no nonzero debt line for the last 3 years is debt-free: debt 0 at every period (owner answer N13, see
  *   DEBT_PRESENCE_TAGS)
  */
-import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, HELPER_IFRS, HELPER_TAGS, kindUnit, SEC_FIELDS, type FieldKind } from './tags';
+import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, FY_TTM_ONLY, HELPER_IFRS, HELPER_TAGS, kindUnit, SEC_FIELDS, type FieldKind } from './tags';
 
 type Json = Record<string, any>;
 export type Split = { date: string; ratio: number };
@@ -336,7 +338,7 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
   Array.from(new Set([...Object.keys(HELPER_TAGS), ...Object.keys(HELPER_IFRS)])).forEach((k) => {
     helper[k] = read(tagSources(helperTags[k] ?? [], HELPER_IFRS[k], taxonomies), k === 'depreciation' || k === 'amortization' ? 'flow' : 'instant');
   });
-  const years = fiscalYears(keys.map((k) => data[k]).filter((d) => d.kind === 'flow'));
+  const years = fiscalYears(keys.filter((k) => FY_TTM_ONLY.indexOf(k) < 0).map((k) => data[k]).filter((d) => d.kind === 'flow'));
   if (!years.length) return null;
   const lastEnd = years.map((y) => y.end ?? '').sort().pop() ?? '';
   const debtFree = !!lastEnd && !reportsDebt(facts, taxonomies, `${Number(lastEnd.slice(0, 4)) - DEBT_EVIDENCE_YEARS}${lastEnd.slice(4)}`);
@@ -355,7 +357,8 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
       const v = k === 'debt' ? null : at(readers[k]);
       values[k] = v ? v.val : null;
       reported[k] = !!v;
-      if (v && v.filed > filed) filed = v.filed;
+      // the valuation inputs never move the `filed` stamp of a period (a late filing of a new tag must not change existing columns)
+      if (v && v.filed > filed && FY_TTM_ONLY.indexOf(k) < 0) filed = v.filed;
     }
     const h = (k: string) => { const v = at(helpers[k]); return v ? v.val : null; };
     // fallbacks for lines a filer reports in parts or not at all
@@ -367,6 +370,9 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
       if (equityTotal !== null) values.liabilities = (h('liabilitiesAndEquity') as number) - equityTotal;
     }
     if (values.intangibles === null && (h('intangiblesFinite') !== null || h('intangiblesIndefinite') !== null)) values.intangibles = (h('intangiblesFinite') ?? 0) + (h('intangiblesIndefinite') ?? 0);
+    // lease liabilities of a filer that tags only the current and noncurrent parts
+    if (values.operatingLeaseLiability === null && (h('operatingLeaseCurrent') !== null || h('operatingLeaseNoncurrent') !== null)) values.operatingLeaseLiability = (h('operatingLeaseCurrent') ?? 0) + (h('operatingLeaseNoncurrent') ?? 0);
+    if (values.financeLeaseLiability === null && (h('financeLeaseCurrent') !== null || h('financeLeaseNoncurrent') !== null)) values.financeLeaseLiability = (h('financeLeaseCurrent') ?? 0) + (h('financeLeaseNoncurrent') ?? 0);
     const combined = h('debtCombined');
     const nonCurrent = h('debtNoncurrent');
     const fallback = h('debtTotalFallback');
@@ -374,6 +380,10 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
     values.debt = combined
       ?? (nonCurrent !== null ? nonCurrent + (h('debtCurrent') ?? 0) + (cp ?? 0) : null)
       ?? (fallback !== null ? fallback + (cp ?? 0) : null);
+    // the noncurrent debt of this period came from LongTermDebtAndCapitalLeaseObligations (LongTermDebtNoncurrent, listed first, has no
+    // fact), which already includes the finance leases: counting them again in a lease-adjusted measure would double them, so the stored
+    // finance lease liability is 0 here. Both tags with equal values (GOOG 2024) is a bond-only line: the leases are not inside, keep them
+    if (h('debtWithLeases') !== null && h('debtNoncurrentOnly') === null) values.financeLeaseLiability = 0;
     if (values.debt === null) {
       const parts = [h('notesPayable'), h('securedDebt'), h('lineOfCredit'), cp].filter((v): v is number => v !== null);
       if (parts.length) values.debt = parts.reduce((s, v) => s + v, 0);
@@ -471,6 +481,9 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
     if (parts.every((v) => v !== null)) quarterSum = checkPct(parts.reduce((s, v) => s + (v as Value).val, 0), full.val);
     break;
   }
+
+  // the valuation inputs are kept for fiscal years and TTM only
+  FY_TTM_ONLY.forEach((k) => { delete quarters[k]; });
 
   const units: Record<string, string> = {};
   keys.forEach((k) => { units[k] = kindUnit(SEC_FIELDS[k].kind, currency); });
