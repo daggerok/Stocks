@@ -89,3 +89,49 @@ export function impliedGrowthMetrics(sec: SecFundamentals | null, ctx: ImpliedGr
   out.impliedGrowthGap = implied.g1 !== null && fin(ctx.revenueGrowth3y) ? r2(implied.g1 - ctx.revenueGrowth3y) : null;
   return out;
 }
+
+export const LEASE_TAX_KEYS = ['leaseAdjNetDebtToEbitdar', 'leasesToDebt', 'taxRate3y', 'roic3yTax'] as const;
+
+/**
+ * Leases in leverage and the three-year tax rate (audit PR 5), all from fiscal years (the lease fields exist for fiscal years and TTM
+ * only). A lease field that is not tagged counts 0 unless none is tagged (leasesToDebt). Bank and insurer exceptions: only the lease
+ * adjusted leverage, like ROIC the tax-based measures are published for everyone
+ */
+export function leaseAndTaxMetrics(sec: SecFundamentals | null, ctx: { industry: string | null }): Record<string, Num> {
+  const out: Record<string, Num> = {};
+  LEASE_TAX_KEYS.forEach((k) => { out[k] = null; });
+  if (!sec) return out;
+  const fy = (k: string, i = 0): Num => column(sec.fy, k)[i] ?? null;
+  const debt = fy('debt');
+  const cash = fy('cash');
+  const op = fy('operatingLeaseLiability');
+  const fin2 = fy('financeLeaseLiability');
+  const leases = (op ?? 0) + (fin2 ?? 0);
+  if (!isFinancial(ctx.industry) && fin(debt) && fin(cash)) {
+    const oi = fy('operatingIncome');
+    const da = fy('da');
+    const ebitdar = fin(oi) && fin(da) ? oi + da + (fy('operatingLeaseCost') ?? 0) : null;
+    if (pos(ebitdar)) out.leaseAdjNetDebtToEbitdar = r2((debt + leases - cash - (fy('shortTermInvestments') ?? 0)) / ebitdar);
+  }
+  if (fin(debt) && debt > 0 && (fin(op) || fin(fin2))) out.leasesToDebt = r2((leases / debt) * 100);
+
+  // three-year tax rate: the three latest fiscal years, every year needs both lines
+  const taxes = [0, 1, 2].map((i) => fy('incomeTax', i));
+  const pretax = [0, 1, 2].map((i) => fy('pretaxIncome', i));
+  if (taxes.every(fin) && pretax.every(fin)) {
+    const pretaxSum = (pretax as number[]).reduce((s, x) => s + x, 0);
+    if (pretaxSum > 0) out.taxRate3y = r2(Math.min(50, Math.max(0, ((taxes as number[]).reduce((s, x) => s + x, 0) / pretaxSum) * 100)));
+  }
+
+  // ROIC with that rate and debt + finance leases + equity + minority interest - cash - short-term investments, average of two year ends
+  const capital = (i: number): Num => {
+    const d = fy('debt', i), e = fy('equity', i), c = fy('cash', i);
+    return fin(d) && fin(e) && fin(c) ? d + (fy('financeLeaseLiability', i) ?? 0) + e + (fy('minorityInterest', i) ?? 0) - c - (fy('shortTermInvestments', i) ?? 0) : null;
+  };
+  const c0 = capital(0);
+  const c1 = capital(1);
+  const avg = c0 !== null && c1 !== null ? (c0 + c1) / 2 : c0;
+  const oi0 = fy('operatingIncome');
+  if (out.taxRate3y !== null && fin(oi0) && pos(avg)) out.roic3yTax = r2((oi0 * (1 - (out.taxRate3y as number) / 100) / avg) * 100);
+  return out;
+}
