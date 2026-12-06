@@ -598,3 +598,8 @@ html.embed #tp-close{display:none}
 /* a metric that does not apply to the business type of the row (src/core/screener/business.ts): grey, reason in the tooltip */
 #table-scroll td.cell-na{color:#94a3b8;font-style:italic}
 .dark #table-scroll td.cell-na{color:#64748b}
+
+/* ---- ui-std theme: start (ui-std theme.css, ported by theme.ts) ---- */
+#theme-toggle{position:relative}
+#theme-toggle .theme-auto{position:absolute;top:1px;right:2px;font-size:8px;font-weight:700;line-height:1;pointer-events:none}
+/* ---- ui-std theme: end ---- */
