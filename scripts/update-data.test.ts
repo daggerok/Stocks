@@ -8,11 +8,12 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
-  isOperatingTicker, minusMonths, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
+  isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, newPacing, reserveRequest, SEC_MAX_PER_SECOND,
 } from './update-data.ts';
+import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
 import { applyScoresSnapshot, computeScoring, parseScoresSnapshot, stocksScoresKey } from '../src/core/scoring';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
@@ -525,6 +526,10 @@ describe('pipeline', () => {
     // ZZB: gone from the SEC table yesterday (a transient gap); ZZC: delisted, still in the index; ZZD: delisted, already out of the index
     index.companies.push({ ticker: 'ZZB', asOfDate: day(1) }, { ticker: 'ZZC', asOfDate: day(90) });
     await writeFile(join(dir, 'index.json'), JSON.stringify(index));
+    const ranges = JSON.parse(await readText('ranges.json'));
+    ranges.ranges.ZZC = { ...ranges.ranges.AAA, asOf: day(90) };
+    await writeFile(join(dir, 'ranges.json'), JSON.stringify(ranges));
+    const rangeTickers = async () => Object.keys(JSON.parse(await readText('ranges.json')).ranges);
     for (const ticker of ['ZZC', 'ZZD']) {
       await mkdir(join(dir, 'companies', ticker), { recursive: true });
       await writeFile(join(dir, 'companies', ticker, 'meta.json'), JSON.stringify({ ticker, asOfDate: day(90) }));
@@ -532,8 +537,10 @@ describe('pipeline', () => {
     const tickers = async () => (await readIndex()).companies.map((c: any) => c.ticker);
     await run(controls({ TICKERS: 'AAA' })); // a TICKERS run never shrinks the index and never brings ZZD back
     expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZB', 'ZZC']);
+    expect(await rangeTickers()).toEqual(['AAA', 'BBB', 'ZZC']);
     expect(await run(controls())).toMatchObject({ rows: 3 });
     expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZB']);
+    expect(await rangeTickers()).toEqual(['AAA', 'BBB']); // the delisted stock leaves ranges.json with the index
     expect(await pruneCompanies()).toEqual(['ZZC', 'ZZD']);
     const left = (await readdir(join(dir, 'companies'))).sort();
     expect(left.filter((t) => t.startsWith('ZZ'))).toEqual([]);
@@ -541,14 +548,32 @@ describe('pipeline', () => {
     expect(await pruneCompanies()).toEqual([]); // listed stocks and folders without meta.json are never removed
   });
 
+  test('ranges.json: the price ranges of the daily closes; a one-ticker run refreshes that ticker and keeps every other entry', async () => {
+    await run(controls());
+    const first = JSON.parse(await readText('ranges.json'));
+    expect([first.windows, first.counts, Object.keys(first.ranges)]).toEqual([['1W', '1M', '1Q', '6M', '1Y', '2Y', '3Y', '5Y', '10Y'], { symbols: 2 }, ['AAA', 'BBB']]);
+    // closes 50 + 0.05 i every 3 days from 2020-01-02 (i = 0..399): 1W starts at candle 397, 1Y at 278 like the 52 weeks, 3Y at 34 (on its start day), 5Y and 10Y are too long
+    const aaa = first.ranges.AAA;
+    expect([aaa.asOf, aaa.close, aaa.since, aaa.low[4], aaa.high[4], aaa.low[0]]).toEqual(['2023-04-13', 69.95, '2020-01-02', 63.9, 69.95, 69.85]);
+    expect([aaa.low.slice(6), aaa.high.slice(7)]).toEqual([[51.7, null, null], [null, null]]);
+    first.ranges.BBB = { ...first.ranges.BBB, asOf: '2000-01-01' }; // a marker: the published entry of a stock this run does not refresh
+    await writeFile(join(dir, 'ranges.json'), JSON.stringify(first));
+    chartLength = 401;
+    await run(controls({ TICKERS: 'AAA' }));
+    const next = JSON.parse(await readText('ranges.json'));
+    expect([next.ranges.AAA.asOf, next.ranges.BBB, next.counts]).toEqual(['2023-04-16', first.ranges.BBB, { symbols: 2 }]);
+  });
+
   test('a second identical run writes nothing (zero diff, stamps move only with content)', async () => {
     await run(controls());
     const stamped = { ...(await readIndex()), generatedAt: '2000-01-01T00:00:00Z' };
     await writeFile(join(dir, 'index.json'), `${JSON.stringify(stamped, null, 2)}\n`);
     const meta = await readText('companies/AAA/meta.json');
+    const ranges = await readText('ranges.json');
     await run(controls());
     expect((await readIndex()).generatedAt).toBe('2000-01-01T00:00:00Z');
     expect(await readText('companies/AAA/meta.json')).toBe(meta);
+    expect(await readText('ranges.json')).toBe(ranges);
   });
 
   test('scores.json: every run writes the scoring the page would compute for the stock rows; a rerun writes nothing', async () => {
@@ -701,11 +726,12 @@ describe('pipeline', () => {
 
   test('a failed source keeps the stock exactly as published', async () => {
     await run(controls());
-    const before = { meta: await readText('companies/AAA/meta.json'), row: (await readIndex()).companies[0] };
+    const before = { meta: await readText('companies/AAA/meta.json'), row: (await readIndex()).companies[0], ranges: await readText('ranges.json') };
     failChartFor = 'AAA';
     expect(await run(controls())).toMatchObject({ updated: 1, failed: 1 });
     expect(await readText('companies/AAA/meta.json')).toBe(before.meta);
     expect((await readIndex()).companies[0]).toEqual(before.row);
+    expect(await readText('ranges.json')).toBe(before.ranges); // AAA keeps its published price ranges
     // a truncated `max` answer (the first 300 days missing) counts as a failed source too: the history is never shrunk
     failChartFor = '';
     chartSkip = 100;

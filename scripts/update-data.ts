@@ -12,6 +12,7 @@ import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
 import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, payFrequency } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
+import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
 import { fxPairs, fxPoints, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
 import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, ttmAccession, withClassShares } from './sec/shares';
@@ -645,15 +646,6 @@ function nearestDay(days: ChartDay[], target: string): ChartDay | null {
 }
 // N daily candles back from the last one (trading days, not calendar days)
 const tradingBack = (days: ChartDay[], n: number): ChartDay | null => days[days.length - 1 - n] ?? null;
-const minusDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) - n * DAY_MS).toISOString().slice(0, 10);
-// calendar months back, the day clipped to the end of a shorter month (2026-10-31 - 1M = 2026-09-30)
-export function minusMonths(iso: string, n: number): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  const target = new Date(Date.UTC(y, m - 1 - n, 1));
-  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(d, lastDay));
-  return target.toISOString().slice(0, 10);
-}
 // the day before the current calendar week (Monday to Sunday), month or quarter (Q1 Jan-Mar ... Q4 Oct-Dec) of an ISO date
 export function periodEve(iso: string, period: 'week' | 'month' | 'quarter'): string {
   if (period === 'week') return minusDays(iso, ((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
@@ -1123,8 +1115,9 @@ function closeRange52w(days: ChartDay[]): { low: number | null; high: number | n
   return { low: round(Math.min(...closes), 4), high: round(Math.max(...closes), 4) };
 }
 
-/** degraded: the sources that failed for this stock in this run (it gives no signals, plan stage 8) */
-export type Outcome = { row: JsonRecord; checks?: JsonRecord; degraded?: string[] } | { skipped: string };
+/** degraded: the sources that failed for this stock in this run (it gives no signals, plan stage 8); ranges: this run's price
+ * ranges (null without a fresh chart: SKIP_YAHOO, so ranges.json keeps the published entry) */
+export type Outcome = { row: JsonRecord; checks?: JsonRecord; degraded?: string[]; ranges: PriceRanges | null } | { skipped: string };
 
 /** Preferred shares, warrants, rights and units ("BAC-PB", "XYZ-WT", "ABC-R", "SPAC-UN") are not stocks of the catalog. */
 export function isOperatingTicker(ticker: string): boolean {
@@ -1310,7 +1303,8 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   void previous;
   // a source that failed or was withheld: the row partly keeps its published state, so its changes are not signals (plan stage 8)
   const degraded = [secFailed ? 'sec' : '', withheld ? 'scale' : '', !config.skipYahoo && !snapshot ? 'summary' : ''].filter(Boolean);
-  return degraded.length ? { row, checks, degraded } : { row, checks };
+  const ranges = chart ? priceRanges(chart.days) : null;
+  return degraded.length ? { row, checks, degraded, ranges } : { row, checks, ranges };
 }
 
 // ---------------------------------------------------------------------------
@@ -1472,6 +1466,9 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   // the signals of the last 12 weeks and the pending preset exits (plan stage 8); none yet before the first run with --signals
   const signalsText = await fetchFeedFile(`${root}${SIGNALS_FILE}`);
   if (signalsText !== null) { await writeFeedFile(signalsFile(), signalsText); files += 1; }
+  // the price ranges: optional (a 404 fills again over the next runs), an answer that is not JSON is skipped
+  const rangesJson = await fetchFeedFile(`${root}${RANGES_FILE}`).catch(() => null);
+  if (rangesJson !== null) { await writeFeedFile(rangesFile(), rangesJson); files += 1; }
   await writeFeedFile(indexFile(), indexText);
   return { companies: tickers.length, files: files + 1 };
 }
@@ -1594,6 +1591,8 @@ export function indexDocument(companies: JsonRecord[], mineTickers?: string[]): 
 }
 
 const scoresFile = () => new URL(SCORES_FILE, API_ROOT);
+const RANGES_FILE = 'ranges.json';
+const rangesFile = () => new URL(RANGES_FILE, API_ROOT);
 
 /**
  * api/stocks/scores.json (perf plan stage 2): the scoring and base preset bits of every stock row, computed by the same core the
@@ -1704,6 +1703,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   const mineSet = new Set(mine.map((l) => l.ticker));
   const total = config.maxFetches > 0 ? Math.min(config.maxFetches, queue.length) : queue.length;
   const results: JsonRecord[] = [];
+  const freshRanges = new Map<string, PriceRanges>(); // api/stocks/ranges.json: the stocks this run refreshed with a chart
   const clean = new Set<string>(); // refreshed in this run with every source answering
   const checkFails: Record<string, string[]> = { balance: [], grossProfit: [], quarterSum: [], scale: [] };
   const started = Date.now();
@@ -1724,6 +1724,7 @@ export async function run(controls: Record<string, string | undefined>, options:
         const out = await processCompany(listing, config, previous.get(listing.ticker) ?? null);
         if ('skipped' in out) { skipped += 1; console.log(progressLine(n, total, listing.ticker, 'skipped', out.skipped)); continue; }
         results.push(out.row);
+        if (out.ranges) freshRanges.set(listing.ticker, out.ranges);
         if (!out.degraded) clean.add(listing.ticker);
         for (const name of Object.keys(checkFails)) if (out.checks?.[name] && out.checks[name].ok === false) checkFails[name].push(`${listing.ticker} ${out.checks[name].diffPct}%${out.checks[name].scaleError ? ' withheld' : ''}`);
         const m = out.row.metrics;
@@ -1752,6 +1753,11 @@ export async function run(controls: Record<string, string | undefined>, options:
   const companies = Array.from(byTicker.values()).sort((a, b) => String(a.ticker).localeCompare(String(b.ticker))).map(withMetricKeys).map(withRange52w).map((row) => withIsMine(row, allowed));
   const indexDoc = indexDocument(companies, allowed ? Array.from(allowed).sort() : undefined);
   await writeIfChanged(indexFile(), indexDoc, compactIndexText);
+  // price ranges of nine windows (pattern price-ranges-feed): fresh entries of this run, the published ones of every other stock
+  // in the index; a stock that left the index leaves the file
+  const rangesDoc = rangesDocument(await readJson(rangesFile()), freshRanges, companies.map((c) => String(c.ticker)), stamp());
+  await writeIfChanged(rangesFile(), rangesDoc, (v) => rangesText(v as JsonRecord));
+  console.log(`[ ranges    ] ${RANGES_FILE}: ${rangesDoc.counts.symbols} symbols, ${freshRanges.size} fresh`);
   if (rotate) await writeIfChanged(stateFile(), { cursor: queue.length ? lastTicker : null, savedAt: stamp() });
   await writeScores().catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
   console.log(`[ done      ] ${results.length} updated, ${skipped} skipped, ${failed} failed; index lists ${companies.length} companies`);
@@ -1822,6 +1828,8 @@ Sources:
                 gaps and covers issuers without usable SEC facts
   history       Yahoo Finance public chart API (daily, published as monthly rows
                 with daily rows for the last 31 days)
+  ranges        ranges.json: lowest and highest daily close of 1W, 1M, 1Q, 6M,
+                1Y, 2Y, 3Y, 5Y, 10Y per stock, from the same daily chart
   snapshot      Yahoo Finance quoteSummary (market cap, TTM and forward valuation)
 
 Configuration: scripts/update-data.config.json defaults < advanced JSON (workflow
