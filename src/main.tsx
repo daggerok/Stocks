@@ -55,7 +55,6 @@ const THEME_KEY = 'stocks-theme';
 // russian lang on opened modal when our lang is en?"), the saved theme and language are not changed
 const PAGE_QUERY = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 const EMBED = PAGE_QUERY.get('embed') === '1';
-const EMBED_THEME = PAGE_QUERY.get('theme') === 'dark' || PAGE_QUERY.get('theme') === 'light' ? PAGE_QUERY.get('theme') : null;
 if (EMBED && PAGE_QUERY.get('lang')) showIn(PAGE_QUERY.get('lang') ?? '');
 const SELECTED_KEY = 'stocks-selected';
 const BLACKLIST_KEY = 'stocks-blacklisted';
@@ -475,10 +474,124 @@ const sheetState: Map<string, SheetEntry> = new Map();
 // 3. Theme, storage & small helpers
 // =========================================================================
 
-function applyTheme(dark: boolean): void {
-  document.documentElement.classList.toggle('dark', dark);
-  el.themeToggle.textContent = dark ? '☀️' : '🌙';
+// ---- ui-std theme: start (ui-std theme-block.tsx, ported by theme.ts) ----
+// Pattern theme-toggle (.claude/docs/patterns/theme-toggle): one button cycles light -> dark -> system -> light.
+// system follows the OS setting live and carries an "A" on the icon; the icon is the theme in use (sun = light, moon = dark).
+// ?theme=dark|light in the address wins until the first click and is never saved (a page shown in a frame takes its host's theme).
+// The boot script in index.html repeats themeIsDark() before the first paint; ui-std theme.test.ts keeps both in step
+const DEFAULT_THEME_MODE = 'system';
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+function isThemeMode(value: unknown): boolean {
+  return value === 'light' || value === 'dark' || value === 'system';
 }
+
+function nextThemeMode(mode: string): string {
+  return mode === 'light' ? 'dark' : mode === 'dark' ? 'system' : 'light';
+}
+
+function isDarkTheme(mode: string, systemDark: boolean): boolean {
+  return mode === 'system' ? systemDark : mode === 'dark';
+}
+
+function themeIcon(mode: string, systemDark: boolean): { icon: string; auto: boolean } {
+  return { icon: isDarkTheme(mode, systemDark) ? '🌙' : '☀️', auto: mode === 'system' };
+}
+
+function themeTitle(mode: string, systemDark: boolean): string {
+  if (mode === 'light') return 'Light theme. Click: dark theme';
+  if (mode === 'dark') return 'Dark theme. Click: system theme';
+  return systemDark ? 'System theme, now dark. Click: light theme' : 'System theme, now light. Click: light theme';
+}
+
+function forcedTheme(search: string): string | null {
+  let value: string | null = null;
+  try { value = new URLSearchParams(search).get('theme'); } catch { value = null; }
+  return value === 'dark' || value === 'light' ? value : null;
+}
+
+function readThemeMode(): string {
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    return isThemeMode(value) ? String(value) : DEFAULT_THEME_MODE;
+  } catch {
+    return DEFAULT_THEME_MODE;
+  }
+}
+
+function saveThemeMode(mode: string): void {
+  try { localStorage.setItem(THEME_KEY, mode); } catch { /* blocked storage: the choice lives until reload */ }
+}
+
+const themeState = { mode: DEFAULT_THEME_MODE, systemDark: false, forced: forcedTheme(location.search) };
+// called with the new look after it changed (Stocks redraws its ticker page and the frame inside it)
+const themeListeners: Array<(dark: boolean) => void> = [];
+// an app with translations replaces it (Stocks: text => t(text)); the English title is the key
+let themeWords: (text: string) => string = text => text;
+
+function themeIsDark(): boolean {
+  return themeState.forced ? themeState.forced === 'dark' : isDarkTheme(themeState.mode, themeState.systemDark);
+}
+
+function paintTheme(dark: boolean): void {
+  const root = document.documentElement;
+  root.classList.toggle('dark', dark);
+  root.style.backgroundColor = dark ? '#0f172a' : '#f8fafc';
+  root.style.colorScheme = dark ? 'dark' : 'light';
+}
+
+function applyTheme(): void {
+  const dark = themeIsDark();
+  const root = document.documentElement;
+  const changed = root.classList.contains('dark') !== dark;
+  paintTheme(dark);
+  root.dataset.themeMode = themeState.mode;
+  const button = el.themeToggle;
+  const icon = themeState.forced ? { icon: dark ? '🌙' : '☀️', auto: false } : themeIcon(themeState.mode, themeState.systemDark);
+  const title = themeWords(themeState.forced ? (dark ? 'Dark theme. Click: system theme' : 'Light theme. Click: dark theme') : themeTitle(themeState.mode, themeState.systemDark));
+  button.textContent = icon.icon;
+  if (icon.auto) {
+    const badge = document.createElement('span');
+    badge.className = 'theme-auto';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.setAttribute('data-auto', '');
+    badge.textContent = 'A';
+    button.appendChild(badge);
+  }
+  button.title = title;
+  button.setAttribute('aria-label', title);
+  button.setAttribute('data-theme-button', themeState.forced ? themeState.forced : themeState.mode);
+  if (changed) themeListeners.forEach(listener => listener(dark));
+}
+
+function cycleTheme(): void {
+  themeState.mode = themeState.forced ? nextThemeMode(themeState.forced) : nextThemeMode(themeState.mode);
+  themeState.forced = null;
+  saveThemeMode(themeState.mode);
+  applyTheme();
+}
+
+function setupTheme(): void {
+  themeState.mode = readThemeMode();
+  let query: MediaQueryList | null = null;
+  try { query = window.matchMedia(DARK_QUERY); } catch { query = null; }
+  if (query) {
+    themeState.systemDark = query.matches;
+    query.addEventListener('change', event => { themeState.systemDark = event.matches; applyTheme(); });
+  }
+  // another tab of this app, or the investments shell, saved a mode under this app's key: follow it, write nothing
+  window.addEventListener('storage', event => {
+    if (event.key !== THEME_KEY || themeState.forced) return;
+    themeState.mode = isThemeMode(event.newValue) ? String(event.newValue) : DEFAULT_THEME_MODE;
+    applyTheme();
+  });
+  // paper is always light
+  window.addEventListener('beforeprint', () => paintTheme(false));
+  window.addEventListener('afterprint', () => applyTheme());
+  el.themeToggle.addEventListener('click', cycleTheme);
+  applyTheme();
+}
+// ---- ui-std theme: end ----
 
 function lsGet(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -4309,13 +4422,6 @@ function restoreSearches(): void {
 // =========================================================================
 
 function bindEvents(): void {
-  el.themeToggle.addEventListener('click', () => {
-    const dark = !document.documentElement.classList.contains('dark');
-    lsSet(THEME_KEY, dark ? 'dark' : 'light');
-    applyTheme(dark);
-    if (tickerPage.ticker && !el.tickerPage.hidden) renderTickerPage();
-  });
-
   // The query is stored at once; the table is rebuilt after a short pause in typing, under the spinner (a rebuild costs 0.1-0.8 s at 1000+ mounted rows).
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   el.searchInput.addEventListener('input', () => {
@@ -4494,7 +4600,7 @@ function bindEvents(): void {
 // Stocks screens stocks only: ETFs are screened in the ETFs hub over its own brand feeds (owner 2026-11-16, hub plan H4)
 // =========================================================================
 
-const GUIDE_SECTIONS = ['presets', 'scopes', 'missing', 'swings', 'scores', 'archetypes', 'sectors', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata'];
+const GUIDE_SECTIONS = ['presets', 'scopes', 'missing', 'swings', 'scores', 'archetypes', 'sectors', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
 
 let stockCompanies: any[] = []; // rows of api/stocks/index.json
 let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
@@ -5769,6 +5875,7 @@ function applyLanguage(): void {
   el.searchInput.setAttribute('title', L(SEARCH_TIP));
   syncSearchInput();
   filtersSig = ''; // the exchange and sector summaries are texts of the current language
+  applyTheme(); // the theme button's title is a text of the current language
 }
 
 function switchLanguage(locale: string): void {
@@ -5852,7 +5959,9 @@ function init(): void {
   restoreSimilar();
   restoreResearch();
   applySortForTab(state.activeTab);
-  applyTheme(EMBED_THEME ? EMBED_THEME === 'dark' : lsGet(THEME_KEY) === 'dark');
+  themeWords = text => t('ui.' + text);
+  themeListeners.push(() => { if (tickerPage.ticker && !el.tickerPage.hidden) renderTickerPage(); });
+  setupTheme();
   bindEvents();
   bindScreenerEvents();
   bindTickerPageEvents();
