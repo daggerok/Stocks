@@ -2,9 +2,9 @@ name: Update Stocks data
 
 on:
   schedule:
-    - cron: '37 9 * * 1-5'
+    - cron: '30 9 * * 1-5'
       timezone: America/New_York
-    - cron: '17 20 * * 1-5'
+    - cron: '0 20 * * 1-5'
       timezone: America/New_York
   workflow_dispatch:
     inputs:
@@ -119,7 +119,7 @@ on:
         default: ""
         type: string
       advanced:
-        description: 'JSON object of supported control overrides not exposed above (keys are UPPER_CASE control names, values are scalars); nonblank individual inputs win'
+        description: 'JSON object of supported control overrides not exposed above (keys are UPPER_CASE control names, values are scalars); nonblank individual inputs win; lowercase run options: starter (an automatic start, the slot guard applies), attempt'
         required: false
         default: '{}'
         type: string
@@ -132,7 +132,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  slot-guard:
+    # one successful run per slot (morning 9:30-19:59, evening 20:00-9:29 New York) for automatic starts: the schedule
+    # and a dispatch with advanced {"starter": ...}; a manual run and a retry always run (scripts/slot-guard.ts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.guard.outputs.run }}
+    steps:
+      - name: Checkout the guard only
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/slot-guard.ts
+          sparse-checkout-cone-mode: false
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: One successful run per slot
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: bun ./scripts/slot-guard.ts guard
+
   update-data:
+    needs: slot-guard
+    if: needs.slot-guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # the only write: --publish pushes dist to the gh-pages branch
@@ -161,7 +191,8 @@ jobs:
             import { appendFile } from "node:fs/promises";
             // schedule runs have no dispatch inputs: file defaults apply as-is
             const inputs = JSON.parse(process.env.DISPATCH_INPUTS || "{}") || {};
-            const advanced = JSON.parse(inputs.advanced || "{}");
+            // starter, attempt and retry_test are run options of scripts/slot-guard.ts, not controls
+            const { starter, attempt, retry_test, ...advanced } = JSON.parse(inputs.advanced || "{}") || {};
             const individual = Object.fromEntries(Object.entries(inputs)
               .filter(([key]) => key !== "advanced")
               .map(([key, value]) => [key.toUpperCase(), value]));
@@ -203,9 +234,10 @@ jobs:
         run: bun ./scripts/update-data.ts --publish --no-build
 
   signals-issue:
-    # once a week (the scheduled run of Friday evening, New York, after the publish so the links show the new data): one issue
-    # with the signals of the last 7 days, assigned to the owner so it arrives as a notification; nothing to report opens no issue
-    if: github.event_name == 'schedule'
+    # once a week (the run that serves the Friday evening slot, New York, after the publish so the links show the new data): one
+    # issue with the signals of the last 7 days, assigned to the owner so it arrives as a notification. Any event: the slot guard
+    # may let a Mac start or a manual run serve that slot (plan data-update-schedule 4.2); a skipped update skips this job too.
+    # Nothing to report, or a signals issue opened in the last 3 days, opens no issue
     needs: update-data
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -213,7 +245,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      # the schedule runs twice every workday: only the Friday evening run (a late start may slip past midnight) writes the issue
+      # the data runs twice every workday: only a run on Friday evening (a late start may slip past midnight) writes the issue
       - name: Friday evening run only
         id: week
         run: |
@@ -240,8 +272,12 @@ jobs:
         if: steps.week.outputs.issue == 'true'
         id: issue
         run: bun ./scripts/update-data.ts --signals-issue "$RUNNER_TEMP/signals-issue" https://daggerok.github.io/Stocks/
-      - name: Open the weekly signals issue
+      # one issue per week: the title holds UTC dates, so a second Friday evening run (another slot or starter) is found by its age
+      - name: Open the weekly signals issue unless one was opened in the last 3 days
         if: steps.week.outputs.issue == 'true' && steps.issue.outputs.count != '0'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh issue create --repo "$GITHUB_REPOSITORY" --title "$(cat "$RUNNER_TEMP/signals-issue/title.txt")" --body-file "$RUNNER_TEMP/signals-issue/body.md" --assignee daggerok
+        run: |
+          recent=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 30 --json title,createdAt --jq '[.[] | select((.title | startswith("Signals for ")) and ((.createdAt | fromdateiso8601) > (now - 259200)))] | .[0].title // ""')
+          if [ -n "$recent" ]; then echo "signals issue '$recent' was opened in the last 3 days: no second issue"; exit 0; fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$(cat "$RUNNER_TEMP/signals-issue/title.txt")" --body-file "$RUNNER_TEMP/signals-issue/body.md" --assignee daggerok
