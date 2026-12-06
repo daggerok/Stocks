@@ -21,7 +21,8 @@ const put = (group: MetricGroup, ids: string[]) => ids.forEach((id) => { LISTS[i
 put('valuation', ['marketCap', 'enterpriseValue', 'revenueTtm', 'netIncomeTtm', 'fcfTtm', 'sharesOutstanding', 'pe', 'forwardPe', 'ps', 'forwardPs', 'pFcf', 'evEbitda', 'pb', 'pTbv', 'navPerShare', 'pNav', 'peg', 'pegGrowthSource', 'pegHist', 'forwardToTtmPe', 'epsGrowthNextYearEst', 'epsGrowth5yEst', 'epsRevision30d', 'pePct5y', 'pFcfPct5y']);
 put('quality', ['roic', 'roe', 'roa', 'fcfToEbitda', 'operatingMargin', 'marginNote', 'grossMarginSlope3y', 'operatingMarginSlope3y', 'cfoToNi', 'fcfToNi', 'niVolatility5y', 'fcfVolatility5y', 'capexToCfo', 'capexToRevenue', 'capexToRevenueDelta3y', 'ffoApprox']);
 put('valuation', ['fcfYield', 'fcfAfterSbcYield', 'netBuybackYield', 'shareholderYield', 'impliedGrowth', 'impliedGrowthGap']);
-put('quality', ['sbcToFcf', 'sbcToRevenue', 'buybackToSbc', 'acquisitionsToCfo3y']);
+put('safety', ['leaseAdjNetDebtToEbitdar', 'leasesToDebt']);
+put('quality', ['taxRate3y', 'roic3yTax', 'sbcToFcf', 'sbcToRevenue', 'buybackToSbc', 'acquisitionsToCfo3y']);
 put('safety', ['currentRatio', 'quickRatio', 'debtToEquity', 'netDebtToEbitda', 'interestCoverage', 'interestCoverageNote', 'cashRunwayMonths', 'altmanZ', 'altmanVariant', 'piotroskiF', 'beta']);
 put('dividends', ['dividendYield', 'dividendRate', 'payoutRatio', 'fcfPayout', 'ffoPayoutApprox', 'yieldVsAvg5y']);
 put('quality', ['epsNiGrowthGap3y', 'sharesChange3y', 'sharesChange5y', 'dilutionOkStrict', 'dilutionOkPerShare', 'dilutionOkSector']);

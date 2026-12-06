@@ -318,7 +318,11 @@ export function fundamentalMetrics(sec: SecFundamentals | null, ctx: Fundamental
   const ebit = v.ttm('operatingIncome') ?? (fin(v.ttm('pretaxIncome')) && fin(interest) ? (v.ttm('pretaxIncome') as number) + interest : null);
   const debt = v.ttm('debt');
   if (debt === 0 && !pos(interest)) out.interestCoverageNote = 'no debt';
-  else out.interestCoverage = r2(ratio(ebit, interest));
+  else if (!fin(interest) && pos(v.fy('interestPaid', 0)) && fin(v.fy('operatingIncome', 0))) {
+    // no interest expense tag: cash paid for interest of the latest fiscal year against that year's EBIT (audit G11), marked in the note
+    out.interestCoverage = r2(ratio(v.fy('operatingIncome', 0), v.fy('interestPaid', 0)));
+    out.interestCoverageNote = 'interest paid';
+  } else out.interestCoverage = r2(ratio(ebit, interest));
 
   // cash runway: only a company that burns cash
   const cash = v.ttm('cash');

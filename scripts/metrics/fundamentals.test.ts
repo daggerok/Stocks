@@ -219,4 +219,12 @@ describe('own P/FCF and EV of banks (audit 2026-12-05, F1 F3)', () => {
     expect(withSectorExceptions({ enterpriseValue: 625 }, 'Insurance - Life')).toEqual({ enterpriseValue: null });
     expect(withSectorExceptions({ enterpriseValue: 625 }, 'Software - Application')).toEqual({ enterpriseValue: 625 });
   });
+
+  test('interest fallback: no TTM interest expense, the fiscal-year interest paid and EBIT give the coverage with a note', () => {
+    // AAPL FY2023: EBIT 114,301, interest paid 3,803
+    const m = fundamentalMetrics(sec([{ operatingIncome: 114301, interestPaid: 3803 }], { revenue: 1000, operatingIncome: 200, interestExpense: null, debt: 300, cash: 50 }), CTX);
+    expect([m.interestCoverage, m.interestCoverageNote]).toEqual([30.06, 'interest paid']);
+    const none = fundamentalMetrics(sec([{ operatingIncome: 114301, interestPaid: null }], { revenue: 1000, operatingIncome: 200, interestExpense: null, debt: 300, cash: 50 }), CTX);
+    expect(none.interestCoverageNote).not.toBe('interest paid');
+  });
 });

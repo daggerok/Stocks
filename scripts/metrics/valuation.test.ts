@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS } from './valuation';
+import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS } from './valuation';
 
 type Row = Record<string, number | null>;
 /** Fiscal years newest first (ending 2025-12-31, 2024-12-31 ...), TTM = the first row unless given */
@@ -92,5 +92,55 @@ describe('implied growth (reverse DCF)', () => {
     expect(impliedGrowthMetrics(sec([{ ...AAPL_LAYER, cfo: 10, capex: 30 }]), { ...ctx, industry: null }).impliedGrowth).toBeNull();
     expect(impliedGrowthMetrics(sec([AAPL_LAYER]), { marketCap: 1e12, revenueGrowth3y: 5, industry: null }).impliedGrowth).toBeNull(); // above 60%
     expect(Object.keys(impliedGrowthMetrics(null, { ...ctx, industry: null }))).toEqual([...IMPLIED_GROWTH_KEYS]);
+  });
+});
+
+describe('leases and the three-year tax rate', () => {
+  // MSFT FY2025 (millions); D&A 30,000 is a test value, not MSFT's
+  const MSFT: Row = { debt: 43151, operatingLeaseLiability: 22861, financeLeaseLiability: 46172, cash: 30242, operatingIncome: 128528, da: 30000, operatingLeaseCost: 5524 };
+
+  test('MSFT: lease adjusted net debt 81,942 over EBITDAR 164,052 is 0.5, leases are 159.98% of debt', () => {
+    const m = leaseAndTaxMetrics(sec([MSFT]), { industry: 'Software - Infrastructure' });
+    expect(m.leaseAdjNetDebtToEbitdar).toBe(0.5);
+    expect(m.leasesToDebt).toBe(159.98);
+  });
+
+  test('a missing lease field counts 0; no lease field at all leaves leasesToDebt null; zero debt too', () => {
+    const one = leaseAndTaxMetrics(sec([{ ...MSFT, financeLeaseLiability: null }]), { industry: null });
+    expect(one.leasesToDebt).toBe(52.98);
+    const none = leaseAndTaxMetrics(sec([{ ...MSFT, financeLeaseLiability: null, operatingLeaseLiability: null }]), { industry: null });
+    expect(none.leasesToDebt).toBeNull();
+    expect(leaseAndTaxMetrics(sec([{ ...MSFT, debt: 0 }]), { industry: null }).leasesToDebt).toBeNull();
+  });
+
+  test('banks and insurers get no lease adjusted leverage; a non-positive EBITDAR or a missing debt or cash gives null', () => {
+    ['Banks - Regional', 'Insurance - Life'].forEach((industry) => expect(leaseAndTaxMetrics(sec([MSFT]), { industry }).leaseAdjNetDebtToEbitdar).toBeNull());
+    expect(leaseAndTaxMetrics(sec([{ ...MSFT, operatingIncome: -50000 }]), { industry: null }).leaseAdjNetDebtToEbitdar).toBeNull();
+    expect(leaseAndTaxMetrics(sec([{ ...MSFT, cash: null }]), { industry: null }).leaseAdjNetDebtToEbitdar).toBeNull();
+    expect(leaseAndTaxMetrics(sec([{ ...MSFT, debt: null }]), { industry: null }).leaseAdjNetDebtToEbitdar).toBeNull();
+    expect(Object.keys(leaseAndTaxMetrics(null, { industry: null }))).toEqual([...LEASE_TAX_KEYS]);
+  });
+
+  test('AAPL: three-year tax rate 18.17 where the latest year alone is 15.61', () => {
+    const years: Row[] = [{ incomeTax: 20719, pretaxIncome: 132729 }, { incomeTax: 29749, pretaxIncome: 123485 }, { incomeTax: 16741, pretaxIncome: 113736 }];
+    expect(leaseAndTaxMetrics(sec(years), { industry: null }).taxRate3y).toBe(18.17);
+    expect(leaseAndTaxMetrics(sec([years[0]]), { industry: null }).taxRate3y).toBeNull(); // needs three years
+    expect(leaseAndTaxMetrics(sec([years[0], { ...years[1], incomeTax: null }, years[2]]), { industry: null }).taxRate3y).toBeNull();
+    expect(leaseAndTaxMetrics(sec(years.map((y) => ({ ...y, pretaxIncome: -100 }))), { industry: null }).taxRate3y).toBeNull();
+    expect(leaseAndTaxMetrics(sec(years.map((y) => ({ ...y, incomeTax: 9e6 }))), { industry: null }).taxRate3y).toBe(50); // capped
+  });
+
+  test('roic3yTax: operating income after the 3-year rate over the average of two year-end capitals', () => {
+    const cap = { debt: 100, cash: 20, equity: 400, minorityInterest: 10, financeLeaseLiability: 10, shortTermInvestments: 0 };
+    const years: Row[] = [
+      { ...cap, operatingIncome: 100, incomeTax: 20, pretaxIncome: 100 },
+      { ...cap, debt: 140, incomeTax: 20, pretaxIncome: 100 },
+      { incomeTax: 20, pretaxIncome: 100 },
+    ];
+    // capital 0 = 500, capital 1 = 540, average 520; rate 20 -> 100 x 0.8 / 520
+    const m = leaseAndTaxMetrics(sec(years), { industry: null });
+    expect(m.taxRate3y).toBe(20);
+    expect(m.roic3yTax).toBe(15.38);
+    expect(leaseAndTaxMetrics(sec([{ ...years[0], equity: -900 }, years[1], years[2]]), { industry: null }).roic3yTax).toBeNull();
   });
 });

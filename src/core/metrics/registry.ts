@@ -797,13 +797,13 @@ const SEC_DERIVED: MetricDef[] = [
     },
   }),
   ttm({
-    id: 'interestCoverage', name: { en: 'Interest coverage', ru: 'Покрытие процентов' }, formula: 'EBIT / interest expense, TTM; EBIT = operating income, else pretax income + interest expense',
+    id: 'interestCoverage', name: { en: 'Interest coverage', ru: 'Покрытие процентов' }, formula: 'EBIT / interest expense, TTM; EBIT = operating income, else pretax income + interest expense; without an interest expense tag: EBIT of the latest fiscal year / interest paid of that year (interestCoverageNote "interest paid")',
     unit: 'ratio', basis: 'ttm', source: 'sec', direction: 'higher-is-better', thresholds: { good: 5, bad: 1.5 },
     nullWhen: { en: 'interest expense is zero, negative or not tagged; with zero debt interestCoverageNote says "no debt"', ru: 'процентные расходы нулевые, отрицательные или не размечены; при нулевом долге interestCoverageNote говорит «no debt»' }, sectorNotes: FIN_EMPTY,
     short: { en: 'How many times operating profit covers interest', ru: 'Во сколько раз операционная прибыль покрывает проценты' },
     guide: {
-      en: 'Operating income (EBIT) of the trailing twelve months divided by the interest expense of the same months. Above 5 the debt is easily serviced, below 1.5 a weak year can make interest unpayable, a negative value means an operating loss. Not every filer tags interest expense: then the value is empty, and a company with zero debt gets the note "no debt" instead of a number',
-      ru: 'Операционная прибыль (EBIT) за последние двенадцать месяцев, делённая на процентные расходы за те же месяцы. Выше 5 - долг обслуживается легко, ниже 1,5 - слабый год может сделать проценты неподъёмными, отрицательное значение - операционный убыток. Не все эмитенты размечают процентные расходы: тогда значение пустое, а компания с нулевым долгом получает пометку «no debt» вместо числа',
+      en: 'Operating income (EBIT) of the trailing twelve months divided by the interest expense of the same months. Above 5 the debt is easily serviced, below 1.5 a weak year can make interest unpayable, a negative value means an operating loss. Not every filer tags interest expense: then the value comes from the cash paid for interest of the latest fiscal year against that year\'s EBIT (the note says "interest paid"), empty when that is not tagged either, and a company with zero debt gets the note "no debt" instead of a number',
+      ru: 'Операционная прибыль (EBIT) за последние двенадцать месяцев, делённая на процентные расходы за те же месяцы. Выше 5 - долг обслуживается легко, ниже 1,5 - слабый год может сделать проценты неподъёмными, отрицательное значение - операционный убыток. Не все эмитенты размечают процентные расходы: тогда значение берётся из денег, уплаченных по процентам за последний финансовый год, к EBIT того года (пометка «interest paid»), а если нет и их - пусто; компания с нулевым долгом получает пометку «no debt» вместо числа',
     },
   }),
   def({
@@ -1094,6 +1094,49 @@ const OWN_VALUATION: MetricDef[] = [
     guide: {
       en: 'The growth the price implies minus the revenue growth the company actually delivered over the last three fiscal years, in percentage points. Zero or below means the price asks for no more than the company has shown, a large positive number means it must speed up to justify the price. Revenue growth is a plain yardstick, not a promise: a company can grow free cash flow faster than sales. This metric is published first and only offered to the scores after a month of watching it',
       ru: 'Рост, который подразумевает цена, минус рост выручки, который компания реально показала за последние три финансовых года, в процентных пунктах. Ноль или меньше - цена просит не больше, чем компания показала, большое положительное число - ей нужно ускориться, чтобы оправдать цену. Рост выручки - простая линейка, а не обещание: свободный денежный поток может расти быстрее продаж. Показатель сначала только публикуется и попадёт в оценки лишь после месяца наблюдения',
+    },
+  }),
+  def({
+    id: 'leaseAdjNetDebtToEbitdar', name: { en: 'Lease-adjusted net debt / EBITDAR', ru: 'Чистый долг с арендой / EBITDAR' }, formula: '(debt + operating lease liabilities + finance lease liabilities - cash - short-term investments) / (operating income + D&A + operating lease cost), latest fiscal year (SEC)',
+    unit: 'ratio', basis: 'fy', source: 'sec', direction: 'lower-is-better', thresholds: { good: 2, bad: 4 },
+    nullWhen: { en: 'debt, cash or EBITDAR is missing, or EBITDAR is not positive; a lease field that is not tagged counts 0; banks and insurers have no value', ru: 'нет долга, кэша или EBITDAR либо EBITDAR не положителен; неразмеченная строка аренды считается нулём; у банков и страховых значения нет' },
+    sectorNotes: { en: 'Matters for retail, telecom, health care and cloud companies, where leases are a large claim next to debt; the plain net debt to EBITDA leaves them out', ru: 'Важно для розницы, телекома, здравоохранения и облачных компаний, где аренда - крупное обязательство рядом с долгом; обычный чистый долг к EBITDA её не учитывает' },
+    short: { en: 'Net debt with leases over earnings before rent', ru: 'Чистый долг с арендой к прибыли до аренды' },
+    guide: {
+      en: 'Net debt to EBITDA with the lease liabilities counted as debt (operating and finance leases) and the operating lease cost added back to the earnings, so a company that rents its stores is compared fairly with one that owns them. Microsoft, for example, carries finance lease liabilities as large as its bonds; the plain ratio does not see them. Below 2 is light, above 4 heavy. Uses the latest fiscal year',
+      ru: 'Чистый долг к EBITDA, где обязательства по аренде (операционной и финансовой) считаются долгом, а расходы на операционную аренду возвращены в прибыль, чтобы компанию, арендующую магазины, честно сравнивать с той, что владеет ими. У Microsoft, например, обязательства по финансовой аренде не меньше облигаций, а обычный показатель их не видит. Ниже 2 - легко, выше 4 - тяжело. Берётся последний финансовый год',
+    },
+  }),
+  def({
+    id: 'leasesToDebt', name: { en: 'Leases / debt', ru: 'Аренда / долг' }, formula: '(operating lease liabilities + finance lease liabilities) / debt × 100, latest fiscal year (SEC)',
+    unit: 'percent', basis: 'fy', source: 'sec', direction: 'neutral',
+    nullWhen: { en: 'no lease field is tagged, or debt is missing or zero', ru: 'не размечена ни одна строка аренды либо долга нет или он равен нулю' },
+    sectorNotes: FIN_NOTE,
+    short: { en: 'How large the lease claims are next to the bonds and loans', ru: 'Насколько аренда велика рядом с облигациями и займами' },
+    guide: {
+      en: 'Operating and finance lease liabilities as a percentage of the debt line. Above 100% means the leases are a bigger claim than the borrowing the balance sheet shows as debt (Microsoft 160% in the audit snapshot). It explains why the lease-adjusted leverage differs from the plain one. A finance lease already inside the debt tag is not counted twice',
+      ru: 'Обязательства по операционной и финансовой аренде в процентах от строки долга. Выше 100% аренда - более крупное обязательство, чем заём, который баланс показывает как долг (Microsoft 160% на снимке аудита). Это объясняет, почему долговая нагрузка с арендой отличается от обычной. Финансовая аренда, уже входящая в тег долга, не считается дважды',
+    },
+  }),
+  def({
+    id: 'taxRate3y', name: { en: 'Tax rate 3Y', ru: 'Налоговая ставка за 3 года' }, formula: 'sum of income tax of the 3 latest fiscal years / sum of pretax income × 100, kept within 0-50 (SEC)',
+    unit: 'percent', basis: 'fy', source: 'sec', direction: 'neutral',
+    nullWhen: { en: 'income tax or pretax income is missing in one of the 3 years, or the pretax sum is not positive', ru: 'нет налога или прибыли до налога хотя бы в одном из 3 лет либо сумма прибыли до налога не положительна' },
+    short: { en: 'Effective tax rate smoothed over three years', ru: 'Эффективная налоговая ставка, сглаженная за три года' },
+    guide: {
+      en: 'Income tax divided by pretax income, summed over the three latest fiscal years and kept between 0% and 50%. A single year swings with one-off tax items (Apple 15.6% in FY2025 after 24.1% in FY2024, 18.2% over three years), so this steadier rate is the one used by ROIC (3Y tax)',
+      ru: 'Налог на прибыль, делённый на прибыль до налога, суммарно за три последних финансовых года и ограниченный диапазоном от 0% до 50%. Один год качается из-за разовых налоговых статей (Apple 15,6% в FY2025 после 24,1% в FY2024, за три года 18,2%), поэтому эта более ровная ставка используется в ROIC (налог 3 года)',
+    },
+  }),
+  def({
+    id: 'roic3yTax', name: { en: 'ROIC (3Y tax, with leases)', ru: 'ROIC (налог 3 года, с арендой)' }, formula: 'operating income × (1 - taxRate3y) / average invested capital of the last two fiscal year ends × 100; capital = debt + finance leases + equity + minority interest - cash - short-term investments',
+    unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better', thresholds: { good: 15, bad: 8 },
+    nullWhen: { en: 'taxRate3y is empty, invested capital is zero or negative, or debt, equity or cash is missing', ru: 'пусто taxRate3y, инвестированный капитал нулевой или отрицательный либо нет долга, капитала или кэша' },
+    sectorNotes: { en: 'Not meaningful for banks and insurers, like ROIC', ru: 'Не имеет смысла для банков и страховых, как и ROIC' },
+    short: { en: 'ROIC with a steadier tax rate and a fuller capital base', ru: 'ROIC с более ровной ставкой налога и полной базой капитала' },
+    guide: {
+      en: 'The same return on invested capital as ROIC, with two changes: the tax rate is the three-year rate instead of one year, and the capital also counts finance leases and minority interest. It is published next to ROIC for a month; ROIC itself, which the Quality score reads, does not change until the owner decides whether this one replaces it',
+      ru: 'Та же доходность инвестированного капитала, что и ROIC, с двумя изменениями: налоговая ставка - трёхлетняя вместо годовой, а в капитал входят ещё финансовая аренда и доля меньшинства. Публикуется рядом с ROIC на месяц; сам ROIC, который читает оценка Качества, не меняется, пока владелец не решит, заменит ли его этот показатель',
     },
   }),
 ];
