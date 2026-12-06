@@ -82,6 +82,41 @@ export function dcf(input: DcfInput): DcfResult {
   return { ok: true, kind, years, sumPv, terminalValue, pvTerminal, value, equity, perShare };
 }
 
+/** The growth range reverseDcf searches, percent a year for years 1-5 (years 6-10 grow at half of it) */
+export const REVERSE_DCF_MIN = -30;
+export const REVERSE_DCF_MAX = 60;
+export type ReverseDcfInput = { base: number; wacc: number; terminalGrowth: number; netDebt: number; target: number };
+/** g1 is null with bound: 'below' when even REVERSE_DCF_MIN values the equity above the target, 'above' when even REVERSE_DCF_MAX is below it, bound null for an unusable input */
+export type ReverseDcfResult = { g1: number | null; bound: 'below' | 'above' | null };
+
+/**
+ * Reverse DCF (valuation audit 2026-12-05, G1): the growth g1 of years 1-5 that makes the FCF flow worth the target equity value
+ * (the market cap). Years 6-10 grow at g1 / 2, the convention of defaultGrowth. The equity value rises with g1, so a bisection on
+ * [REVERSE_DCF_MIN, REVERSE_DCF_MAX] with 60 iterations finds it; the result is rounded to 2 decimals. A base or target that is not
+ * positive, WACC not above the terminal growth or a non-finite input gives no answer (bound null)
+ */
+export function reverseDcf(input: ReverseDcfInput): ReverseDcfResult {
+  const { base, wacc, terminalGrowth, netDebt, target } = input;
+  if (![base, wacc, terminalGrowth, netDebt, target].every(finite) || base <= 0 || target <= 0 || wacc <= terminalGrowth) return { g1: null, bound: null };
+  const equity = (g1: number): number => {
+    const r = dcf({ kind: 'fcf', base, g1, g2: g1 / 2, wacc, terminalGrowth, netDebt, shares: 1 });
+    return r.ok ? r.equity : NaN;
+  };
+  const atMin = equity(REVERSE_DCF_MIN);
+  const atMax = equity(REVERSE_DCF_MAX);
+  if (!finite(atMin) || !finite(atMax)) return { g1: null, bound: null }; // a WACC at or below -100% makes the discount factors meaningless
+  if (atMin > target) return { g1: null, bound: 'below' };
+  if (atMax < target) return { g1: null, bound: 'above' };
+  let low = REVERSE_DCF_MIN;
+  let high = REVERSE_DCF_MAX;
+  for (let i = 0; i < 60; i += 1) {
+    const mid = (low + high) / 2;
+    if (equity(mid) < target) low = mid; else high = mid;
+  }
+  const g1 = cents((low + high) / 2);
+  return { g1: g1 === 0 ? 0 : g1, bound: null }; // no negative zero
+}
+
 /** Rounded to the cent, halves away from zero (2.675 -> 2.68 despite the binary 2.67499...) */
 export function cents(v: number): number {
   const sign = v < 0 ? -1 : 1;
@@ -121,6 +156,15 @@ export type DcfFeedInputs = {
   /** the tax rate behind epsOperating, percent: income tax / pretax income within 0-DCF_MAX_TAX_PCT, else DCF_STATUTORY_TAX_PCT */
   taxRate: number | null;
   netDebt: number | null;
+  /** TTM share-based compensation, USD (a valuation input without a TTM value takes the latest fiscal year); null when not tagged */
+  sbc: number | null;
+  /** finance lease liabilities + minority interest + preferred stock, USD, missing parts count 0: the claims on top of net debt (audit F5) */
+  claims: number | null;
+  /**
+   * the reverse DCF applies, the same rules as `impliedGrowthMetrics` of the updater (so the tab line equals the screener column at the
+   * default WACC and terminal growth): a SEC layer, debt and cash tagged, not a bank, insurer or REIT, not a stale annual-only TTM
+   */
+  impliedOk: boolean;
   shares: number | null;
   /** capex / revenue and capex / operating cash flow, percent */
   capexToRevenue: number | null;
@@ -169,9 +213,18 @@ export function dcfInputsFromMeta(meta: Json | null, row: Json | null): DcfFeedI
     const eps = reported ?? (ni !== null && secShares ? ni / secShares : null);
     const epsNote = reported === null && eps !== null ? '; EPS = net income / shares' : '';
     const debt = num(ttm.debt) ?? 0, cash = num(ttm.cash) ?? 0, sti = num(ttm.shortTermInvestments) ?? 0;
+    // a valuation input that the quarterly TTM lacks takes the latest fiscal year (the same rule as scripts/metrics/valuation.ts ttmOrYear)
+    const fyUsd: Json = foreign && fundamentals.usd && fundamentals.usd.fy ? fundamentals.usd.fy : sec.fy;
+    const ttmOrFy = (key: string): number | null => num(ttm[key]) ?? (sec.ttm.basis !== 'fy' && fyUsd && Array.isArray(fyUsd[key]) ? num(fyUsd[key][0]) : null);
+    const claimParts = [ttmOrFy('financeLeaseLiability'), num(ttm.minorityInterest), num(ttm.preferredStock)];
+    const industry = row && typeof row.industry === 'string' ? row.industry : '';
+    const noFcfDcf = /\bBanks\b/.test(industry) || /^Insurance\b/.test(industry) || /^REIT\b/.test(industry);
+    const asOf = row && typeof row.asOfDate === 'string' ? row.asOfDate : null;
+    const staleAnnual = !!sec.ttmIsAnnual && !!asOf && typeof sec.ttm.end === 'string' && (Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${sec.ttm.end}T00:00:00Z`)) / 86_400_000 > 365;
+    const impliedOk = !noFcfDcf && !staleAnnual && num(ttm.debt) !== null && num(ttm.cash) !== null;
     const operating = operatingEpsAfterTax(num(ttm.operatingIncome), num(ttm.pretaxIncome), num(ttm.incomeTax), secShares);
     return {
-      fcf: cfo !== null && capex !== null ? cfo - capex : null, eps, epsOperating: operating.value, taxRate: operating.taxRate, netDebt: debt - cash - sti, shares,
+      fcf: cfo !== null && capex !== null ? cfo - capex : null, eps, epsOperating: operating.value, taxRate: operating.taxRate, netDebt: debt - cash - sti, sbc: ttmOrFy('sbc'), claims: claimParts.reduce<number>((sum, v) => sum + (v ?? 0), 0), impliedOk, shares,
       capexToRevenue: capex !== null && revenue ? (capex / revenue) * 100 : null, capexToCfo: capex !== null && cfo && cfo > 0 ? (capex / cfo) * 100 : null,
       basis: `SEC TTM to ${sec.ttm.end ?? '?'}${foreign ? ` in USD (${sec.currency})` : ''}${epsNote}`, foreign,
     };
@@ -186,14 +239,24 @@ export function dcfInputsFromMeta(meta: Json | null, row: Json | null): DcfFeedI
   const ni = num(annual.netIncome);
   const eps = num(annual.eps) ?? (ni !== null && yahooShares ? ni / yahooShares : null);
   return {
-    fcf, eps, epsOperating: null, taxRate: null, netDebt: (num(annual.debt) ?? 0) - (num(annual.cash) ?? 0), shares: yahooShares,
+    fcf, eps, epsOperating: null, taxRate: null, netDebt: (num(annual.debt) ?? 0) - (num(annual.cash) ?? 0), sbc: null, claims: null, impliedOk: false, shares: yahooShares,
     capexToRevenue: capex !== null && revenue ? (capex / revenue) * 100 : null, capexToCfo: capex !== null && cfo && cfo > 0 ? (capex / cfo) * 100 : null,
     basis: `fiscal year ${annual.end ?? '?'}${num(annual.eps) === null && eps !== null ? '; EPS = net income / shares' : ''}`, foreign: false,
   };
 }
 
 function emptyInputs(basis: string, foreign: boolean): DcfFeedInputs {
-  return { fcf: null, eps: null, epsOperating: null, taxRate: null, netDebt: null, shares: null, capexToRevenue: null, capexToCfo: null, basis, foreign };
+  return { fcf: null, eps: null, epsOperating: null, taxRate: null, netDebt: null, sbc: null, claims: null, impliedOk: false, shares: null, capexToRevenue: null, capexToCfo: null, basis, foreign };
+}
+
+/**
+ * The growth the market cap asks for, read from the feed inputs of the DCF tab: base = FCF after share-based compensation (SBC counts 0
+ * when not tagged), net debt plus the other claims, the tab's own WACC and terminal growth. Same inputs as `impliedGrowthMetrics` of the
+ * updater, so the tab line equals the screener column at the defaults. No answer without an FCF, net debt or market cap
+ */
+export function impliedGrowthOfFeed(feed: DcfFeedInputs, marketCap: number | null, wacc: number, terminalGrowth: number): ReverseDcfResult {
+  if (!feed.impliedOk || !finite(feed.fcf) || !finite(feed.netDebt) || !finite(marketCap)) return { g1: null, bound: null };
+  return reverseDcf({ base: feed.fcf - (feed.sbc ?? 0), wacc, terminalGrowth, netDebt: feed.netDebt + (feed.claims ?? 0), target: marketCap });
 }
 
 /**

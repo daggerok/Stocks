@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
 import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
 import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
-import { ownValuationMetrics, OWN_VALUATION_KEYS } from './metrics/valuation';
+import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS } from './metrics/valuation';
 import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, payFrequency } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
@@ -903,7 +903,7 @@ const METRIC_KEYS = [
   // SEC quarters and TTM (scripts/metrics/fundamentals.ts, plan 1.5 and 1.7), absolute TTM amounts in USD (owner answer N38)
   ...FUNDAMENTAL_METRIC_KEYS, ...TTM_AMOUNT_KEYS,
   // own valuation: yields and share-based compensation (scripts/metrics/valuation.ts, audit 2026-12-05)
-  ...OWN_VALUATION_KEYS,
+  ...OWN_VALUATION_KEYS, ...IMPLIED_GROWTH_KEYS,
   // Yahoo earningsTrend and the two PEGs (scripts/metrics/estimates.ts), own 5-year history (scripts/metrics/history.ts)
   ...ESTIMATE_METRIC_KEYS, ...HISTORY_METRIC_KEYS,
   // foreign issuers (plan 1.1 and 1.3): Yahoo country, the ADR flag and an annual-only TTM
@@ -1273,8 +1273,8 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     country,
     ttmIsAnnual: secLayer && typeof secLayer.ttmIsAnnual === 'boolean' ? secLayer.ttmIsAnnual : null,
   };
-  const parts: JsonRecord = { ...fundamentals, ...(market.valuation ?? {}), ...(market.returns ?? {}), ...(market.dividends ?? {}), ...(market.swing ?? {}), ...derived, ...multiples, ...ownEbitdaMetrics(foreignLayer ? marketLayer : secLayer, marketCap), ...ownPFcf(marketLayer, marketCap), ...ownValuationMetrics(foreignLayer ? marketLayer : secLayer, { marketCap, industry }), ...ttmAmounts(marketLayer), ...estimates, ...history5y, ...issuer, price: market.price, week52High: market.week52High, week52Low: market.week52Low, range52w: range52wPosition(market.price, market.week52Low, market.week52High), pctFrom52wHigh: pctFrom52wHigh(market.price, market.week52High) };
-  if (staleTtm) [...STALE_TTM_MULTIPLE_KEYS, ...OWN_VALUATION_KEYS].forEach((k) => { parts[k] = null; });
+  const parts: JsonRecord = { ...fundamentals, ...(market.valuation ?? {}), ...(market.returns ?? {}), ...(market.dividends ?? {}), ...(market.swing ?? {}), ...derived, ...multiples, ...ownEbitdaMetrics(foreignLayer ? marketLayer : secLayer, marketCap), ...ownPFcf(marketLayer, marketCap), ...ownValuationMetrics(foreignLayer ? marketLayer : secLayer, { marketCap, industry }), ...impliedGrowthMetrics(foreignLayer ? marketLayer : secLayer, { marketCap, industry, revenueGrowth3y: numberOrNull(fundamentals.revenueGrowth3y) }), ...ttmAmounts(marketLayer), ...estimates, ...history5y, ...issuer, price: market.price, week52High: market.week52High, week52Low: market.week52Low, range52w: range52wPosition(market.price, market.week52Low, market.week52High), pctFrom52wHigh: pctFrom52wHigh(market.price, market.week52High) };
+  if (staleTtm) [...STALE_TTM_MULTIPLE_KEYS, ...OWN_VALUATION_KEYS, ...IMPLIED_GROWTH_KEYS].forEach((k) => { parts[k] = null; });
   if (parts.marketCap === undefined || parts.marketCap === null) parts.marketCap = null;
   // banks and insurers first, then the revenue sanity (owner 2026-11-15: no margin above 100% is published)
   const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(parts, market.asOfDate ?? null), industry)) as JsonRecord;

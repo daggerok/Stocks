@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { ownValuationMetrics, OWN_VALUATION_KEYS } from './valuation';
+import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS } from './valuation';
 
 type Row = Record<string, number | null>;
 /** Fiscal years newest first (ending 2025-12-31, 2024-12-31 ...), TTM = the first row unless given */
@@ -62,5 +62,35 @@ describe('own valuation metrics', () => {
     expect(ownValuationMetrics(quarterly, { marketCap: 10000, industry: null }).sbcToFcf).toBe(240); // 1200 / 500
     const annual = sec([{ sbc: 1200, cfo: 500, capex: 100 }], { cfo: 600, capex: 100, sbc: null, basis: 'fy' });
     expect(ownValuationMetrics(annual, { marketCap: 10000, industry: null }).sbcToFcf).toBeNull();
+  });
+});
+
+describe('implied growth (reverse DCF)', () => {
+  // AAPL FY2025 (millions): FCF 98,767, SBC 12,863 -> base 85,904, net debt 43,960 (debt 98,000 - cash 54,040), market cap 250 x 15,004.697
+  const AAPL_LAYER: Row = { cfo: 111482, capex: 12715, sbc: 12863, debt: 98000, cash: 54040, shortTermInvestments: 0 };
+  const CAP = 250 * 15004.697;
+
+  test('AAPL: 21.65 a year on the FCF after SBC; the gap is that minus the 3-year revenue growth', () => {
+    const m = impliedGrowthMetrics(sec([AAPL_LAYER]), { marketCap: CAP, industry: 'Consumer Electronics', revenueGrowth3y: 5.5 });
+    expect(m).toEqual({ impliedGrowth: 21.65, impliedGrowthGap: 16.15 });
+  });
+
+  test('leases, minority interest and preferred add to net debt; a missing SBC counts 0', () => {
+    const plain = impliedGrowthMetrics(sec([{ ...AAPL_LAYER, sbc: null }]), { marketCap: CAP, industry: null, revenueGrowth3y: null });
+    expect(plain.impliedGrowth).toBe(19.17); // base 98,767 as in the reverse DCF test
+    const claims = impliedGrowthMetrics(sec([{ ...AAPL_LAYER, sbc: null, financeLeaseLiability: 1000, minorityInterest: 500, preferredStock: 500 }]), { marketCap: CAP, industry: null, revenueGrowth3y: null });
+    expect(claims.impliedGrowth as number).toBeGreaterThan(19.17);
+    expect(plain.impliedGrowthGap).toBeNull(); // no revenue growth
+  });
+
+  test('null for banks, insurers, REITs, without a layer, debt or cash, a non-positive base and a price outside the range', () => {
+    const ctx = { marketCap: CAP, revenueGrowth3y: 5 };
+    ['Banks - Regional', 'Insurance - Life', 'REIT - Retail'].forEach((industry) => expect(impliedGrowthMetrics(sec([AAPL_LAYER]), { ...ctx, industry }).impliedGrowth).toBeNull());
+    expect(impliedGrowthMetrics(null, { ...ctx, industry: null })).toEqual({ impliedGrowth: null, impliedGrowthGap: null });
+    expect(impliedGrowthMetrics(sec([{ ...AAPL_LAYER, debt: null }]), { ...ctx, industry: null }).impliedGrowth).toBeNull();
+    expect(impliedGrowthMetrics(sec([{ ...AAPL_LAYER, cash: null }]), { ...ctx, industry: null }).impliedGrowth).toBeNull();
+    expect(impliedGrowthMetrics(sec([{ ...AAPL_LAYER, cfo: 10, capex: 30 }]), { ...ctx, industry: null }).impliedGrowth).toBeNull();
+    expect(impliedGrowthMetrics(sec([AAPL_LAYER]), { marketCap: 1e12, revenueGrowth3y: 5, industry: null }).impliedGrowth).toBeNull(); // above 60%
+    expect(Object.keys(impliedGrowthMetrics(null, { ...ctx, industry: null }))).toEqual([...IMPLIED_GROWTH_KEYS]);
   });
 });

@@ -8,7 +8,7 @@ import {
 import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
-  cents, dcf, DCF_DEFAULTS, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DcfDoc, dcfDocText, DcfFeedInputs, DcfInput, dcfInputsFromMeta, DcfResult, defaultGrowth, EPS_SOURCES, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
+  cents, dcf, DCF_DEFAULTS, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DcfDoc, dcfDocText, DcfFeedInputs, DcfInput, dcfInputsFromMeta, DcfResult, defaultGrowth, EPS_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
 } from './core/dcf';
 import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
@@ -205,7 +205,7 @@ function buildColumns(): Col[] {
     add(key, def ? def.name.en : id, group, fmt, def ? `${def.name.en} - ${def.short.en}. ${def.formula}` : id);
   };
   [['revenueTtm', 'money'], ['netIncomeTtm', 'money'], ['fcfTtm', 'money'], ['peg', 'x'], ['pegHist', 'x'], ['pegGrowthSource', 'text'], ['forwardToTtmPe', 'x'],
-    ['epsGrowthNextYearEst', 'pct'], ['epsGrowth5yEst', 'pct'], ['epsRevision30d', 'pct'], ['pePct5y', 'pct'], ['pFcfPct5y', 'pct'], ['fcfYield', 'pct'], ['fcfAfterSbcYield', 'pct'], ['netBuybackYield', 'pct'], ['shareholderYield', 'pct'], ['pTbv', 'x'], ['navPerShare', 'price'], ['pNav', 'x']].forEach(([key, fmt]) => reg(key, 'Valuation', fmt as CellFormat));
+    ['epsGrowthNextYearEst', 'pct'], ['epsGrowth5yEst', 'pct'], ['epsRevision30d', 'pct'], ['pePct5y', 'pct'], ['pFcfPct5y', 'pct'], ['fcfYield', 'pct'], ['fcfAfterSbcYield', 'pct'], ['netBuybackYield', 'pct'], ['shareholderYield', 'pct'], ['impliedGrowth', 'pct'], ['impliedGrowthGap', 'pp'], ['pTbv', 'x'], ['navPerShare', 'price'], ['pNav', 'x']].forEach(([key, fmt]) => reg(key, 'Valuation', fmt as CellFormat));
   [['roe', 'pct'], ['roa', 'pct'], ['operatingMargin', 'pct'], ['marginNote', 'text'], ['grossMarginSlope3y', 'pp'], ['operatingMarginSlope3y', 'pp'], ['cfoToNi', 'x'], ['fcfToNi', 'x'], ['niVolatility5y', 'pp'], ['fcfVolatility5y', 'pp'],
     ['capexToCfo', 'pct'], ['capexToRevenue', 'pct'], ['capexToRevenueDelta3y', 'pp'], ['epsNiGrowthGap3y', 'pp'], ['sharesChange3y', 'pct'], ['sharesChange5y', 'pct'], ['dilutionOkSector', 'text'], ['dilutionOkPerShare', 'text'], ['dilutionOkStrict', 'text'], ['ffoApprox', 'money'],
     ['sbcToFcf', 'pct'], ['sbcToRevenue', 'pct'], ['buybackToSbc', 'x'], ['acquisitionsToCfo3y', 'pct']].forEach(([key, fmt]) => reg(key, 'Quality', fmt as CellFormat));
@@ -5459,6 +5459,10 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
     const mos = (v: number | null) => { const m = marginOfSafety(v, price); return m === null ? DASH : `${cents(m).toFixed(1)}%`; };
     return `<tr data-scenario="${name}"><td>${escapeHtml(t(`dcf.scenario.${name}`))}</td><td class="tp-num">${cell(sc.fcf)}</td><td class="tp-num">${mos(sc.fcf)}</td><td class="tp-num">${cell(sc.eps)}</td><td class="tp-num">${mos(sc.eps)}</td></tr>`;
   }).join('');
+  // the reverse DCF: what growth the market cap asks for, FCF after SBC, with the WACC and terminal growth of this tab (read only)
+  const implied = impliedGrowthOfFeed(feed, numberOrNull(store ? store.raw[id].metrics.marketCap : null), fields.wacc, fields.terminalGrowth);
+  const impliedParams = { wacc: String(fields.wacc), tg: String(fields.terminalGrowth), min: String(REVERSE_DCF_MIN), max: String(REVERSE_DCF_MAX) };
+  const impliedLine = implied.g1 !== null ? t('dcf.implied', { ...impliedParams, g1: String(implied.g1) }) : implied.bound === 'above' ? t('dcf.implied.above', impliedParams) : implied.bound === 'below' ? t('dcf.implied.below', impliedParams) : t('dcf.implied.none');
   const epsFlowTitle = fields.epsSource === 'operating' ? t('dcf.flow.epsOperating') : t('dcf.flow.eps');
   const gap = view.gap.gap === null ? '' : view.gap.flagged
     ? `<p class="scr-flag tp-gap" id="tp-dcf-gap">${escapeHtml(t('dcf.gap', { gap: view.gap.gap.toFixed(1) }))}</p>`
@@ -5480,6 +5484,7 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
     ${gap}
     <h4 title="${escapeHtml(t('dcf.scenario.tip'))}">${escapeHtml(t('dcf.scenarios'))}</h4>
     <table class="scr-conds tp-table" id="tp-scenarios"><thead><tr><th></th><th class="tp-num">${escapeHtml(t('dcf.flow.fcf'))}</th><th class="tp-num">MoS</th><th class="tp-num">${escapeHtml(epsFlowTitle)}</th><th class="tp-num">MoS</th></tr></thead><tbody>${scenarioRows}</tbody></table>
+    <p class="scr-muted" id="tp-dcf-implied" data-implied="${implied.g1 === null ? '' : implied.g1}">${escapeHtml(impliedLine)}</p>
   </section>`;
 }
 

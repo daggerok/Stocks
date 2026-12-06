@@ -6,7 +6,8 @@
  */
 import { column, type SecFundamentals } from '../sec/companyfacts';
 import { FY_TTM_ONLY } from '../sec/tags';
-import { isFinancial } from './fundamentals';
+import { DCF_DEFAULTS, reverseDcf } from '../../src/core/dcf';
+import { isFinancial, isReit } from './fundamentals';
 
 type Num = number | null;
 export type ValuationContext = { marketCap: Num; industry: string | null };
@@ -59,5 +60,32 @@ export function ownValuationMetrics(sec: SecFundamentals | null, ctx: ValuationC
   const cfoYears = column(sec.fy, 'cfo').slice(0, 3);
   const cfoSum = cfoYears.reduce<number>((s, v) => s + (v ?? 0), 0);
   if (acq.some((v) => v !== null) && cfoSum > 0) out.acquisitionsToCfo3y = r2((acq.reduce<number>((s, v) => s + (v ?? 0), 0) / cfoSum) * 100);
+  return out;
+}
+
+export const IMPLIED_GROWTH_KEYS = ['impliedGrowth', 'impliedGrowthGap'] as const;
+export type ImpliedGrowthContext = { marketCap: Num; industry: string | null; revenueGrowth3y: Num };
+
+/**
+ * Reverse DCF (audit G1): the growth a year of years 1-5 (then half of it) that today's market cap already assumes. base = TTM operating
+ * cash flow - capex - share-based compensation (0 when not tagged); net debt = debt + finance leases + minority interest + preferred
+ * stock - cash - short-term investments (missing parts count 0, null debt or cash gives null); WACC and terminal growth from
+ * DCF_DEFAULTS. `impliedGrowthGap` = implied growth - the 3-year revenue growth, in percentage points. null for banks, insurers and
+ * REITs, without a layer, and when the answer is outside the search range of reverseDcf. The caller nulls both for a stale TTM
+ */
+export function impliedGrowthMetrics(sec: SecFundamentals | null, ctx: ImpliedGrowthContext): Record<string, Num> {
+  const out: Record<string, Num> = {};
+  IMPLIED_GROWTH_KEYS.forEach((k) => { out[k] = null; });
+  if (!sec || isFinancial(ctx.industry) || isReit(ctx.industry) || !pos(ctx.marketCap)) return out;
+  const t = (k: string): Num => ttmOrYear(sec, k);
+  const cfo = t('cfo');
+  const capex = t('capex');
+  const debt = t('debt');
+  const cash = t('cash');
+  if (!fin(cfo) || !fin(capex) || !fin(debt) || !fin(cash)) return out;
+  const netDebt = debt + (t('financeLeaseLiability') ?? 0) + (t('minorityInterest') ?? 0) + (t('preferredStock') ?? 0) - cash - (t('shortTermInvestments') ?? 0);
+  const implied = reverseDcf({ base: cfo - capex - (t('sbc') ?? 0), wacc: DCF_DEFAULTS.wacc, terminalGrowth: DCF_DEFAULTS.terminalGrowth, netDebt, target: ctx.marketCap });
+  out.impliedGrowth = implied.g1;
+  out.impliedGrowthGap = implied.g1 !== null && fin(ctx.revenueGrowth3y) ? r2(implied.g1 - ctx.revenueGrowth3y) : null;
   return out;
 }

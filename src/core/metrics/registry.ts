@@ -1074,6 +1074,28 @@ const OWN_VALUATION: MetricDef[] = [
       ru: 'Свободный денежный поток вычитает капзатраты, но не покупки компаний, поэтому серийный покупатель выглядит дешевле, чем реально стоил его рост. Показатель суммирует деньги, уплаченные за бизнесы за три финансовых года, и сравнивает с операционным потоком тех же лет. Выше 30% - рост частично куплен, около 0 - органический рост. Это пометка для чтения FCF, а не оценка хорошо или плохо',
     },
   }),
+  def({
+    id: 'impliedGrowth', name: { en: 'Implied growth (reverse DCF)', ru: 'Заложенный рост (обратный DCF)' }, formula: 'growth g1 of years 1-5 (years 6-10 at g1 / 2) that makes the FCF after SBC flow worth the market cap: base = TTM (operating cash flow - capex - SBC), net debt = debt + finance leases + minority interest + preferred - cash - short-term investments, WACC 9.5%, terminal growth 3%; bisection on -30..60',
+    unit: 'percent', basis: 'ttm', source: 'computed', direction: 'lower-is-better', thresholds: { good: 8, bad: 20 },
+    nullWhen: { en: 'free cash flow after share-based compensation is not positive, debt or cash is not tagged, the price asks for growth outside -30% to 60% a year, the company is a bank, an insurer or a REIT, or the TTM is a stale fiscal year', ru: 'свободный денежный поток после компенсации акциями не положителен, не размечены долг или кэш, цена требует роста вне диапазона от -30% до 60% в год, компания - банк, страховая или REIT, либо TTM - устаревший финансовый год' },
+    sectorNotes: { en: 'Banks, insurers and REITs have no free cash flow DCF, so the value is empty for them', ru: 'У банков, страховых и REIT нет DCF по свободному денежному потоку, поэтому значение пусто' },
+    short: { en: 'Yearly growth the current price already assumes', ru: 'Годовой рост, который уже заложен в нынешнюю цену' },
+    guide: {
+      en: 'The DCF run backwards. Instead of typing a forecast and reading a value, this takes today\'s market cap and finds the yearly growth of free cash flow after share-based compensation, for five years and then half of it for five more, that a buyer needs to earn the 9.5% discount rate with 3% terminal growth. A low number means the price asks for little, a high one means the price needs the company to grow fast. It is one number comparable across stocks without anyone guessing a forecast. The forward DCF on the ticker page stays the place for your own assumptions',
+      ru: 'DCF, прогнанный в обратную сторону. Вместо ввода прогноза и чтения стоимости здесь берётся сегодняшняя капитализация и находится годовой рост свободного денежного потока после компенсации акциями на пять лет, затем вдвое меньший ещё на пять, при котором покупатель получает ставку дисконтирования 9,5% при терминальном росте 3%. Низкое число - цена просит немного, высокое - цене нужен быстрый рост компании. Это одно число, сопоставимое между акциями, без чьих-либо догадок о прогнозе. Прямой DCF на странице тикера остаётся местом для твоих собственных предположений',
+    },
+  }),
+  def({
+    id: 'impliedGrowthGap', name: { en: 'Implied growth minus real growth', ru: 'Заложенный рост минус реальный' }, formula: 'impliedGrowth - revenueGrowth3y, percentage points',
+    unit: 'pp', basis: 'ttm', source: 'computed', direction: 'lower-is-better', thresholds: { good: 0, bad: 10 },
+    nullWhen: { en: 'impliedGrowth or the 3-year revenue growth (CAGR of the fiscal years) is empty', ru: 'пусто заложенный рост или рост выручки за 3 года (CAGR финансовых лет)' },
+    sectorNotes: { en: 'Empty for banks, insurers and REITs like impliedGrowth', ru: 'Пусто для банков, страховых и REIT, как и заложенный рост' },
+    short: { en: 'How much more growth the price asks for than the company has shown', ru: 'Сколько роста цена просит сверх того, что компания показала' },
+    guide: {
+      en: 'The growth the price implies minus the revenue growth the company actually delivered over the last three fiscal years, in percentage points. Zero or below means the price asks for no more than the company has shown, a large positive number means it must speed up to justify the price. Revenue growth is a plain yardstick, not a promise: a company can grow free cash flow faster than sales. This metric is published first and only offered to the scores after a month of watching it',
+      ru: 'Рост, который подразумевает цена, минус рост выручки, который компания реально показала за последние три финансовых года, в процентных пунктах. Ноль или меньше - цена просит не больше, чем компания показала, большое положительное число - ей нужно ускориться, чтобы оправдать цену. Рост выручки - простая линейка, а не обещание: свободный денежный поток может расти быстрее продаж. Показатель сначала только публикуется и попадёт в оценки лишь после месяца наблюдения',
+    },
+  }),
 ];
 
 // ---------------------------------------------------------------------------
