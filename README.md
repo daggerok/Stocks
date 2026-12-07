@@ -67,7 +67,7 @@ Run `./scripts/update-data.ts -h` (or `--help`) to print every configuration var
 
 GitHub Pages serves the `gh-pages` branch (Settings -> Pages -> Deploy from a branch). `./scripts/update-data.ts --publish` (`bun run publish-local`) builds the site with the local `api/stocks`, refuses an `index.json` that is missing or lists no companies, and force-pushes `dist` to `gh-pages` as one parentless commit (git plumbing with its own index, no checkout of the branch, no clone): the branch never keeps the history of the feed, and unchanged files are the same blobs, so a push uploads only what changed. `--no-build` publishes an existing `dist`
 
-The data workflow runs every workday at 9:30 and 20:00 New York time (owner 2026-11-25, own minutes since 2026-12-06, see the data schedule paragraph under the controls) and by hand. You can also update and publish from your machine, no Actions run needed (`../scripts/update-data.sh Stocks` in investments does all of it: restore when the site is newer, update with `--signals`, `--prune`, publish)
+The data workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time (owner 2026-11-25, computed rounds since 2026-12-07, see the data schedule paragraph under the controls) and by hand. You can also update and publish from your machine, no Actions run needed (`../scripts/update-data.sh Stocks` in investments does all of it: restore when the site is newer, update with `--signals`, `--prune`, publish)
 
 ```bash
 ./scripts/update-data.ts --signals
@@ -86,7 +86,8 @@ The feed is not committed: `api/stocks/` is in `.gitignore` and lives on the sit
 
 1. restores the previous `api/stocks` from the Actions cache (`feed-stocks-*`), then `./scripts/update-data.ts --restore-from <site> --if-newer` replaces it with the published feed when the site is newer (a local publish) or the cache is empty, so the never-shrinking index and the rotation cursor (`update-state.json`) keep working
 2. runs the updater as before, then saves `api/stocks` to the cache (also after a partly failed run: every stock is either fully updated or kept)
-3. builds the site (`bun run build-github-pages` copies `api` into `dist`) and runs `--publish --no-build` (job permission `contents: write`, the token only in that step)
+3. compares the feed with the published one (`--feed-digest`: sha256 of `api/stocks` without our clock fields such as `generatedAt`, keys sorted, against the `feed-digest.txt` every `--publish` writes next to `index.html`); an equal feed ends the run here, no build and no publish
+4. builds the site (`bun run build-github-pages` copies `api` into `dist`) and runs `--publish --no-build` (job permission `contents: write`, the token only in that step)
 
 A code change pushed to `main` (the **GitHub Pages** workflow) restores the feed the same way before it builds and publishes with the same guard, so it never replaces the site with one that has no data. The cache is evicted after 7 days without use; the site is the fallback, so a lost cache costs one download
 
@@ -186,7 +187,7 @@ Keep this table, `scripts/update-data.config.json`, `CONTROL_NAMES` and `--help`
 
 `TICKERS` combines with the market cap, yield and return filters using AND logic; it does not override them. A stock without a value for an active range does not match it. Filtered or bounded runs (`TICKERS`, `MAX_FETCHES`, any range filter, `SKIP_YAHOO`) never shrink the feed: stocks that are not selected, are skipped by a filter or fail keep their published row and data files, and `api/stocks/index.json` always lists every stock that has a `companies/*/meta.json`. The one exception is a delisted stock: a run without `TICKERS` drops a row whose ticker is gone from the SEC exchange table and whose last price is older than 60 days (both conditions, so a transient gap in the table never drops a live stock) and prints it as `DELISTED`; its folder stays until `./scripts/update-data.ts --prune` removes it (run by hand about once a quarter). The default run covers the whole universe: every Nasdaq, NYSE and Cboe listing of the SEC table except preferred shares, warrants, rights and units (tickers ending in `-P*`, `-W*`, `-R*`, `-U*`) and except securities Yahoo reports without a market cap or as funds. Narrow it with `TICKERS` or a `MARKET_CAP` floor
 
-The data schedule of the workflow: it starts every workday at 9:30 and 20:00 New York time, minutes computed for this repo from measured run times so that the data apps sharing a source start one after another instead of all at once. `scripts/slot-guard.ts` lets one successful run serve a slot (morning 9:30 to 19:59, evening 20:00 to 9:29): a late or second automatic start (the schedule, or a dispatch with `advanced` `{"starter":"..."}`) ends green in seconds, a manual run always runs.
+The data schedule of the workflow: it starts every workday at 8:09, 12:13, 16:23 and 22:14 New York time, minutes computed for this repo from measured run times so that the data apps sharing a source start one after another instead of all at once. `scripts/slot-guard.ts` lets one successful run serve a slot (from one planned start to the next, read from the workflow's own cron lines): a late or second automatic start (the schedule, or a dispatch with `advanced` `{"starter":"..."}`) ends green in seconds, a manual run always runs.
 
 ### Examples
 

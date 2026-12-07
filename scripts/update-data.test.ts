@@ -11,7 +11,7 @@ import {
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
-  restateAnnualEps, isSecUrl, newPacing, reserveRequest, SEC_MAX_PER_SECOND,
+  restateAnnualEps, isSecUrl, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -1026,5 +1026,36 @@ describe('network 2', () => {
     await writeFile(join(dir, 'index.json'), '{"generatedAt": "2026-11-12T00:00:00Z", "companies": [{"ticker": "OLD"}]}');
     expect(await restoreFeed(SITE, 2, false, true)).toEqual({ companies: 2, files: 8 });
     expect(await readFile(join(dir, 'index.json'), 'utf8')).toContain('BRK-B');
+  });
+});
+
+describe('pipeline 2', () => {
+  test('the feed digest ignores our clock fields and key order, and sees every value and file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'stocks-digest-'));
+    try {
+      const feed = async (name: string, index: string, meta: string, extra: Record<string, string> = {}) => {
+        const root = join(dir, name);
+        await mkdir(join(root, 'companies', 'AAA'), { recursive: true });
+        await writeFile(join(root, 'index.json'), index);
+        await writeFile(join(root, 'companies', 'AAA', 'meta.json'), meta);
+        for (const [file, text] of Object.entries(extra)) await writeFile(join(root, file), text);
+        return feedDigest(root);
+      };
+      const base = await feed('a', '{"generatedAt": "2026-12-01T00:00:00Z", "companies": [{"ticker": "AAA", "price": 1}]}', '{"ticker": "AAA", "x": {"savedAt": "1", "v": 2}}');
+      expect(base.files).toBe(2);
+      expect(await feed('b', '{\n"companies": [{"price": 1, "ticker": "AAA"}],\n"generatedAt": "2026-12-07T00:00:00Z"\n}\n', '{"x": {"v": 2, "savedAt": "2"}, "ticker": "AAA"}')).toEqual(base);
+      expect((await feed('c', '{"generatedAt": "2026-12-01T00:00:00Z", "companies": [{"ticker": "AAA", "price": 2}]}', '{"ticker": "AAA", "x": {"savedAt": "1", "v": 2}}')).digest).not.toBe(base.digest);
+      expect((await feed('d', '{"generatedAt": "2026-12-01T00:00:00Z", "companies": [{"ticker": "AAA", "price": 1}]}', '{"ticker": "AAA", "x": {"savedAt": "1", "v": 2}}', { 'signals.json': '{"signals": []}' })).files).toBe(3);
+      expect(feedDigest(join(dir, 'missing')).files).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a round builds and publishes only when its feed differs from the published one', () => {
+    const local = { digest: 'a'.repeat(64), files: 3 };
+    expect(publishDecision(local, 'a'.repeat(64))).toEqual({ publish: false, line: 'feed digest aaaaaaaaaaaa (3 files) equals the published one: no build, no publish' });
+    expect(publishDecision(local, 'b'.repeat(64)).publish).toBe(true);
+    expect(publishDecision(local, null, 'HTTP 404')).toEqual({ publish: true, line: 'feed digest aaaaaaaaaaaa (3 files), the published digest is unreadable (HTTP 404): build and publish' });
   });
 });
