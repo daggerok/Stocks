@@ -114,7 +114,7 @@
           <button type="button" id="clear-filters-btn" class="dd-act" hidden title="Clear every column filter of the shown table" data-i18n-title="Clear every column filter of the shown table" data-i18n="Clear filters">Clear filters</button>
           <button type="button" id="rank-btn" class="dd-trigger" aria-pressed="false" title="Sticky #: number the rows by their rank in the sorted table before the column filters, so filtered rows keep their rank (1, 4, 7...). Off: 1..N of the shown rows" data-i18n-title="Sticky #: number the rows by their rank in the sorted table before the column filters, so filtered rows keep their rank (1, 4, 7...). Off: 1..N of the shown rows"><span class="dd-label" data-i18n="Sticky #:">Sticky #:</span><span class="dd-value" id="rank-summary">off</span></button>
           <label id="stale-control" class="stale-group" title="Hide stocks whose prices are older than the given number of days or have no known as-of date" data-i18n-title="Hide stocks whose prices are older than the given number of days or have no known as-of date">
-            <input type="checkbox" id="stale-toggle" class="stale-check" />
+            <input type="checkbox" role="switch" id="stale-toggle" class="ui-switch" />
             <span class="dd-label" data-i18n="Hide stale >">Hide stale &gt;</span>
             <input type="number" id="stale-days" min="1" max="3650" value="10" class="stale-days" />
             <span class="dd-label" data-i18n="d">d</span>

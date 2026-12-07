@@ -616,6 +616,7 @@ export const en: Record<string, string> = {
   'ui.Sectors': 'Sectors',
   'ui.Sectors:': 'Sectors:',
   'ui.Select / Deselect all stocks': 'Select / Deselect all stocks',
+  'ui.{label}, {selected} of {total} selected': '{label}, {selected} of {total} selected',
   'ui.Select / Deselect all visible stocks': 'Select / Deselect all visible stocks',
   'ui.Select a stock row to see its details.': 'Select a stock row to see its details.',
   'ui.Select every shown row (Ctrl/Cmd+A)': 'Select every shown row (Ctrl/Cmd+A)',

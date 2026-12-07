@@ -616,6 +616,7 @@ export const ru: Record<string, string> = {
   'ui.Sectors': 'Секторы',
   'ui.Sectors:': 'Секторы:',
   'ui.Select / Deselect all stocks': 'Выбрать все акции / снять выбор',
+  'ui.{label}, {selected} of {total} selected': '{label}: выбрано {selected} из {total}',
   'ui.Select / Deselect all visible stocks': 'Выбрать все видимые акции / снять выбор',
   'ui.Select a stock row to see its details.': 'Выберите строку акции, чтобы увидеть подробности.',
   'ui.Select every shown row (Ctrl/Cmd+A)': 'Выбрать все показанные строки (Ctrl/Cmd+A)',
