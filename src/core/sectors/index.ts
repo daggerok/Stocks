@@ -8,3 +8,4 @@ export * from './company';
 export * from './aggregate';
 export * from './signal';
 export * from './document';
+export * from './closes';

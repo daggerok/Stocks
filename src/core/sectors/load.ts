@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseFundCloses } from './closes';
 import { buildMembership } from './membership';
 import type { AnnualRow, Close, GroupDef, HoldingRow, Membership, SecSeries, SectorCompany, SectorsConfig } from './types';
 
@@ -107,4 +108,21 @@ export async function loadMembership(config: SectorsConfig, sources: HoldingsSou
     if (!rows || !rows.length) failed.push(def.fund);
   }
   return { membership: buildMembership(config, rowsByFund), failed };
+}
+
+/** Closes of an index fund (`history/001.json`, ...), ascending; null when the fund folder has no history */
+export type ClosesSource = (def: GroupDef) => Promise<Close[] | null> | Close[] | null;
+
+export function readFundCloses(provider: GroupDef['provider'], fundDir: string): Close[] | null {
+  const rows: HoldingRow[] = [];
+  for (let n = 1; existsSync(join(fundDir, 'history', page(n))); n++) {
+    const doc = readJson(join(fundDir, 'history', page(n))) as { rows?: HoldingRow[] };
+    (doc.rows ?? []).forEach((r) => rows.push(r));
+  }
+  const closes = parseFundCloses(provider, rows);
+  return closes.length ? closes : null;
+}
+
+export function siblingClosesSource(reposDir: string = join(REPO_ROOT, '..')): ClosesSource {
+  return (def) => readFundCloses(def.provider, join(reposDir, PROVIDER_FEEDS[def.provider].repo, PROVIDER_FEEDS[def.provider].funds, def.fund));
 }
