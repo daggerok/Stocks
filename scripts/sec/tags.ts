@@ -8,20 +8,39 @@
 
 /** flow: duration in the reporting currency (income and cash flow statements); instant: balance sheet; perShare: currency/shares; perShareInstant: currency/shares at a balance date (NAV per share); shares: share counts */
 export type FieldKind = 'flow' | 'instant' | 'perShare' | 'perShareInstant' | 'shares';
-export type FieldDef = { kind: FieldKind; tags: string[]; ifrs?: string[]; abs?: boolean };
+/**
+ * largest: the tags are one total and its parts (total revenue and the contract revenue inside it), so the order of the list
+ * cannot tell them apart: per period the latest filing wins and inside one filing the largest amount, see taxonomySeries
+ */
+export type FieldDef = { kind: FieldKind; tags: string[]; ifrs?: string[]; abs?: boolean; largest?: boolean };
 
 /** The SEC unit of each kind in the reporting currency: values are stored in that unit with scale 1 (no thousands or millions) */
 export function kindUnit(kind: FieldKind, currency = 'USD'): string {
   return kind === 'shares' ? 'shares' : kind === 'perShare' || kind === 'perShareInstant' ? `${currency}/shares` : currency;
 }
 
+/** Lease income: the revenue of a lessor (Camden, American Tower), a side line of a bank (Fifth Third: 85M of about 9B a year) */
+export const LEASE_REVENUE_TAGS = ['OperatingLeaseLeaseIncome', 'OperatingLeasesIncomeStatementLeaseRevenue'];
+/** Interest and dividend income as the operating income line: the filer is a bank, its revenue is never its lease income */
+export const BANK_INCOME_TAG = 'InterestAndDividendIncomeOperating';
+
+/** The revenue tags for one companyfacts document: `tags` without LEASE_REVENUE_TAGS when the filer tags BANK_INCOME_TAG */
+export function revenueTagsOf(tags: string[], facts: Record<string, any>): string[] {
+  const units = facts?.facts?.['us-gaap']?.[BANK_INCOME_TAG]?.units ?? {};
+  const bank = Object.keys(units).some((unit) => Array.isArray(units[unit]) && units[unit].length > 0);
+  return bank ? tags.filter((tag) => LEASE_REVENUE_TAGS.indexOf(tag) < 0) : tags;
+}
+
 // lists shared with the annual rows of update-data.ts (buildAnnualRows): same tags, same order
 export const TAGS = {
-  revenue: ['RegulatedAndUnregulatedOperatingRevenue', 'RevenueFromContractWithCustomerExcludingAssessedTax','Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'SalesRevenueGoodsNet', 'SalesRevenueServicesNet'],
+  // the lease tags last, and never for a bank (revenueTagsOf)
+  revenue: ['RegulatedAndUnregulatedOperatingRevenue', 'RevenueFromContractWithCustomerExcludingAssessedTax','Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'SalesRevenueGoodsNet', 'SalesRevenueServicesNet', ...LEASE_REVENUE_TAGS],
   costOfRevenue: ['CostOfRevenue', 'CostOfGoodsAndServicesSold', 'CostOfGoodsSold'],
   grossProfit: ['GrossProfit'],
   operatingIncome: ['OperatingIncomeLoss'],
-  netIncome: ['NetIncomeLoss', 'ProfitLoss'],
+  // attributable to the parent; a filer that tags only the line after preferred dividends (Booking, Viatris, Thermo Fisher until
+  // 2020) has that one before the total with noncontrolling interests
+  netIncome: ['NetIncomeLoss', 'NetIncomeLossAvailableToCommonStockholdersBasic', 'ProfitLoss', 'NetIncomeLossAvailableToCommonStockholdersDiluted'],
   da: ['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndAccretionNet', 'DepreciationAmortizationAndOther'],
   ocf: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'],
   capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements'],
@@ -46,7 +65,11 @@ export const TAGS = {
 /** Fields stored per period in meta.json `fundamentals.sec` (the order of this table is the order of the stored keys) */
 export const SEC_FIELDS: Record<string, FieldDef> = {
   // income statement
-  revenue: { kind: 'flow', tags: [...TAGS.revenue, 'RevenuesNetOfInterestExpense'], ifrs: ['Revenue', 'RevenueFromContractsWithCustomers', 'RevenueFromSaleOfGoods'] }, // banks tag quarters with the last one
+  // total revenue: a REIT tags Revenues and, beside it, the small part that is contract revenue (American Tower: 2.8B and 0.2B a
+  // quarter), or only its rental income and the contract part (Camden: 381M and 4M); a utility tags
+  // RegulatedAndUnregulatedOperatingRevenue and the contract note; banks tag quarters with the last tag and never get the lease
+  // tags (parseCompanyFacts reads them through revenueTagsOf)
+  revenue: { kind: 'flow', largest: true, tags: [...TAGS.revenue, 'RevenuesNetOfInterestExpense'], ifrs: ['Revenue', 'RevenueFromContractsWithCustomers', 'RevenueFromSaleOfGoods'] },
   costOfRevenue: { kind: 'flow', tags: TAGS.costOfRevenue, ifrs: ['CostOfSales'] },
   grossProfit: { kind: 'flow', tags: TAGS.grossProfit, ifrs: ['GrossProfit'] }, // else revenue - cost of revenue
   operatingExpenses: { kind: 'flow', tags: ['OperatingExpenses'], ifrs: ['OperatingExpenseExcludingCostOfSales'] },

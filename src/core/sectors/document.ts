@@ -10,6 +10,10 @@
  * index; for a past anchor `groupViewAt` gives the same from the stored rows
  * The forward P/E of a frozen point is the one recorded on that day (this run's when its data is not newer, else the previous
  * document's `now`); it cannot be rebuilt later. No clock value is stored: the same inputs give the same document
+ * A change of the calculation bumps config `method`, and percentiles compare points of one method only. So a stored point of
+ * another method is not frozen: the next run computes it again under the current method on its own date (basis kept, today's
+ * members as in the backfill) and keeps its recorded forward P/E, which no method change touches. The whole history, weekly
+ * points included, is then of the new method by itself, with no backfill and no second run
  */
 import { aggregateAt, yahooDisagreements } from './aggregate';
 import { addDays, daysBetween, lastFridayClose, monthEnd, monthEndsBetween } from './dates';
@@ -73,7 +77,8 @@ export function buildSectorsDoc(input: BuildInput): SectorsDoc {
       return { ...point, forwardPe: forwardOn(date, current.point.forwardPe) };
     };
 
-    let monthly: SectorPoint[] = before ? before.monthly.slice() : [];
+    const ofThisMethod = (p: SectorPoint): SectorPoint => (p.method === config.method ? p : { ...frozen(p.date, p.basis, 'today'), forwardPe: p.forwardPe });
+    let monthly: SectorPoint[] = before ? before.monthly.map(ofThisMethod) : [];
     const has: Record<string, true> = {};
     monthly.forEach((p) => { has[p.date] = true; });
     const added: SectorPoint[] = [];
@@ -93,7 +98,7 @@ export function buildSectorsDoc(input: BuildInput): SectorsDoc {
     }
     monthly = sortedInsert(monthly, added);
 
-    let weekly: SectorPoint[] = before ? before.weekly.slice() : [];
+    let weekly: SectorPoint[] = before ? before.weekly.map(ofThisMethod) : [];
     const weekStart = addDays(friday, -6);
     if (asOf >= weekStart && !weekly.some((p) => p.date >= weekStart && p.date <= friday)) weekly = sortedInsert(weekly, [frozen(friday, 'quarter', 'then')]);
     weekly = weekly.slice(Math.max(0, weekly.length - config.weeklyKeep));

@@ -331,3 +331,139 @@ describe('sec companyfacts: valuation inputs (audit 2026-12-05, F5 F6)', () => {
     expect(column(sec?.fy, 'sbc')[0]).toBe(1435000000);
   });
 });
+
+// Feed stability (sectors plan step 5): one small sample per class of failure found in the feed, each a generic rule
+describe('sec companyfacts: feed stability', () => {
+  const usd = (list: unknown[]) => ({ units: { USD: list } });
+  const layer = (gaap: Record<string, unknown>) => {
+    const sec = parseCompanyFacts({ facts: { 'us-gaap': gaap } });
+    if (!sec) throw new Error('no SEC layer');
+    return sec;
+  };
+  const quarter = (sec: ReturnType<typeof layer>, end: string, key: string) => column(sec.quarters, key)[sec.quarters.end.indexOf(end)];
+  // calendar 2025 with its four quarters, then two quarters of 2026: `value` per quarter, 3-month and year-to-date facts
+  const year = (y: number, value: number, upTo = 4, filedYear = y) => {
+    const ends = [`${y}-03-31`, `${y}-06-30`, `${y}-09-30`, `${y}-12-31`];
+    const starts = [`${y}-01-01`, `${y}-04-01`, `${y}-07-01`, `${y}-10-01`];
+    const filed = [`${filedYear}-05-01`, `${filedYear}-08-01`, `${filedYear}-11-01`, `${filedYear + 1}-02-15`];
+    const rows: unknown[] = [];
+    for (let i = 0; i < upTo; i += 1) {
+      if (i === 3) { rows.push(K(starts[0], ends[3], value * 4, filed[3])); continue; }
+      rows.push(Q(starts[0], ends[i], value * (i + 1), filed[i]));
+      if (i > 0) rows.push(Q(starts[i], ends[i], value, filed[i]));
+    }
+    return rows;
+  };
+
+  test('a trailing twelve months of a 10-Q is not a fiscal year (Amazon cash flows); nor a 12-month period that overlaps the fiscal years', () => {
+    const rolling = ['2025-03-31', '2025-06-30', '2025-09-30'].map((end, i) => Q(`2024-0${4 + 3 * i}-01`, end, 500 + i, `2025-0${5 + 3 * i}-01`));
+    const sec = layer({
+      NetIncomeLoss: usd([...year(2024, 10), ...year(2025, 20), ...year(2026, 30, 2)]),
+      NetCashProvidedByUsedInOperatingActivities: usd([K('2024-01-01', '2024-12-31', 400, '2025-02-15'), K('2025-01-01', '2025-12-31', 480, '2026-02-15'), Q('2025-01-01', '2025-03-31', 100, '2025-05-01'), Q('2025-01-01', '2025-06-30', 210, '2025-08-01'), Q('2025-01-01', '2025-09-30', 330, '2025-11-01'), ...rolling]),
+      // an acquired business reported for its own year inside the 10-K
+      Revenues: usd([K('2024-01-01', '2024-12-31', 1000, '2025-02-15'), K('2025-01-01', '2025-12-31', 1100, '2026-02-15'), K('2024-07-01', '2025-06-30', 77, '2026-02-15')]),
+    });
+    expect(sec.fy.end).toEqual(['2025-12-31', '2024-12-31']);
+    expect(sec.quarters.end).toEqual(['2026-06-30', '2026-03-31', '2025-12-31', '2025-09-30', '2025-06-30', '2025-03-31', '2024-12-31', '2024-09-30', '2024-06-30', '2024-03-31']);
+    expect(sec.quarters.period.slice(0, 6)).toEqual(['Q2', 'Q1', 'Q4', 'Q3', 'Q2', 'Q1']);
+    expect(column(sec.quarters, 'cfo').slice(2, 6)).toEqual([150, 120, 110, 100]);
+    expect(sec.ttm.basis).toBe('fy2025+ytd-q2');
+    expect(sec.ttm.netIncome).toBe(80 + 60 - 40);
+  });
+
+  test('one quarter end under two dates (calendar dates in the 10-K table, 52/53-week dates in the 10-Q) is one quarter', () => {
+    const weeks = (value: number) => [K('2025-01-01', '2025-12-31', value * 4, '2026-02-15'), Q('2025-01-01', '2025-03-29', value, '2025-05-01'), Q('2025-03-30', '2025-06-28', value, '2025-08-01'), Q('2025-01-01', '2025-06-28', value * 2, '2025-08-01'), Q('2025-06-29', '2025-09-27', value, '2025-11-01'), Q('2025-01-01', '2025-09-27', value * 3, '2025-11-01')];
+    const sec = layer({
+      Revenues: usd(weeks(100)),
+      OperatingIncomeLoss: usd(weeks(20)),
+      // the 10-K repeats the quarters of the year on calendar dates, for this line only
+      NetIncomeLoss: usd([K('2025-01-01', '2025-12-31', 40, '2026-02-15'), K('2025-01-01', '2025-03-31', 10, '2026-02-15'), K('2025-04-01', '2025-06-30', 11, '2026-02-15'), K('2025-07-01', '2025-09-30', 12, '2026-02-15')]),
+    });
+    expect(sec.quarters.end).toEqual(['2025-12-31', '2025-09-27', '2025-06-28', '2025-03-29']);
+    expect(column(sec.quarters, 'netIncome')).toEqual([7, 12, 11, 10]);
+    expect(column(sec.quarters, 'revenue')).toEqual([100, 100, 100, 100]);
+  });
+
+  test('net income of a filer that tags only the line after preferred dividends (Booking); the parent line wins, noncontrolling interests last', () => {
+    const common = layer({ Revenues: usd(year(2025, 100)), NetIncomeLossAvailableToCommonStockholdersBasic: usd(year(2025, 9)) });
+    expect(column(common.quarters, 'netIncome')).toEqual([9, 9, 9, 9]);
+    expect(column(common.fy, 'netIncome')).toEqual([36]);
+    const all = layer({ Revenues: usd(year(2025, 100)), NetIncomeLoss: usd(year(2025, 10)), NetIncomeLossAvailableToCommonStockholdersBasic: usd(year(2025, 9)), ProfitLoss: usd(year(2025, 12)) });
+    expect(column(all.fy, 'netIncome')).toEqual([40]);
+    const noParentLine = layer({ Revenues: usd(year(2025, 100)), NetIncomeLossAvailableToCommonStockholdersBasic: usd(year(2025, 9)), ProfitLoss: usd(year(2025, 12)) });
+    expect(column(noParentLine.fy, 'netIncome')).toEqual([36]);
+  });
+
+  test('total revenue beside its contract part (American Tower), rental income alone (Camden); a later filing wins over a larger older amount', () => {
+    const reit = layer({ Revenues: usd(year(2025, 2800)), RevenueFromContractWithCustomerExcludingAssessedTax: usd(year(2025, 200)), NetIncomeLoss: usd(year(2025, 800)) });
+    expect(column(reit.quarters, 'revenue')).toEqual([2800, 2800, 2800, 2800]);
+    expect(reit.ttm.revenue).toBe(11200);
+    const rental = layer({ OperatingLeaseLeaseIncome: usd(year(2025, 380)), RevenueFromContractWithCustomerExcludingAssessedTax: usd(year(2025, 4)), NetIncomeLoss: usd(year(2025, 100)) });
+    expect(column(rental.fy, 'revenue')).toEqual([1520]);
+    // a bank (Fifth Third: lease income 85M, interest income about 9B): its lease income is never its revenue
+    const bank = layer({ OperatingLeaseLeaseIncome: usd(year(2025, 21)), InterestAndDividendIncomeOperating: usd(year(2025, 2300)), NetIncomeLoss: usd(year(2025, 550)) });
+    expect([bank.ttm.revenue, column(bank.fy, 'revenue')[0], column(bank.quarters, 'revenue')[0]]).toEqual([null, null, null]);
+    const bankWithTotal = layer({ RevenuesNetOfInterestExpense: usd(year(2025, 2200)), OperatingLeaseLeaseIncome: usd(year(2025, 21)), InterestAndDividendIncomeOperating: usd(year(2025, 2300)), NetIncomeLoss: usd(year(2025, 550)) });
+    expect(column(bankWithTotal.fy, 'revenue')).toEqual([8800]);
+    // 2024 was reported as 1000 under the old tag, then restated to 900 (a sold business) under the new one
+    const restated = layer({ SalesRevenueNet: usd([K('2024-01-01', '2024-12-31', 1000, '2025-02-15')]), RevenueFromContractWithCustomerExcludingAssessedTax: usd([K('2024-01-01', '2024-12-31', 900, '2026-02-15'), K('2025-01-01', '2025-12-31', 950, '2026-02-15')]) });
+    expect(column(restated.fy, 'revenue')).toEqual([950, 900]);
+  });
+
+  test('a registrant before its first annual report (a spin-off): fiscal years start with its year-to-date facts, Q1 = half year - Q2', () => {
+    const sec = layer({
+      Revenues: usd([Q('2026-04-01', '2026-06-30', 110, '2026-08-05'), Q('2026-01-01', '2026-06-30', 210, '2026-08-05'), Q('2026-07-01', '2026-09-30', 120, '2026-10-28'), Q('2026-01-01', '2026-09-30', 330, '2026-10-28')]),
+      NetIncomeLoss: usd([Q('2026-04-01', '2026-06-30', 11, '2026-08-05'), Q('2026-07-01', '2026-09-30', 12, '2026-10-28'), Q('2026-01-01', '2026-09-30', 33, '2026-10-28')]),
+    });
+    expect(sec.fy.end).toEqual([]);
+    expect(sec.quarters.end).toEqual(['2026-09-30', '2026-06-30', '2026-03-31']);
+    expect(sec.quarters.period).toEqual(['Q3', 'Q2', 'Q1']);
+    expect(column(sec.quarters, 'revenue')).toEqual([120, 110, 100]);
+    expect(column(sec.quarters, 'netIncome')).toEqual([12, 11, 10]); // nine months - Q3 - Q2
+    expect(sec.ttm.netIncome).toBeNull(); // three quarters are not a year
+  });
+
+  test('a quarter whose own 10-Q is not in the facts is rebuilt from the next report: year-to-date minus its 3 months', () => {
+    const rows = (value: number) => [K('2025-01-01', '2025-12-31', value * 4, '2026-02-15'), Q('2026-01-01', '2026-03-31', value, '2026-05-01'), Q('2026-07-01', '2026-09-30', value + 2, '2026-11-01'), Q('2026-01-01', '2026-09-30', value * 3 + 3, '2026-11-01')];
+    const sec = layer({ Revenues: usd(rows(100)), NetIncomeLoss: usd(rows(10)) });
+    expect(sec.quarters.end.slice(0, 3)).toEqual(['2026-09-30', '2026-06-30', '2026-03-31']);
+    expect(column(sec.quarters, 'netIncome').slice(0, 3)).toEqual([12, 11, 10]);
+    expect(sec.quarters.start[1]).toBe('2026-04-01');
+  });
+
+  test('a stub after a fiscal year change (FedEx: May years, June 2026 alone, then calendar quarters): the quarter is its 3 months, TTM the four quarters', () => {
+    const may = (value: number) => [
+      K('2024-06-01', '2025-05-31', value * 4, '2025-07-20'), K('2025-06-01', '2026-05-31', value * 4, '2026-07-20'),
+      Q('2025-06-01', '2025-08-31', value, '2025-09-18'), Q('2025-06-01', '2025-11-30', value * 2, '2025-12-18'), Q('2025-09-01', '2025-11-30', value, '2025-12-18'),
+      Q('2025-06-01', '2026-02-28', value * 3, '2026-03-19'), Q('2025-12-01', '2026-02-28', value, '2026-03-19'),
+      // the first report on the new calendar: the stub month, the quarter, both together, and last year recast
+      Q('2026-06-01', '2026-06-30', value * 5, '2026-10-28'), Q('2026-07-01', '2026-09-30', value + 1, '2026-10-28'), Q('2026-06-01', '2026-09-30', value * 6 + 1, '2026-10-28'),
+      Q('2025-06-01', '2025-06-30', 1, '2026-10-28'), Q('2025-07-01', '2025-09-30', value - 1, '2026-10-28'), Q('2025-06-01', '2025-09-30', value, '2026-10-28'),
+    ];
+    const sec = layer({ Revenues: usd(may(100)), NetIncomeLoss: usd(may(10)), NetCashProvidedByUsedInOperatingActivities: usd(may(20).filter((r: any) => r.start.slice(5) === '06-01')) });
+    expect(sec.quarters.end.slice(0, 5)).toEqual(['2026-09-30', '2026-05-31', '2026-02-28', '2025-11-30', '2025-08-31']);
+    expect(sec.quarters.start[0]).toBe('2026-07-01');
+    expect(column(sec.quarters, 'netIncome').slice(0, 5)).toEqual([11, 10, 10, 10, 10]);
+    expect(column(sec.quarters, 'cfo')[0]).toBe(121 - 100); // four months as reported minus the stub month
+    expect(sec.ttm.basis).toBe('4q');
+    expect([sec.ttm.end, sec.ttm.netIncome, sec.ttm.revenue]).toEqual(['2026-09-30', 41, 401]);
+  });
+
+  test('the first year after a fiscal year change (Ferguson: July years, five months, calendar 2026): new quarters from the new start, the rest of the old year is no quarter', () => {
+    const rows = (value: number) => [
+      K('2024-08-01', '2025-07-31', value * 4, '2025-09-25'),
+      Q('2025-02-01', '2025-04-30', value, '2025-06-05'), Q('2024-08-01', '2025-04-30', value * 3, '2025-06-05'),
+      Q('2025-08-01', '2025-10-31', value, '2025-12-05'),
+      { start: '2025-08-01', end: '2025-12-31', val: value * 1.5, form: '10-KT', filed: '2026-02-25' },
+      Q('2026-01-01', '2026-03-31', value + 1, '2026-05-05'),
+      Q('2026-04-01', '2026-06-30', value + 2, '2026-08-05'), Q('2026-01-01', '2026-06-30', value * 2 + 3, '2026-08-05'),
+      // last year recast to the calendar, inside the old fiscal year
+      Q('2025-01-01', '2025-03-31', value - 1, '2026-05-05'), Q('2025-04-01', '2025-06-30', value - 2, '2026-08-05'), Q('2025-01-01', '2025-06-30', value * 2 - 3, '2026-08-05'),
+    ];
+    const sec = layer({ Revenues: usd(rows(100)), NetIncomeLoss: usd(rows(10)), OperatingIncomeLoss: usd(rows(20)) });
+    expect(sec.quarters.end).toEqual(['2026-06-30', '2026-03-31', '2025-10-31', '2025-07-31', '2025-04-30']);
+    expect(sec.quarters.period).toEqual(['Q2', 'Q1', 'Q1', 'Q4', 'Q3']);
+    expect(column(sec.quarters, 'netIncome')).toEqual([12, 11, 10, 10, 10]);
+    expect(sec.ttm.netIncome).toBeNull(); // two quarters of the new calendar and a hole before them: no trailing year yet
+  });
+});
