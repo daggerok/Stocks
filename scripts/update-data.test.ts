@@ -9,12 +9,13 @@ import { pathToFileURL } from 'node:url';
 import {
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
-  indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
+  indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
+import { MISSING_FILINGS } from './sec/filings';
 import { applyScoresSnapshot, computeScoring, parseScoresSnapshot, stocksScoresKey } from '../src/core/scoring';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
 import { createUniverse, feedMineSet, mergePeers, parsePeersText, storeRows } from '../src/core/screener';
@@ -1197,15 +1198,24 @@ describe('pipeline 2', () => {
 // Feed stability (sectors plan step 5): the SEC history of a successor registrant and a report companyfacts does not carry
 describe('pipeline: sec sources', () => {
   const realFetch = globalThis.fetch;
+  const realWarn = console.warn;
   let dir: string;
   let restore: URL;
   let restoreWatchlist: URL;
+  let restoreBackoff: number;
   let requests: Record<string, number> = {};
+  let warnings: string[] = [];
   let factsHaveTheReport = false;
+  let lastDay = '2026-12-01'; // the last close: the run's today
+  let yahooRevenue: number | null = null;
+  let emptyInstance = false;
+  // a source that answers 404, 429 or times out, by request kind (submissions, index, instance, old)
+  let failing: Record<string, '404' | '429' | 'timeout' | undefined> = {};
 
   const row = (start: string | null, end: string, val: number, form: string, filed: string, accn: string) => ({ ...(start ? { start } : {}), end, val, form, filed, accn });
   const OLD = '0000000034', OWN = '0000002115';
   const MISSING = `${OWN}-26-000020`; // the 10-Q of September 2026: on EDGAR, not in companyfacts
+  const ANNUAL = `${OWN}-27-000005`; // the 10-K of 2026, filed 2027-02-20: on EDGAR, not in companyfacts
   // the old registrant: fiscal years 2024 and 2025 with their quarters, the first quarter of 2026
   const yearRows = (y: number, value: number, accn: string) => [
     row(`${y}-01-01`, `${y}-12-31`, value * 4, '10-K', `${y + 1}-02-15`, `${accn}1`), row(`${y}-01-01`, `${y}-03-31`, value, '10-Q', `${y}-05-01`, `${accn}2`),
@@ -1220,38 +1230,61 @@ describe('pipeline: sec sources', () => {
     ...(factsHaveTheReport ? [row('2026-07-01', '2026-09-30', value, '10-Q', '2026-11-02', MISSING), row('2026-01-01', '2026-09-30', value * 3, '10-Q', '2026-11-02', MISSING)] : []),
   ];
   const balance = (list: Array<[string, string, string, string]>) => units(list.map(([end, form, filed, accn]) => row(null, end, 5e9, form, filed, accn)));
-  const oldFacts = () => ({ facts: { 'us-gaap': { Revenues: units(oldLine(1e9)), NetIncomeLoss: units(oldLine(1e8)), Assets: balance([['2025-12-31', '10-K', '2026-02-15', `${OLD}-25-000001`], ['2026-03-31', '10-Q', '2026-05-01', `${OLD}-26-000005`]]) } } });
+  // a balance sheet at every quarter end: a layer with the kept reports merged in has no hole
+  const oldBalance = (y: number): Array<[string, string, string, string]> => [[`${y}-03-31`, '10-Q', `${y}-05-01`, `${OLD}-${y % 100}-000002`], [`${y}-06-30`, '10-Q', `${y}-08-01`, `${OLD}-${y % 100}-000003`], [`${y}-09-30`, '10-Q', `${y}-11-01`, `${OLD}-${y % 100}-000004`], [`${y}-12-31`, '10-K', `${y + 1}-02-15`, `${OLD}-${y % 100}-000001`]];
+  const oldFacts = () => ({ facts: { 'us-gaap': { Revenues: units(oldLine(1e9)), NetIncomeLoss: units(oldLine(1e8)), Assets: balance([...oldBalance(2024), ...oldBalance(2025), ['2026-03-31', '10-Q', '2026-05-01', `${OLD}-26-000005`]]) } } });
   const ownFacts = () => ({ facts: { 'us-gaap': { Revenues: units(ownLine(1e9)), NetIncomeLoss: units(ownLine(1e8)), Assets: balance([['2025-12-31', '10-Q', '2026-08-03', `${OLD}-26-000093`], ['2026-06-30', '10-Q', '2026-08-03', `${OLD}-26-000093`], ...(factsHaveTheReport ? [['2026-09-30', '10-Q', '2026-11-02', MISSING] as [string, string, string, string]] : [])]),
     // the diluted share count of the latest quarter (without it the updater asks the instance for the share classes, N36)
     ...(factsHaveTheReport ? { WeightedAverageNumberOfDilutedSharesOutstanding: units([row('2026-07-01', '2026-09-30', 1e8, '10-Q', '2026-11-02', MISSING)], 'shares') } : {}) } } });
   const context = (id: string, period: string) => `<context id="${id}"><entity><identifier scheme="http://www.sec.gov/CIK">${OWN}</identifier></entity><period>${period}</period></context>`;
-  const INSTANCE = `<xbrl>${context('q3', '<startDate>2026-07-01</startDate><endDate>2026-09-30</endDate>')}${context('m9', '<startDate>2026-01-01</startDate><endDate>2026-09-30</endDate>')}${context('now', '<instant>2026-09-30</instant>')}
+  const instance = (from: string, to: string, months: number) => `<xbrl>${context('q', `<startDate>${addMonths(to, -2)}</startDate><endDate>${to}</endDate>`)}${context('ytd', `<startDate>${from}</startDate><endDate>${to}</endDate>`)}${context('now', `<instant>${to}</instant>`)}
 <unit id="usd"><measure>iso4217:USD</measure></unit><unit id="shares"><measure>xbrli:shares</measure></unit>
-<us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding contextRef="q3" unitRef="shares">100000000</us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding>
-<us-gaap:Revenues contextRef="q3" unitRef="usd">1000000000</us-gaap:Revenues><us-gaap:Revenues contextRef="m9" unitRef="usd">3000000000</us-gaap:Revenues>
-<us-gaap:NetIncomeLoss contextRef="q3" unitRef="usd">100000000</us-gaap:NetIncomeLoss><us-gaap:NetIncomeLoss contextRef="m9" unitRef="usd">300000000</us-gaap:NetIncomeLoss>
+<us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding contextRef="q" unitRef="shares">100000000</us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding><us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding contextRef="ytd" unitRef="shares">100000000</us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding>
+<us-gaap:Revenues contextRef="q" unitRef="usd">1000000000</us-gaap:Revenues><us-gaap:Revenues contextRef="ytd" unitRef="usd">${months / 3}000000000</us-gaap:Revenues>
+<us-gaap:NetIncomeLoss contextRef="q" unitRef="usd">100000000</us-gaap:NetIncomeLoss><us-gaap:NetIncomeLoss contextRef="ytd" unitRef="usd">${months / 3}00000000</us-gaap:NetIncomeLoss>
 <us-gaap:Assets contextRef="now" unitRef="usd">5000000000</us-gaap:Assets></xbrl>`;
+  const addMonths = (end: string, delta: number) => { const d = new Date(`${end}T00:00:00Z`); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + delta); return d.toISOString().slice(0, 10).replace(/-\d\d$/, '-01'); };
+  const listed = () => [
+    ...(lastDay >= '2027-02-20' ? [{ accn: ANNUAL, form: '10-K', filed: '2027-02-20', report: '2026-12-31' }] : []),
+    { accn: MISSING, form: '10-Q', filed: '2026-11-02', report: '2026-09-30' }, { accn: `${OLD}-26-000093`, form: '10-Q', filed: '2026-08-03', report: '2026-06-30' },
+  ];
 
   const mockFetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     const count = (kind: string) => { requests[kind] = (requests[kind] ?? 0) + 1; };
+    const answer = (kind: string, ok: () => Response): Response => {
+      count(kind);
+      const failure = failing[kind];
+      if (failure === 'timeout') throw new DOMException('The operation timed out.', 'TimeoutError');
+      if (failure) return new Response('', { status: Number(failure) });
+      return ok();
+    };
     if (url.includes('company_tickers_exchange')) return json({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [[2115, 'NEW HOLDINGS', 'NEW', 'NYSE']] });
     if (url.startsWith('https://fc.yahoo.com')) return new Response('', { status: 404, headers: { 'set-cookie': 'A3=abc; Path=/' } });
     if (url.includes('getcrumb')) return new Response('crumb123', { status: 200 });
-    if (url.includes('quoteSummary')) return json({ quoteSummary: { result: [{ price: { quoteType: 'EQUITY', longName: 'New Holdings', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: {}, financialData: { financialCurrency: 'USD' }, assetProfile: { sector: 'Energy', industry: 'Oil & Gas Integrated' } }] } });
-    if (url.includes('/v8/finance/chart/')) { // 400 candles, the last one on 2026-12-01
-      const end = Date.parse('2026-12-01T00:00:00Z') / 1000;
-      const timestamp = Array.from({ length: 400 }, (_, i) => end - (399 - i) * 86_400 * 3);
+    if (url.includes('quoteSummary')) return json({ quoteSummary: { result: [{ price: { quoteType: 'EQUITY', longName: 'New Holdings', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: {}, financialData: { financialCurrency: 'USD', ...(yahooRevenue ? { totalRevenue: { raw: yahooRevenue } } : {}) }, assetProfile: { sector: 'Energy', industry: 'Oil & Gas Integrated' } }] } });
+    if (url.includes('/v8/finance/chart/')) { // a candle every third day from 2023-08-25 to lastDay
+      const start = Date.parse('2023-08-25T00:00:00Z') / 1000;
+      const end = Date.parse(`${lastDay}T00:00:00Z`) / 1000;
+      const timestamp = Array.from({ length: Math.floor((end - start) / (86_400 * 3)) + 1 }, (_, i) => end - Math.floor((end - start) / (86_400 * 3)) * 86_400 * 3 + i * 86_400 * 3);
       const close = timestamp.map((_, i) => 50 + i * 0.05);
       return json({ chart: { result: [{ meta: { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NYSE' }, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] } }] } });
     }
     if (url.includes('fundamentals-timeseries')) return json({ timeseries: { result: [] } });
     if (url.includes(`companyfacts/CIK${OWN}`)) { count('own'); return json(ownFacts()); }
-    if (url.includes(`companyfacts/CIK${OLD}`)) { count('old'); return json(oldFacts()); }
-    if (url.includes(`submissions/CIK${OWN}`)) { count('submissions'); return json({ filings: { recent: { accessionNumber: [MISSING, `${OLD}-26-000093`], form: ['10-Q', '10-Q'], filingDate: ['2026-11-02', '2026-08-03'], reportDate: ['2026-09-30', '2026-06-30'], isXBRL: [1, 1], isInlineXBRL: [1, 1] } } }); }
-    if (url.includes(`/Archives/edgar/data/2115/${MISSING.replace(/-/g, '')}/index.json`)) { count('index'); return json({ directory: { item: [{ name: 'new-20260930.htm' }, { name: 'new-20260930_htm.xml' }] } }); }
-    if (url.endsWith('new-20260930_htm.xml')) { count('instance'); return new Response(INSTANCE, { status: 200 }); }
+    if (url.includes(`companyfacts/CIK${OLD}`)) return answer('old', () => json(oldFacts()));
+    if (url.includes(`submissions/CIK${OWN}`)) {
+      return answer('submissions', () => {
+        const list = listed();
+        return json({ filings: { recent: { accessionNumber: list.map((f) => f.accn), form: list.map((f) => f.form), filingDate: list.map((f) => f.filed), reportDate: list.map((f) => f.report), isXBRL: list.map(() => 1), isInlineXBRL: list.map(() => 1) } } });
+      });
+    }
+    for (const [accn, name, body] of [[MISSING, 'new-20260930', () => instance('2026-01-01', '2026-09-30', 9)], [ANNUAL, 'new-20261231', () => instance('2026-01-01', '2026-12-31', 12)]] as Array<[string, string, () => string]>) {
+      const folder = `/Archives/edgar/data/2115/${accn.replace(/-/g, '')}/`;
+      if (url.endsWith(`${folder}index.json`)) return answer('index', () => json({ directory: { item: [{ name: `${name}.htm` }, { name: `${name}_htm.xml` }] } }));
+      if (url.endsWith(`${folder}${name}_htm.xml`)) return answer('instance', () => new Response(emptyInstance ? '<xbrl></xbrl>' : body(), { status: 200 }));
+    }
     if (url.includes('sec.gov')) count(`other ${url}`); // brand feeds of the sectors step answer 404 and are not counted
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
@@ -1260,27 +1293,37 @@ describe('pipeline: sec sources', () => {
     dir = await mkdtemp(join(tmpdir(), 'stocks-sec-'));
     restore = useApiRoot(new URL(`${pathToFileURL(dir).href}/`));
     restoreWatchlist = useWatchlistDir(new URL(`${pathToFileURL(dir).href}/`));
+    restoreBackoff = useRetryBackoff(0);
     globalThis.fetch = mockFetch;
+    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
     requests = {};
+    warnings = [];
     factsHaveTheReport = false;
+    lastDay = '2026-12-01';
+    yahooRevenue = null;
+    emptyInstance = false;
+    failing = {};
   });
   afterEach(async () => {
     globalThis.fetch = realFetch;
+    console.warn = realWarn;
     useApiRoot(restore);
     useWatchlistDir(restoreWatchlist);
+    useRetryBackoff(restoreBackoff);
     await rm(dir, { recursive: true, force: true });
   });
-  const controls = { REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '' };
+  const controls = { REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', VERBOSE: 'true' };
   const metaFile = () => readFile(join(dir, 'companies', 'NEW', 'meta.json'), 'utf8');
+  const fundamentals = async () => JSON.parse(await metaFile()).fundamentals;
 
-  test('a successor CIK takes the history of its predecessor, a 10-Q missing from companyfacts is read from its instance once; a rerun writes nothing', async () => {
+  test('a successor CIK takes the history of its predecessor, a 10-Q missing from companyfacts is read from its instance once; a rerun writes nothing and asks nothing', async () => {
     expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
     const text = await metaFile();
     const meta = JSON.parse(text);
     expect(meta.cik).toBe(2115);
     expect(meta.fundamentals.lineage).toEqual({ predecessors: [34], rejected: [] });
     expect(Object.keys(meta.fundamentals.filings)).toEqual([MISSING]);
-    expect(meta.fundamentals.filings[MISSING]).toMatchObject({ form: '10-Q', filed: '2026-11-02' });
+    expect(meta.fundamentals.filings[MISSING]).toMatchObject({ form: '10-Q', filed: '2026-11-02', read: '2026-12-01' });
     const sec = meta.fundamentals.sec;
     expect(sec.fy.end).toEqual(['2025-12-31', '2024-12-31']);
     expect(sec.quarters.end.slice(0, 5)).toEqual(['2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31', '2025-09-30']);
@@ -1288,17 +1331,93 @@ describe('pipeline: sec sources', () => {
     expect([sec.ttm.end, sec.ttm.netIncome, sec.quarters.assets[0]]).toEqual(['2026-09-30', 4e8, 5e9]);
     expect(meta.fundamentals.annual.map((r: any) => r.end)).toEqual(['2025-12-31', '2024-12-31']);
     expect(requests).toEqual({ own: 1, old: 1, submissions: 1, index: 1, instance: 1 });
-    // the next run: the predecessor is known and read, the kept report is not downloaded again, nothing is written
+    // the next run: the predecessor is known and read, the kept report completes the layer, so no submissions request; nothing is written
     expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
     expect(await metaFile()).toBe(text);
-    expect(requests).toEqual({ own: 2, old: 2, submissions: 1 + 1, index: 1, instance: 1 });
+    expect(requests).toEqual({ own: 2, old: 2, submissions: 1, index: 1, instance: 1 });
     // companyfacts catches up: the kept report leaves the feed, the numbers stay
     factsHaveTheReport = true;
     expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
     const caught = JSON.parse(await metaFile());
     expect(caught.fundamentals.filings).toBeUndefined();
     expect(caught.fundamentals.sec.quarters.netIncome.slice(0, 5)).toEqual([1e8, 1e8, 1e8, 1e8, 1e8]);
-    expect(requests.instance).toBe(1);
+    expect([requests.submissions, requests.instance]).toEqual([1, 1]);
+  });
+
+  const failures: Array<['submissions' | 'index' | 'instance', '404' | '429' | 'timeout']> = [];
+  (['submissions', 'index', 'instance'] as const).forEach((kind) => (['404', '429', 'timeout'] as const).forEach((failure) => failures.push([kind, failure])));
+  test.each(failures)('a %s request that fails with %s: nothing thrown, a note, the published state kept; the next run reads the report', async (kind, failure) => {
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const published = await fundamentals();
+    // the 10-K of 2026 is filed and missing from companyfacts too: the layer is behind again
+    lastDay = '2027-04-20';
+    failing = { [kind]: failure };
+    warnings = [];
+    requests = {};
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const kept = await fundamentals();
+    expect([kept.sec, kept.filings, kept.lineage, kept.annual]).toEqual([published.sec, published.filings, published.lineage, published.annual]);
+    expect(requests[kind]).toBe(failure === '404' ? 1 : 2); // a 404 is final, a 429 or a timeout is retried once (MAX_RETRIES 1)
+    expect(warnings.some((line) => line.indexOf('[ sec       ] NEW:') === 0 && line.indexOf(failure === 'timeout' ? 'timed out' : failure) > 0)).toBe(true);
+    failing = {};
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const healed = await fundamentals();
+    expect(Object.keys(healed.filings).sort()).toEqual([MISSING, ANNUAL].sort());
+    expect(healed.sec.fy.end[0]).toBe('2026-12-31');
+  });
+
+  test('a failed read of a known predecessor keeps the published fundamentals, their lineage and kept reports', async () => {
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const published = await fundamentals();
+    failing = { old: '429' };
+    warnings = [];
+    lastDay = '2026-12-02';
+    await run(controls);
+    const kept = await fundamentals();
+    expect([kept.sec, kept.annual, kept.lineage, kept.filings]).toEqual([published.sec, published.annual, published.lineage, published.filings]);
+    expect(warnings.some((line) => line.indexOf('predecessor CIK 34') > 0 && line.indexOf('keeping previous fundamentals') > 0)).toBe(true);
+  });
+
+  test('the instance reads of a run are capped over all companies; the rest is read on the next run', async () => {
+    const limit = MISSING_FILINGS.perRun;
+    MISSING_FILINGS.perRun = 1;
+    try {
+      lastDay = '2027-04-20'; // two reports are missing: the 10-Q of September and the 10-K of 2026
+      expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+      expect(Object.keys((await fundamentals()).filings)).toEqual([ANNUAL]); // newest first
+      expect(requests.instance).toBe(1);
+      expect(warnings.some((line) => line.indexOf('left for the next run (1 instance reads a run)') > 0)).toBe(true);
+      expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+      expect(Object.keys((await fundamentals()).filings).sort()).toEqual([MISSING, ANNUAL].sort());
+      expect(requests.instance).toBe(2);
+    } finally { MISSING_FILINGS.perRun = limit; }
+  });
+
+  test('an instance with no rows is kept empty and read again after emptyRetryDays, not before', async () => {
+    emptyInstance = true;
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    expect((await fundamentals()).filings[MISSING]).toEqual({ form: '10-Q', filed: '2026-11-02', read: '2026-12-01', facts: [] });
+    emptyInstance = false;
+    lastDay = '2026-12-15';
+    await run(controls);
+    expect([requests.submissions, requests.instance]).toEqual([2, 1]); // still behind, the empty report waits
+    lastDay = '2026-12-31';
+    await run(controls);
+    const healed = await fundamentals();
+    expect([requests.instance, healed.filings[MISSING].read, healed.filings[MISSING].facts.length > 0, healed.sec.quarters.end[0]]).toEqual([2, '2026-12-31', true, '2026-09-30']);
+  });
+
+  test('a scale error withholds the new values: the published layer comes back with its own lineage and kept reports', async () => {
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const published = await fundamentals();
+    expect(Object.keys(published.filings)).toEqual([MISSING]);
+    // companyfacts catches up (this run's layer has no kept report) while Yahoo reports a revenue 100 times larger
+    factsHaveTheReport = true;
+    yahooRevenue = published.sec.ttm.revenue * 100;
+    await run(controls);
+    const kept = await fundamentals();
+    expect(kept.checks.scale.scaleError).toBe(true);
+    expect([kept.sec, kept.filings, kept.lineage]).toEqual([published.sec, published.filings, published.lineage]);
   });
 
   test('annual revenue: the total beside its contract part (a REIT), like the SEC layer', () => {
@@ -1308,5 +1427,12 @@ describe('pipeline: sec sources', () => {
     } } };
     expect(buildAnnualRows(facts)[0].revenue).toBe(2800);
     expect(annualSeries(facts, ['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues'], 'flow').get('2025-12-31')).toBe(200); // other lines keep the order of their tags
+  });
+
+  test('annual revenue of a bank: its lease income is not its revenue, a lessor keeps it', () => {
+    const lessor = { facts: { 'us-gaap': { OperatingLeaseLeaseIncome: units([fact('2025-12-31', 1520)]), NetIncomeLoss: units([fact('2025-12-31', 400)]) } } };
+    expect(buildAnnualRows(lessor)[0].revenue).toBe(1520);
+    const bank = { facts: { 'us-gaap': { ...lessor.facts['us-gaap'], InterestAndDividendIncomeOperating: units([fact('2025-12-31', 9000)]), NetCashProvidedByUsedInOperatingActivities: units([fact('2025-12-31', 900)]) } } };
+    expect(buildAnnualRows(bank).map((r) => [r.end, r.revenue])).toEqual([['2025-12-31', null]]);
   });
 });

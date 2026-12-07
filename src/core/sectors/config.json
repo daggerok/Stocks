@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "method": 1,
+  "method": 2,
   "lagQuarterDays": 45,
   "lagAnnualDays": 75,
   "quarterGapDays": [75, 125],
@@ -44,7 +44,7 @@
   ],
   "reasons": {
     "schemaVersion": "shape of sectors.json; a reader that does not know it shows nothing instead of wrong numbers",
-    "method": "version of the calculation stamped on every stored point; a change of the rules bumps it and percentiles compare points of one method only",
+    "method": "version of the calculation stamped on every stored point; a change of the rules bumps it, percentiles compare points of one method only and the next run computes every stored point of an older method again on its own date (its recorded forward P/E kept). 2: SEC quarters 16 or 17 weeks apart are consecutive, net income falls back to the line after preferred dividends, trailing twelve months of a 10-Q are no fiscal year (Stocks PR 150)",
     "lagQuarterDays": "a 10-Q is due 40 to 45 days after the quarter end, so a quarter counts from min(filed, end + 45): the filing date of a restated quarter must not hide that the numbers were public long before",
     "lagAnnualDays": "a 10-K is due 60 to 75 days after the fiscal year end, so Q4 and FY rows count from min(filed, end + 75)",
     "quarterGapDays": "ends of consecutive fiscal quarters are 84 to 98 days apart (13 or 14 week quarters), up to 119 for a 16 or 17 week fourth quarter (Costco, Kroger, AutoZone); a gap outside 75 to 125 means a missing quarter and the TTM is not built over the hole (the same bounds as QUARTER_GAP of scripts/sec/companyfacts.ts)",

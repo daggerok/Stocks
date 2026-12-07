@@ -4,7 +4,7 @@ import {
   addDays, aggregateAt, anchorOf, availableOn, buildMembership, buildSectorsDoc, capAt, drawdownOf, earningsBadgeAt, findPoint, forwardAt, groupViewAt, isMonthEnd,
   lastFridayClose, lookbackAt, mergeMembership, monthEnd, monthEndsBetween, normalizeTicker, nyDateTime, parseFundCloses, parseFundDate, parseHoldings, parsePeriod, percentileAt, rangeAt,
   relativeAt, relativePe, resolveMembers, sharesAt, shiftBack, splitChange, ttmAt, unclassified, validateSectorsConfig, viewAt, yahooDisagreements,
-  type Close, type SecSeries, type SectorCompany, type SectorPoint, type SectorsConfig, type SectorsDoc,
+  type Close, type GroupDoc, type SecSeries, type SectorCompany, type SectorPoint, type SectorsConfig, type SectorsDoc,
 } from '.';
 import { loadSectorsConfig } from './load';
 
@@ -535,6 +535,25 @@ describe('document', () => {
     expect(first.indexes.sp500.monthly[0].date).toBe('2005-06-30');
     expect(first.indexes.nasdaq100.now.members).toBe(1);
     expect(first.sectors.energy.monthly.map((p) => p.coverage)).toEqual([0]);
+  });
+  test('a document of an older method: every stored point is computed again on its date under this one, its forward P/E kept', () => {
+    const older = (p: SectorPoint): SectorPoint => ({ ...p, method: TEST_CONFIG.method - 1, pe: 999, forwardPe: p.date === '2012-02-29' ? 11.5 : p.forwardPe });
+    const olderGroup = (g: GroupDoc): GroupDoc => ({ ...g, monthly: g.monthly.map(older), weekly: g.weekly.map(older) });
+    const mapGroups = (groups: Record<string, GroupDoc>) => { const out: Record<string, GroupDoc> = {}; Object.keys(groups).forEach((id) => { out[id] = olderGroup(groups[id]); }); return out; };
+    const stored: SectorsDoc = { ...first, method: TEST_CONFIG.method - 1, indexes: mapGroups(first.indexes), sectors: mapGroups(first.sectors) };
+    // a data run without the backfill: no month is missing, the dates are all stored already
+    const next = build('2015-06-04', '2015-06-04T22:14', stored);
+    for (const g of [tech(next), next.indexes.sp500]) {
+      expect(g.monthly.every((p) => p.method === TEST_CONFIG.method) && g.weekly.every((p) => p.method === TEST_CONFIG.method)).toBe(true);
+    }
+    expect(tech(next).monthly.map((p) => p.date)).toEqual(tech(first).monthly.map((p) => p.date));
+    expect(tech(next).monthly.map((p) => p.pe)).toEqual(tech(first).monthly.map((p) => p.pe));
+    expect(tech(next).monthly.filter((p) => p.date === '2012-02-29')[0].forwardPe).toBe(11.5);
+    expect(tech(next).weekly.map((p) => [p.date, p.pe, p.forwardPe])).toEqual(tech(first).weekly.map((p) => [p.date, p.pe, p.forwardPe]));
+    expect(tech(next).now.percentile).toEqual(tech(first).now.percentile);
+    expect(tech(next).now.percentile.n).toBe(120);
+    // from then on the points are frozen again
+    expect(JSON.stringify(build('2015-06-04', '2015-06-04T22:14', next))).toBe(JSON.stringify(next));
   });
   test('the index strip gets its drawdown from the closes passed in', () => {
     const doc = buildSectorsDoc({ previous: null, companies: world('2015-06-04'), membership, config: TEST_CONFIG, nowNy: '2015-06-04T22:14', indexCloses: { sp500: [{ d: '2015-01-30', c: 200 }, { d: '2015-06-04', c: 150 }] } });

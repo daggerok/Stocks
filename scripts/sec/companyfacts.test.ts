@@ -400,6 +400,11 @@ describe('sec companyfacts: feed stability', () => {
     expect(reit.ttm.revenue).toBe(11200);
     const rental = layer({ OperatingLeaseLeaseIncome: usd(year(2025, 380)), RevenueFromContractWithCustomerExcludingAssessedTax: usd(year(2025, 4)), NetIncomeLoss: usd(year(2025, 100)) });
     expect(column(rental.fy, 'revenue')).toEqual([1520]);
+    // a bank (Fifth Third: lease income 85M, interest income about 9B): its lease income is never its revenue
+    const bank = layer({ OperatingLeaseLeaseIncome: usd(year(2025, 21)), InterestAndDividendIncomeOperating: usd(year(2025, 2300)), NetIncomeLoss: usd(year(2025, 550)) });
+    expect([bank.ttm.revenue, column(bank.fy, 'revenue')[0], column(bank.quarters, 'revenue')[0]]).toEqual([null, null, null]);
+    const bankWithTotal = layer({ RevenuesNetOfInterestExpense: usd(year(2025, 2200)), OperatingLeaseLeaseIncome: usd(year(2025, 21)), InterestAndDividendIncomeOperating: usd(year(2025, 2300)), NetIncomeLoss: usd(year(2025, 550)) });
+    expect(column(bankWithTotal.fy, 'revenue')).toEqual([8800]);
     // 2024 was reported as 1000 under the old tag, then restated to 900 (a sold business) under the new one
     const restated = layer({ SalesRevenueNet: usd([K('2024-01-01', '2024-12-31', 1000, '2025-02-15')]), RevenueFromContractWithCustomerExcludingAssessedTax: usd([K('2024-01-01', '2024-12-31', 900, '2026-02-15'), K('2025-01-01', '2025-12-31', 950, '2026-02-15')]) });
     expect(column(restated.fy, 'revenue')).toEqual([950, 900]);

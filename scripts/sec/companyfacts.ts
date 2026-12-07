@@ -31,7 +31,7 @@
  * - an issuer that tags no nonzero debt line for the last 3 years is debt-free: debt 0 at every period (owner answer N13, see
  *   DEBT_PRESENCE_TAGS)
  */
-import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, FY_TTM_ONLY, HELPER_IFRS, HELPER_TAGS, kindUnit, SEC_FIELDS, type FieldKind } from './tags';
+import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, FY_TTM_ONLY, HELPER_IFRS, HELPER_TAGS, kindUnit, revenueTagsOf, SEC_FIELDS, type FieldKind } from './tags';
 
 type Json = Record<string, any>;
 export type Split = { date: string; ratio: number };
@@ -469,7 +469,9 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
     const s = series(facts, sources, kindUnit(kind, currency), splits, abs, largest);
     return { kind, series: s, ends: byEnd(s) };
   };
-  for (const key of keys) data[key] = read(tagSources(SEC_FIELDS[key].tags, SEC_FIELDS[key].ifrs, taxonomies), SEC_FIELDS[key].kind, SEC_FIELDS[key].abs, SEC_FIELDS[key].largest);
+  // a bank's lease income is not its revenue (revenueTagsOf)
+  const tagsOf = (key: string) => (key === 'revenue' ? revenueTagsOf(SEC_FIELDS[key].tags, facts) : SEC_FIELDS[key].tags);
+  for (const key of keys) data[key] = read(tagSources(tagsOf(key), SEC_FIELDS[key].ifrs, taxonomies), SEC_FIELDS[key].kind, SEC_FIELDS[key].abs, SEC_FIELDS[key].largest);
   const helper: Record<string, FieldData> = {};
   const helperTags: Record<string, string[]> = HELPER_TAGS;
   Array.from(new Set([...Object.keys(HELPER_TAGS), ...Object.keys(HELPER_IFRS)])).forEach((k) => {

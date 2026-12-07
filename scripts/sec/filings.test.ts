@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import { column, parseCompanyFacts, SEC_FORMS, type SecFundamentals } from './companyfacts';
-import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, periodicFilings, readTags, unpackFacts } from './filings';
+import { factAccessions, instanceFacts, looksBehind, mergeFacts, MISSING_FILINGS, missingFilings, needsRead, periodicFilings, readTags, unpackFacts } from './filings';
 
 const row = (start: string | null, end: string, val: number, form: string, filed: string, accn: string) => ({ ...(start ? { start } : {}), end, val, form, filed, accn });
 const usd = (list: unknown[]) => ({ units: { USD: list } });
@@ -69,6 +69,14 @@ describe('sec filings: reports companyfacts does not carry', () => {
     expect(Object.keys(factAccessions(facts())).sort()).toEqual(['K-25', 'Q1-25', 'Q1-26', 'Q2-25', 'Q3-25']);
     expect(missingFilings(INDEX, facts(), SEC_FORMS, '2026-08-25')).toEqual([{ accn: 'Q2-26', form: '10-Q', filed: '2026-08-01', reportDate: '2026-06-30' }]);
     expect(missingFilings({}, facts(), SEC_FORMS, '2026-08-25')).toEqual([]);
+  });
+
+  test('needsRead: a report never read, or read with no rows emptyRetryDays ago; a report with rows never again', () => {
+    expect(MISSING_FILINGS.emptyRetryDays).toBe(30);
+    expect(needsRead(undefined, '2026-12-01')).toBe(true);
+    expect(needsRead({ form: '10-Q', filed: '2026-11-02', read: '2026-11-03', facts: ['us-gaap:Assets|USD||2026-09-30|1'] }, '2030-01-01')).toBe(false);
+    expect([needsRead({ form: '10-Q', filed: '2026-11-02', read: '2026-11-03', facts: [] }, '2026-12-02'), needsRead({ form: '10-Q', filed: '2026-11-02', read: '2026-11-03', facts: [] }, '2026-12-03')]).toEqual([false, true]);
+    expect(needsRead({ form: '10-Q', filed: '2026-11-02', facts: [] }, '2026-11-03')).toBe(true); // no read date: read again
   });
 
   test('instanceFacts: company totals of the read tags only, never a segment, another registrant, another tag or an empty fact', () => {

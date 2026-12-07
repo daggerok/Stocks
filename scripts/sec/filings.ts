@@ -14,21 +14,36 @@ import { DEBT_PRESENCE_TAGS, HELPER_IFRS, HELPER_TAGS, SEC_FIELDS, TAGS } from '
 
 type Json = Record<string, any>;
 export type Filing = { accn: string; form: string; filed: string; reportDate: string };
-/** One report read from its instance: `facts` are packed rows, see packFacts */
-export type StoredFiling = { form: string; filed: string; facts: string[] };
+/** One report read from its instance: `facts` are packed rows (see unpackFacts), `read` the date it was read */
+export type StoredFiling = { form: string; filed: string; read?: string; facts: string[] };
 
 const DAY = 86_400_000;
 const days = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY;
 /** A 10-Q is due 40 to 45 days after the quarter, a 10-K 60 to 90 days after the year, a 20-F four months after it */
 export const BEHIND = { quarterDays: 91 + 50, yearEndDays: 91 + 95, annualOnlyDays: 365 + 130, recentQuarters: 8 };
-/** Reports older than this are not looked for, and at most this many instances are downloaded for one company in one run */
-export const MISSING_FILINGS = { maxAgeDays: 800, perRun: 4 };
+/**
+ * Limits of the instance reads. maxAgeDays: older reports are not looked for (two years of quarters and a late one).
+ * perCompany: instances read for one company in one run (a year of reports; more heals over the next runs). perRun: instances
+ * read in one run over all companies: an instance is two EDGAR requests and up to a few MB, and when companyfacts stalls for
+ * many filers at once (the co-registrant filers of 2026) the backlog must heal over several runs instead of slowing one run
+ * past its soft deadline. emptyRetryDays: a report whose instance gave no rows (no instance file in its index yet, an
+ * instance of another layout) is read again after this many days, while it is still missing from companyfacts
+ */
+export const MISSING_FILINGS = { maxAgeDays: 800, perCompany: 4, perRun: 40, emptyRetryDays: 30 };
+
+/** true when the report must be read from its instance: never read, or read with no rows at least emptyRetryDays ago */
+export function needsRead(stored: StoredFiling | undefined, today: string): boolean {
+  if (!stored) return true;
+  if (Array.isArray(stored.facts) && stored.facts.length) return false;
+  return !stored.read || days(stored.read, today) >= MISSING_FILINGS.emptyRetryDays;
+}
 
 /**
  * true when the layer should have a newer period by `today`, or has a hole in its latest quarters: the next quarter end plus
  * the filing deadline has passed (the quarter after Q3 is the fiscal year: the 10-K deadline), an annual-only filer is past
  * its next annual report, two of the latest quarters are more than a quarter apart, or one of them has no balance sheet while
- * the layer has one (a quarter rebuilt from the next report). Costs nothing: it decides whether the submissions index is read
+ * the layer has one (a quarter rebuilt from the next report). Makes no request itself, but a true answer costs one submissions
+ * request on every run, so it is asked of the layer with the kept reports merged in: a layer they complete is not behind
  */
 export function looksBehind(sec: SecFundamentals | null, today: string): boolean {
   if (!sec) return false;
