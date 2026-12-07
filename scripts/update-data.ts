@@ -14,7 +14,9 @@ import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TA
 import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, payFrequency } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
-import { column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
+import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
+import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, unpackFacts, type StoredFiling } from './sec/filings';
+import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
 import { fxPairs, fxPoints, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
 import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, ttmAccession, withClassShares } from './sec/shares';
 import { TAGS } from './sec/tags';
@@ -42,6 +44,7 @@ type Range = { min?: number; max?: number };
 const SEC_SITE = 'https://www.sec.gov';
 const SEC_TICKERS_URL = `${SEC_SITE}/files/company_tickers_exchange.json`;
 const SEC_FACTS_URL = 'https://data.sec.gov/api/xbrl/companyfacts';
+const SEC_SUBMISSIONS_URL = 'https://data.sec.gov/submissions';
 const YAHOO_CHART_URL = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const YAHOO_SUMMARY_URL = 'https://query1.finance.yahoo.com/v10/finance/quoteSummary';
 const YAHOO_COOKIE_URL = 'https://fc.yahoo.com';
@@ -338,9 +341,10 @@ function factList(facts: JsonRecord, tag: string, unit: string): Fact[] {
   return Array.isArray(node?.units?.[unit]) ? node.units[unit] : [];
 }
 
-/** One value per fiscal period end: annual 10-K facts only, the latest filing wins, earlier tags in `tags` win over later ones. */
-export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | 'instant', unit = 'USD'): Series {
+/** One value per fiscal period end: annual 10-K facts only, the latest filing wins, earlier tags in `tags` win over later ones (`largest`: the total among a total and its parts). */
+export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | 'instant', unit = 'USD', largest = false): Series {
   const out: Series = new Map();
+  const filedOf = new Map<string, string>();
   for (const tag of tags) {
     const best = new Map<string, Fact>();
     for (const fact of factList(facts, tag, unit)) {
@@ -353,7 +357,12 @@ export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | '
       const seen = best.get(fact.end);
       if (!seen || String(fact.filed) >= String(seen.filed)) best.set(fact.end, fact);
     }
-    best.forEach((fact, end) => { if (!out.has(end)) out.set(end, fact.val); });
+    best.forEach((fact, end) => {
+      const filed = String(fact.filed ?? '');
+      const seen = filedOf.get(end);
+      // largest: the same rule as the SEC layer (tags.ts FieldDef): the latest filing, and inside one filing the largest amount
+      if (seen === undefined || (largest && (filed > seen || (filed === seen && Math.abs(fact.val) > Math.abs(out.get(end) as number))))) { out.set(end, fact.val); filedOf.set(end, filed); }
+    });
   }
   return out;
 }
@@ -375,7 +384,7 @@ export function buildAnnualRows(facts: JsonRecord, limit = 15): AnnualRow[] {
   if (!facts?.facts?.['us-gaap']) return [];
   const flow = (tags: string[]) => annualSeries(facts, tags, 'flow');
   const inst = (tags: string[]) => annualSeries(facts, tags, 'instant');
-  const revenue = flow(TAGS.revenue);
+  const revenue = annualSeries(facts, TAGS.revenue, 'flow', 'USD', true);
   const cost = flow(TAGS.costOfRevenue);
   const gross = flow(TAGS.grossProfit);
   const op = flow(TAGS.operatingIncome);
@@ -1032,6 +1041,67 @@ async function withAllClassShares(sec: SecFundamentals, facts: JsonRecord, cik: 
   return out;
 }
 
+/**
+ * The facts of a registrant that continues another one under a new CIK, with the predecessor's facts under them
+ * (scripts/sec/predecessor.ts). A candidate costs one companyfacts request once: the verdict is kept in `fundamentals.lineage`.
+ * A known predecessor is read on every run (its history is not in the successor's facts); when that fails the run fails for
+ * this stock like any failed SEC download and the published fundamentals stay
+ */
+async function withPredecessorFacts(facts: JsonRecord, listing: Listing, prevMeta: JsonRecord | null, config: UpdaterConfig): Promise<{ facts: JsonRecord; lineage: Lineage }> {
+  const sameRegistrant = prevMeta?.cik === listing.cik;
+  const lineage = lineageOf(sameRegistrant ? prevMeta?.fundamentals?.lineage : null);
+  const read = (cik: number) => fetchJson(`${SEC_FACTS_URL}/CIK${toCik(cik)}.json`, `[ sec       ] ${listing.ticker} predecessor CIK ${cik}`, config);
+  let out = facts;
+  for (const cik of lineage.predecessors) out = mergeFacts(await read(cik), out);
+  for (const cik of predecessorCandidates(facts, listing.cik, prevMeta?.cik, lineage, SEC_FORMS, SEC_ANNUAL_FORMS)) {
+    let earlier: JsonRecord | null = null;
+    try { earlier = await read(cik); } catch (error) {
+      // no companyfacts under that number: a filing agent, not a registrant; any other failure is asked again next run
+      if (/: 404 /.test(String(error))) lineage.rejected.push(cik);
+      continue;
+    }
+    if (continuesFrom(facts, earlier)) {
+      lineage.predecessors.push(cik);
+      out = mergeFacts(earlier, out);
+      note(`[ sec       ] ${listing.ticker}: continues CIK ${cik}, its facts are read as this registrant's history`);
+    } else lineage.rejected.push(cik);
+  }
+  return { facts: out, lineage };
+}
+
+/**
+ * The facts with the periodic reports companyfacts does not carry, read from their own instance documents
+ * (scripts/sec/filings.ts). Only for a layer that looks behind: one submissions request, then two requests for each missing
+ * report not yet kept in `fundamentals.filings` (at most MISSING_FILINGS.perRun a run). A failed download changes nothing: the
+ * kept reports are still merged and the rest is asked again on the next run
+ */
+async function withMissingFilings(facts: JsonRecord, sec: SecFundamentals | null, cik: number, kept: unknown, today: string, ticker: string, config: UpdaterConfig): Promise<{ facts: JsonRecord; filings: Record<string, StoredFiling> }> {
+  const have = factAccessions(facts);
+  const filings: Record<string, StoredFiling> = {};
+  const stored = (kept && typeof kept === 'object' ? kept : {}) as Record<string, StoredFiling>;
+  Object.keys(stored).forEach((accn) => { if (!have[accn] && stored[accn] && Array.isArray(stored[accn].facts)) filings[accn] = stored[accn]; });
+  if (looksBehind(sec, today)) {
+    try {
+      const missing = missingFilings(await fetchJson(`${SEC_SUBMISSIONS_URL}/CIK${toCik(cik)}.json`, `[ sec       ] ${ticker} submissions`, config), facts, SEC_FORMS, today);
+      let read = 0;
+      for (const filing of missing) {
+        if (filings[filing.accn] || read >= MISSING_FILINGS.perRun) continue;
+        read += 1;
+        const folder = `${SEC_SITE}/Archives/edgar/data/${cik}/${filing.accn.replace(/-/g, '')}`;
+        try {
+          const file = instanceFile(await fetchJson(`${folder}/index.json`, `[ sec       ] ${ticker} filing index`, config));
+          const rows = file ? instanceFacts(await fetchText(`${folder}/${file}`, `[ sec       ] ${ticker} instance`, config), cik) : [];
+          filings[filing.accn] = { form: filing.form, filed: filing.filed, facts: rows };
+          note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed} is not in companyfacts, ${rows.length} facts read from its instance`);
+        } catch (error) { note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed}: ${error instanceof Error ? error.message : String(error)}`); }
+      }
+    } catch (error) { note(`[ sec       ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+  let out = facts;
+  Object.keys(filings).sort((a, b) => filings[a].filed.localeCompare(filings[b].filed) || a.localeCompare(b)).forEach((accn) => { out = mergeFacts(out, unpackFacts(accn, filings[accn])); });
+  return { facts: out, filings };
+}
+
 function historyPeriods(range: string): { period1: number; period2: number } {
   const period2 = Math.floor(Date.now() / 1000) + DAY_MS / 1000;
   if (range === 'max') return { period1: 0, period2 };
@@ -1161,10 +1231,18 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   let secMissing = false; // the CIK has no XBRL company facts at all (funds, trusts, non-filers)
   let sec: SecFundamentals | null = null;
   let annualForm: string | null | undefined; // undefined: unknown this run (a failed SEC download)
+  // where the facts came from besides the registrant's own companyfacts: predecessor registrants and reports read from their instance
+  let secSources: JsonRecord = {};
   try {
-    const facts = await fetchJson(`${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, `[ sec       ] ${ticker}`, config);
+    const today = chart?.days[chart.days.length - 1]?.date ?? prevMeta?.asOfDate ?? new Date().toISOString().slice(0, 10);
+    const own = await withPredecessorFacts(await fetchJson(`${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, `[ sec       ] ${ticker}`, config), listing, prevMeta, config);
+    const asFiled = parseCompanyFacts(own.facts, { splits: chart?.splits ?? [] });
+    const complete = await withMissingFilings(own.facts, asFiled, listing.cik, prevMeta?.cik === listing.cik ? prevMeta?.fundamentals?.filings : null, today, ticker, config);
+    const facts = complete.facts;
+    if (own.lineage.predecessors.length || own.lineage.rejected.length) secSources.lineage = own.lineage;
+    if (Object.keys(complete.filings).length) secSources.filings = complete.filings;
     rows = buildAnnualRows(facts);
-    sec = parseCompanyFacts(facts, { splits: chart?.splits ?? [] });
+    sec = secSources.filings ? parseCompanyFacts(facts, { splits: chart?.splits ?? [] }) : asFiled;
     if (sec && needsClassShares(sec)) sec = await withAllClassShares(sec, facts, listing.cik, prevMeta?.fundamentals?.sec ?? null, ticker, config);
     annualForm = sec?.annualForm ?? null;
     // a foreign issuer (plan 1.3): annual rows from its 20-F or 40-F layer; a layer older than 15 months keeps the Yahoo fallback
@@ -1184,6 +1262,9 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
       note(`[ sec       ] ${ticker}: ${error instanceof Error ? error.message : String(error)} - keeping previous fundamentals`);
       rows = prevMeta?.fundamentals?.annual ?? [];
       sec = prevMeta?.fundamentals?.sec ?? null;
+      secSources = {};
+      if (prevMeta?.fundamentals?.lineage) secSources.lineage = prevMeta.fundamentals.lineage;
+      if (prevMeta?.fundamentals?.filings) secSources.filings = prevMeta.fundamentals.filings;
     }
   }
   // scale check (plan 1.8): SEC TTM revenue vs the Yahoo snapshot; a difference above the tolerance is only reported (revenue
@@ -1299,7 +1380,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   const meta = {
     schemaVersion: FEED_SCHEMA_VERSION, ...row,
     sources: { universe: SEC_TICKERS_URL, fundamentals: `${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, market: 'Yahoo Finance chart API', snapshot: 'Yahoo Finance quoteSummary' },
-    market, fundamentals: { asOf: rows[0]?.end ?? null, annual: rows, sec: secLayer, ...(usd ? { usd } : {}), checks }, history,
+    market, fundamentals: { asOf: rows[0]?.end ?? null, annual: rows, sec: secLayer, ...(usd ? { usd } : {}), ...secSources, checks }, history,
   };
   await writeIfChanged(new URL('meta.json', dir), meta, metaText);
   await pruneHistoryPages(dir, Array.isArray(history.pages) ? history.pages : []);

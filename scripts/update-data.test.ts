@@ -1191,3 +1191,122 @@ describe('pipeline 2', () => {
     expect(publishDecision(local, null, 'HTTP 404')).toEqual({ publish: true, line: 'feed digest aaaaaaaaaaaa (3 files), the published digest is unreadable (HTTP 404): build and publish' });
   });
 });
+
+// ---------------------------------------------------------------------------
+
+// Feed stability (sectors plan step 5): the SEC history of a successor registrant and a report companyfacts does not carry
+describe('pipeline: sec sources', () => {
+  const realFetch = globalThis.fetch;
+  let dir: string;
+  let restore: URL;
+  let restoreWatchlist: URL;
+  let requests: Record<string, number> = {};
+  let factsHaveTheReport = false;
+
+  const row = (start: string | null, end: string, val: number, form: string, filed: string, accn: string) => ({ ...(start ? { start } : {}), end, val, form, filed, accn });
+  const OLD = '0000000034', OWN = '0000002115';
+  const MISSING = `${OWN}-26-000020`; // the 10-Q of September 2026: on EDGAR, not in companyfacts
+  // the old registrant: fiscal years 2024 and 2025 with their quarters, the first quarter of 2026
+  const yearRows = (y: number, value: number, accn: string) => [
+    row(`${y}-01-01`, `${y}-12-31`, value * 4, '10-K', `${y + 1}-02-15`, `${accn}1`), row(`${y}-01-01`, `${y}-03-31`, value, '10-Q', `${y}-05-01`, `${accn}2`),
+    row(`${y}-01-01`, `${y}-06-30`, value * 2, '10-Q', `${y}-08-01`, `${accn}3`), row(`${y}-04-01`, `${y}-06-30`, value, '10-Q', `${y}-08-01`, `${accn}3`),
+    row(`${y}-01-01`, `${y}-09-30`, value * 3, '10-Q', `${y}-11-01`, `${accn}4`), row(`${y}-07-01`, `${y}-09-30`, value, '10-Q', `${y}-11-01`, `${accn}4`),
+  ];
+  const oldLine = (value: number) => [...yearRows(2024, value, `${OLD}-24-00000`), ...yearRows(2025, value, `${OLD}-25-00000`), row('2026-01-01', '2026-03-31', value, '10-Q', '2026-05-01', `${OLD}-26-000005`)];
+  // the successor: its first report (June 2026) still submitted under the old number, with last year's comparatives
+  const ownLine = (value: number) => [
+    row('2026-04-01', '2026-06-30', value, '10-Q', '2026-08-03', `${OLD}-26-000093`), row('2026-01-01', '2026-06-30', value * 2, '10-Q', '2026-08-03', `${OLD}-26-000093`),
+    row('2025-04-01', '2025-06-30', value, '10-Q', '2026-08-03', `${OLD}-26-000093`), row('2025-01-01', '2025-06-30', value * 2, '10-Q', '2026-08-03', `${OLD}-26-000093`),
+    ...(factsHaveTheReport ? [row('2026-07-01', '2026-09-30', value, '10-Q', '2026-11-02', MISSING), row('2026-01-01', '2026-09-30', value * 3, '10-Q', '2026-11-02', MISSING)] : []),
+  ];
+  const balance = (list: Array<[string, string, string, string]>) => units(list.map(([end, form, filed, accn]) => row(null, end, 5e9, form, filed, accn)));
+  const oldFacts = () => ({ facts: { 'us-gaap': { Revenues: units(oldLine(1e9)), NetIncomeLoss: units(oldLine(1e8)), Assets: balance([['2025-12-31', '10-K', '2026-02-15', `${OLD}-25-000001`], ['2026-03-31', '10-Q', '2026-05-01', `${OLD}-26-000005`]]) } } });
+  const ownFacts = () => ({ facts: { 'us-gaap': { Revenues: units(ownLine(1e9)), NetIncomeLoss: units(ownLine(1e8)), Assets: balance([['2025-12-31', '10-Q', '2026-08-03', `${OLD}-26-000093`], ['2026-06-30', '10-Q', '2026-08-03', `${OLD}-26-000093`], ...(factsHaveTheReport ? [['2026-09-30', '10-Q', '2026-11-02', MISSING] as [string, string, string, string]] : [])]),
+    // the diluted share count of the latest quarter (without it the updater asks the instance for the share classes, N36)
+    ...(factsHaveTheReport ? { WeightedAverageNumberOfDilutedSharesOutstanding: units([row('2026-07-01', '2026-09-30', 1e8, '10-Q', '2026-11-02', MISSING)], 'shares') } : {}) } } });
+  const context = (id: string, period: string) => `<context id="${id}"><entity><identifier scheme="http://www.sec.gov/CIK">${OWN}</identifier></entity><period>${period}</period></context>`;
+  const INSTANCE = `<xbrl>${context('q3', '<startDate>2026-07-01</startDate><endDate>2026-09-30</endDate>')}${context('m9', '<startDate>2026-01-01</startDate><endDate>2026-09-30</endDate>')}${context('now', '<instant>2026-09-30</instant>')}
+<unit id="usd"><measure>iso4217:USD</measure></unit><unit id="shares"><measure>xbrli:shares</measure></unit>
+<us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding contextRef="q3" unitRef="shares">100000000</us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding>
+<us-gaap:Revenues contextRef="q3" unitRef="usd">1000000000</us-gaap:Revenues><us-gaap:Revenues contextRef="m9" unitRef="usd">3000000000</us-gaap:Revenues>
+<us-gaap:NetIncomeLoss contextRef="q3" unitRef="usd">100000000</us-gaap:NetIncomeLoss><us-gaap:NetIncomeLoss contextRef="m9" unitRef="usd">300000000</us-gaap:NetIncomeLoss>
+<us-gaap:Assets contextRef="now" unitRef="usd">5000000000</us-gaap:Assets></xbrl>`;
+
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const count = (kind: string) => { requests[kind] = (requests[kind] ?? 0) + 1; };
+    if (url.includes('company_tickers_exchange')) return json({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [[2115, 'NEW HOLDINGS', 'NEW', 'NYSE']] });
+    if (url.startsWith('https://fc.yahoo.com')) return new Response('', { status: 404, headers: { 'set-cookie': 'A3=abc; Path=/' } });
+    if (url.includes('getcrumb')) return new Response('crumb123', { status: 200 });
+    if (url.includes('quoteSummary')) return json({ quoteSummary: { result: [{ price: { quoteType: 'EQUITY', longName: 'New Holdings', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: {}, financialData: { financialCurrency: 'USD' }, assetProfile: { sector: 'Energy', industry: 'Oil & Gas Integrated' } }] } });
+    if (url.includes('/v8/finance/chart/')) { // 400 candles, the last one on 2026-12-01
+      const end = Date.parse('2026-12-01T00:00:00Z') / 1000;
+      const timestamp = Array.from({ length: 400 }, (_, i) => end - (399 - i) * 86_400 * 3);
+      const close = timestamp.map((_, i) => 50 + i * 0.05);
+      return json({ chart: { result: [{ meta: { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NYSE' }, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] } }] } });
+    }
+    if (url.includes('fundamentals-timeseries')) return json({ timeseries: { result: [] } });
+    if (url.includes(`companyfacts/CIK${OWN}`)) { count('own'); return json(ownFacts()); }
+    if (url.includes(`companyfacts/CIK${OLD}`)) { count('old'); return json(oldFacts()); }
+    if (url.includes(`submissions/CIK${OWN}`)) { count('submissions'); return json({ filings: { recent: { accessionNumber: [MISSING, `${OLD}-26-000093`], form: ['10-Q', '10-Q'], filingDate: ['2026-11-02', '2026-08-03'], reportDate: ['2026-09-30', '2026-06-30'], isXBRL: [1, 1], isInlineXBRL: [1, 1] } } }); }
+    if (url.includes(`/Archives/edgar/data/2115/${MISSING.replace(/-/g, '')}/index.json`)) { count('index'); return json({ directory: { item: [{ name: 'new-20260930.htm' }, { name: 'new-20260930_htm.xml' }] } }); }
+    if (url.endsWith('new-20260930_htm.xml')) { count('instance'); return new Response(INSTANCE, { status: 200 }); }
+    if (url.includes('sec.gov')) count(`other ${url}`); // brand feeds of the sectors step answer 404 and are not counted
+    return new Response('not found', { status: 404 });
+  }) as typeof fetch;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'stocks-sec-'));
+    restore = useApiRoot(new URL(`${pathToFileURL(dir).href}/`));
+    restoreWatchlist = useWatchlistDir(new URL(`${pathToFileURL(dir).href}/`));
+    globalThis.fetch = mockFetch;
+    requests = {};
+    factsHaveTheReport = false;
+  });
+  afterEach(async () => {
+    globalThis.fetch = realFetch;
+    useApiRoot(restore);
+    useWatchlistDir(restoreWatchlist);
+    await rm(dir, { recursive: true, force: true });
+  });
+  const controls = { REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '' };
+  const metaFile = () => readFile(join(dir, 'companies', 'NEW', 'meta.json'), 'utf8');
+
+  test('a successor CIK takes the history of its predecessor, a 10-Q missing from companyfacts is read from its instance once; a rerun writes nothing', async () => {
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const text = await metaFile();
+    const meta = JSON.parse(text);
+    expect(meta.cik).toBe(2115);
+    expect(meta.fundamentals.lineage).toEqual({ predecessors: [34], rejected: [] });
+    expect(Object.keys(meta.fundamentals.filings)).toEqual([MISSING]);
+    expect(meta.fundamentals.filings[MISSING]).toMatchObject({ form: '10-Q', filed: '2026-11-02' });
+    const sec = meta.fundamentals.sec;
+    expect(sec.fy.end).toEqual(['2025-12-31', '2024-12-31']);
+    expect(sec.quarters.end.slice(0, 5)).toEqual(['2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31', '2025-09-30']);
+    expect(sec.quarters.netIncome.slice(0, 5)).toEqual([1e8, 1e8, 1e8, 1e8, 1e8]);
+    expect([sec.ttm.end, sec.ttm.netIncome, sec.quarters.assets[0]]).toEqual(['2026-09-30', 4e8, 5e9]);
+    expect(meta.fundamentals.annual.map((r: any) => r.end)).toEqual(['2025-12-31', '2024-12-31']);
+    expect(requests).toEqual({ own: 1, old: 1, submissions: 1, index: 1, instance: 1 });
+    // the next run: the predecessor is known and read, the kept report is not downloaded again, nothing is written
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    expect(await metaFile()).toBe(text);
+    expect(requests).toEqual({ own: 2, old: 2, submissions: 1 + 1, index: 1, instance: 1 });
+    // companyfacts catches up: the kept report leaves the feed, the numbers stay
+    factsHaveTheReport = true;
+    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    const caught = JSON.parse(await metaFile());
+    expect(caught.fundamentals.filings).toBeUndefined();
+    expect(caught.fundamentals.sec.quarters.netIncome.slice(0, 5)).toEqual([1e8, 1e8, 1e8, 1e8, 1e8]);
+    expect(requests.instance).toBe(1);
+  });
+
+  test('annual revenue: the total beside its contract part (a REIT), like the SEC layer', () => {
+    const facts = { facts: { 'us-gaap': {
+      RevenueFromContractWithCustomerExcludingAssessedTax: units([fact('2025-12-31', 200)]),
+      Revenues: units([fact('2025-12-31', 2800)]),
+    } } };
+    expect(buildAnnualRows(facts)[0].revenue).toBe(2800);
+    expect(annualSeries(facts, ['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues'], 'flow').get('2025-12-31')).toBe(200); // other lines keep the order of their tags
+  });
+});

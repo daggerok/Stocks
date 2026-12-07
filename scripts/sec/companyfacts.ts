@@ -19,7 +19,10 @@
  * - a discrete quarter is the 3-month fact when the filing has one, else year-to-date minus the previous year-to-date
  *   (cash flow statements are cumulative); Q4 = fiscal year minus 9 months
  * - TTM of a flow = last fiscal year + current year-to-date - the same year-to-date a year earlier; balance lines at TTM are
- *   the last quarter; per-share values the same formula on the per-share facts, share counts those of the last quarter
+ *   the last quarter; per-share values the same formula on the per-share facts, share counts those of the last quarter.
+ *   Where that formula has no ground (no fiscal year right before this one, or a stub in the year so far) the TTM is the sum
+ *   of the four latest quarters when they follow each other (basis `4q`)
+ * - which 12-month periods are fiscal years, period ends under two dates and stubs after a fiscal year change: see fiscalYears
  * - the fiscal year label is the year of the end date (a 52/53-week year ending in the first days of January belongs to the
  *   year before); share counts and per-share values filed before a stock split are restated with the split ratio
  * - the valuation inputs of FY_TTM_ONLY (share-based compensation, leases, ...) are stored for fiscal years and TTM only, never for
@@ -59,6 +62,16 @@ export const ANNUAL_FORMS = ['10-K', '10-K/A', '10-KT', '20-F', '20-F/A', '40-F'
 export const TAXONOMIES = ['us-gaap', 'ifrs-full'];
 const ANNUAL = { min: 340, max: 380 };
 const QUARTER = { min: 70, max: 120 };
+/** A six or nine month year-to-date fact: it starts at the fiscal year start */
+const YEAR_TO_DATE = { min: 150, max: 300 };
+/** Lines that must share a year-to-date start before it is a fiscal year start of a registrant that has annual reports */
+const YEAR_START_FACTS = 3;
+/** Fiscal years of one registrant overlap by at most a week (a 52/53-week year that moves its start) */
+const YEAR_OVERLAP_DAYS = 7;
+/** One period end tagged with two dates this close together (a calendar date and a 52/53-week date) */
+const END_ALIAS_DAYS = 6;
+/** Ends of consecutive quarters: 12 to 17 weeks apart (Costco's fourth quarter has 16 or 17 weeks) */
+export const QUARTER_GAP = { min: 75, max: 125 };
 const QUARTER_DAYS = 365.25 / 4;
 export const FY_LIMIT = 10;
 export const QUARTER_LIMIT = 40;
@@ -73,8 +86,9 @@ export function fiscalYearOf(end: string): number {
   return end.slice(5, 7) === '01' && Number(end.slice(8, 10)) <= 14 ? year - 1 : year;
 }
 
-type Fact = { start: string | null; end: string; val: number; filed: string };
-type Value = { val: number; filed: string };
+type Fact = { start: string | null; end: string; val: number; filed: string; annual: boolean };
+/** annual: an annual report carries this period */
+type Value = { val: number; filed: string; annual?: boolean };
 
 /** Facts of one tag of one taxonomy in one unit, split-restated, forms filtered; duplicates resolved later */
 function tagFacts(facts: Json, taxonomy: string, tag: string, unit: string, splits: Split[]): Fact[] {
@@ -91,7 +105,7 @@ function tagFacts(facts: Json, taxonomy: string, tag: string, unit: string, spli
         if (splits[i].date > filed && splits[i].ratio > 0) val = unit === 'shares' ? val * splits[i].ratio : val / splits[i].ratio;
       }
     }
-    out.push({ start: row.start ? String(row.start) : null, end: String(row.end), val, filed });
+    out.push({ start: row.start ? String(row.start) : null, end: String(row.end), val, filed, annual: ANNUAL_FORMS.indexOf(String(row.form)) >= 0 });
   }
   return out;
 }
@@ -111,14 +125,14 @@ export function tagSources(us: string[], ifrs: string[] | undefined, taxonomies:
  * the tags of one taxonomy, and across taxonomies the latest filed wins (a tie keeps the taxonomy listed first, us-gaap)
  */
 type Series = { dur: Map<string, Value>; inst: Map<string, Value>; any: boolean };
-function series(facts: Json, sources: TagSource[], unit: string, splits: Split[], abs = false): Series {
+function series(facts: Json, sources: TagSource[], unit: string, splits: Split[], abs = false, largest = false): Series {
   const dur = new Map<string, Value>();
   const inst = new Map<string, Value>();
   let any = false;
   const taxonomies: string[] = [];
   sources.forEach((s) => { if (taxonomies.indexOf(s.taxonomy) < 0) taxonomies.push(s.taxonomy); });
   taxonomies.forEach((taxonomy) => {
-    const own = taxonomySeries(facts, sources.filter((s) => s.taxonomy === taxonomy), unit, splits, abs);
+    const own = taxonomySeries(facts, sources.filter((s) => s.taxonomy === taxonomy), unit, splits, abs, largest);
     if (own.any) any = true;
     const merge = (from: Map<string, Value>, to: Map<string, Value>) => from.forEach((v, k) => { const seen = to.get(k); if (!seen || v.filed > seen.filed) to.set(k, v); });
     merge(own.dur, dur);
@@ -127,8 +141,12 @@ function series(facts: Json, sources: TagSource[], unit: string, splits: Split[]
   return { dur, inst, any };
 }
 
-/** The series of the tags of one taxonomy: per key the latest filed inside a tag, the first tag with a value across tags */
-function taxonomySeries(facts: Json, sources: TagSource[], unit: string, splits: Split[], abs: boolean): Series {
+/**
+ * The series of the tags of one taxonomy: per key the latest filed inside a tag, the first tag with a value across tags.
+ * `largest` (a field whose tags are a total and its parts, see FieldDef): across tags the latest filing wins, and inside one
+ * filing the largest amount, which is the total
+ */
+function taxonomySeries(facts: Json, sources: TagSource[], unit: string, splits: Split[], abs: boolean, largest = false): Series {
   const dur = new Map<string, Value>();
   const inst = new Map<string, Value>();
   let any = false;
@@ -139,11 +157,13 @@ function taxonomySeries(facts: Json, sources: TagSource[], unit: string, splits:
       const map = f.start ? ownDur : ownInst;
       const key = f.start ? `${f.start}|${f.end}` : f.end;
       const seen = map.get(key);
-      if (!seen || f.filed >= seen.filed) map.set(key, { val: abs ? Math.abs(f.val) : f.val, filed: f.filed });
+      if (!seen || f.filed >= seen.filed) map.set(key, { val: abs ? Math.abs(f.val) : f.val, filed: f.filed, annual: f.annual || !!seen?.annual });
     }
     if (ownDur.size || ownInst.size) any = true;
-    ownDur.forEach((v, k) => { if (!dur.has(k)) dur.set(k, v); });
-    ownInst.forEach((v, k) => { if (!inst.has(k)) inst.set(k, v); });
+    const wins = (v: Value, seen: Value | undefined) => !seen || (largest && (v.filed > seen.filed || (v.filed === seen.filed && Math.abs(v.val) > Math.abs(seen.val))));
+    const put = (to: Map<string, Value>) => (v: Value, k: string) => { const seen = to.get(k); if (wins(v, seen)) to.set(k, { ...v, annual: v.annual || !!seen?.annual }); else if (v.annual && seen && !seen.annual) to.set(k, { ...seen, annual: true }); };
+    ownDur.forEach(put(dur));
+    ownInst.forEach(put(inst));
   }
   return { dur, inst, any };
 }
@@ -160,7 +180,13 @@ function byEnd(s: Series): Map<string, Array<{ start: string; v: Value }>> {
   return out;
 }
 
-type Quarter = { s: string; n: number; end: string; start: string };
+/**
+ * ends: the end date first, then the other dates the same period end is tagged with (see END_ALIAS_DAYS);
+ * stub: days between the previous quarter (or the fiscal start) and this quarter's own start that belong to no quarter (a
+ * transition period after a fiscal year change); short: the period from start to end is shorter than a quarter (the rest of a
+ * year cut by a fiscal year change): it takes part in the year-to-date arithmetic and is not a quarter row
+ */
+type Quarter = { s: string; n: number; end: string; start: string; ends: string[]; stub?: { start: string; end: string }; short?: boolean };
 type FiscalYear = { s: string; end: string | null; label: number; quarters: Array<Quarter | undefined> }; // quarters[1..4]
 
 const pick = (list: Array<{ start: string; v: Value }> | undefined, test: (start: string) => boolean): Value | null => {
@@ -177,34 +203,73 @@ type FieldData = { kind: FieldKind; series: Series; ends: Map<string, Array<{ st
 class FieldReader {
   constructor(private d: FieldData) {}
   get kind(): FieldKind { return this.d.kind; }
-  /** cumulative value from the fiscal start to `end` as reported (start within 3 days of the fiscal start) */
-  cumFact(fy: FiscalYear, end: string): Value | null {
-    return pick(this.d.ends.get(end), (start) => near(start, fy.s, 3) && days(start, end) > 60 && days(start, end) <= ANNUAL.max);
+  /** duration facts ending at the quarter end, under any of its dates */
+  private ending(q: Quarter): Array<{ start: string; v: Value }> | undefined {
+    if (q.ends.length < 2) return this.d.ends.get(q.end);
+    const out: Array<{ start: string; v: Value }> = [];
+    q.ends.forEach((end) => (this.d.ends.get(end) ?? []).forEach((item) => out.push(item)));
+    return out;
+  }
+  private instant(q: Quarter): Value | null {
+    for (const end of q.ends) { const v = this.d.series.inst.get(end); if (v) return v; }
+    return null;
+  }
+  /** cumulative value from the fiscal start to the quarter end as reported (start within 3 days of the fiscal start) */
+  cumFact(fy: FiscalYear, q: Quarter): Value | null {
+    return pick(this.ending(q), (start) => near(start, fy.s, 3) && days(start, q.end) > 60 && days(start, q.end) <= ANNUAL.max);
   }
   /** a 3-month fact ending at the quarter end and starting right after the previous quarter */
   direct(q: Quarter): Value | null {
-    return pick(this.d.ends.get(q.end), (start) => near(start, q.start, 10) && days(start, q.end) >= QUARTER.min && days(start, q.end) <= QUARTER.max);
+    return pick(this.ending(q), (start) => near(start, q.start, 10) && days(start, q.end) >= QUARTER.min && days(start, q.end) <= QUARTER.max);
   }
-  /** cumulative value through quarter n (n = 0 is zero) */
+  /** the stub in front of the quarter as reported (FedEx tags its one-month transition period) */
+  private stub(q: Quarter): Value | null {
+    const stub = q.stub;
+    if (!stub) return { val: 0, filed: '' };
+    return pick(this.d.ends.get(stub.end), (start) => near(start, stub.start, 3));
+  }
+  /** cumulative value through quarter n (n = 0 is zero), the stubs of the year included */
   cumAt(fy: FiscalYear, n: number): Value | null {
     if (n === 0) return { val: 0, filed: '' };
     const q = fy.quarters[n];
     if (!q) return null;
-    const reported = this.cumFact(fy, q.end);
+    const reported = this.cumFact(fy, q);
     if (reported || this.d.kind !== 'flow') return reported;
     const before = this.cumAt(fy, n - 1);
     const own = this.direct(q);
-    return before && own ? { val: before.val + own.val, filed: maxFiled(before.filed, own.filed) } : null;
+    const stub = this.stub(q);
+    if (before && own && stub) return { val: before.val + stub.val + own.val, filed: maxFiled(before.filed, own.filed) };
+    return this.cumBefore(fy, n + 1);
+  }
+  /**
+   * cumulative value through the quarter before quarter n, from the report of quarter n: its year-to-date minus its 3 months
+   * (the report of the quarter before is not in the facts: a first 10-Q of a spin-off, a 10-Q companyfacts does not carry)
+   */
+  private cumBefore(fy: FiscalYear, n: number): Value | null {
+    const q = fy.quarters[n];
+    if (!q || q.stub || n > 4) return null;
+    const own = this.direct(q);
+    const through = own ? this.cumFact(fy, q) ?? this.cumBefore(fy, n + 1) : null;
+    return own && through ? { val: through.val - own.val, filed: maxFiled(through.filed, own.filed) } : null;
   }
   quarter(fy: FiscalYear, n: number): Value | null {
     const q = fy.quarters[n];
     if (!q) return null;
-    if (this.d.kind === 'instant' || this.d.kind === 'perShareInstant') return this.d.series.inst.get(q.end) ?? null;
+    if (this.d.kind === 'instant' || this.d.kind === 'perShareInstant') return this.instant(q);
     const own = this.direct(q);
     if (own || this.d.kind !== 'flow') return own;
     const a = this.cumAt(fy, n);
     const b = this.cumAt(fy, n - 1);
-    return a && b ? { val: a.val - b.val, filed: maxFiled(a.filed, b.filed) } : null;
+    const stub = this.stub(q);
+    return a && b && stub ? { val: a.val - b.val - stub.val, filed: maxFiled(a.filed, b.filed) } : null;
+  }
+  /** the discrete quarter for a sum of four: a per-share Q4 without its own fact is the fiscal year minus nine months, like the TTM formula */
+  quarterForSum(fy: FiscalYear, n: number): Value | null {
+    const own = this.quarter(fy, n);
+    if (own || this.d.kind !== 'perShare' || n !== 4 || !fy.quarters[3]) return own;
+    const full = this.year(fy);
+    const nine = this.cumFact(fy, fy.quarters[3] as Quarter);
+    return full && nine ? { val: full.val - nine.val, filed: maxFiled(full.filed, nine.filed) } : null;
   }
   year(fy: FiscalYear): Value | null {
     if (!fy.end) return null;
@@ -214,20 +279,51 @@ class FieldReader {
 }
 const maxFiled = (a: string, b: string) => (a > b ? a : b);
 
-/** Fiscal years with their quarter ends, oldest first */
+/**
+ * Fiscal years with their quarter ends, oldest first.
+ * - fiscal years do not overlap: of the 12-month periods the ones an annual report carries go first, then the ones most facts
+ *   use; a 12-month period that overlaps an accepted year by more than a week is not a fiscal year (Amazon tags trailing
+ *   twelve-month cash flows in every 10-Q, Emerson a calendar year of an acquired business in its 10-K)
+ * - a fiscal year also starts where year-to-date facts start: a registrant without any 12-month fact yet (a spin-off or an
+ *   IPO before its first annual report), and the first year after a fiscal year change (Ferguson: July years, then five
+ *   months to December 2025, then calendar years). What is left of the old year after its last full quarter is shorter than
+ *   a quarter and is no quarter row
+ * - period ends within END_ALIAS_DAYS are one quarter end under two dates (Waters: calendar dates in the quarterly table of
+ *   the 10-K, 52/53-week dates in the 10-Q): the date most facts use is the end, the others are read too
+ * - a quarter no fact ends at (its own report is missing) still gets its slot when the next quarter has 3-month facts: its
+ *   flows are the next report's year-to-date minus those 3 months
+ * - a quarter whose 3-month facts start later than the previous quarter ended has a stub in front (FedEx moved its fiscal
+ *   year: one month of June 2026, then calendar quarters): the quarter is the 3-month period, the stub belongs to no quarter
+ */
 function fiscalYears(fields: FieldData[]): FiscalYear[] {
-  const annual: Array<{ start: string; end: string }> = [];
+  type Period = { start: string; end: string; count: number; annual: boolean };
+  const periods: Record<string, Period> = {};
+  const ytdStarts: Record<string, number> = {};
   for (const f of fields) {
     if (f.kind !== 'flow') continue;
-    f.series.dur.forEach((_v, key) => {
+    f.series.dur.forEach((v, key) => {
       const [start, end] = key.split('|');
       const d = days(start, end);
-      if (d >= ANNUAL.min && d <= ANNUAL.max) annual.push({ start, end });
+      if (d >= YEAR_TO_DATE.min && d <= YEAR_TO_DATE.max) ytdStarts[start] = (ytdStarts[start] ?? 0) + 1;
+      if (d < ANNUAL.min || d > ANNUAL.max) return;
+      const p = periods[key] ?? (periods[key] = { start, end, count: 0, annual: false });
+      p.count += 1;
+      if (v.annual) p.annual = true;
     });
   }
+  const annual: Period[] = [];
+  const overlap = (x: Period, y: Period) => days(x.start > y.start ? x.start : y.start, x.end < y.end ? x.end : y.end) + 1;
+  Object.keys(periods).map((k) => periods[k])
+    .sort((x, y) => Number(y.annual) - Number(x.annual) || y.count - x.count || y.end.localeCompare(x.end) || y.start.localeCompare(x.start))
+    .forEach((p) => { if (annual.every((x) => overlap(p, x) <= YEAR_OVERLAP_DAYS)) annual.push(p); });
   const startSet: Record<string, boolean> = {};
   const endOf: Record<string, string> = {};
-  for (const a of annual) { startSet[a.start] = true; startSet[addDays(a.end, 1)] = true; endOf[a.start] = a.end; }
+  for (const p of annual) { startSet[p.start] = true; startSet[addDays(p.end, 1)] = true; endOf[p.start] = p.end; }
+  // year-to-date facts start at the fiscal year start: the only sign of it before the first annual report, and after a fiscal
+  // year change until the first report of the new year (several lines must share the start, one odd fact does not move a year)
+  // (a start inside a fiscal year of an annual report is a comparative recast to the new calendar, not a year of its own)
+  const insideYear = (s: string) => annual.some((p) => days(p.start, s) > YEAR_OVERLAP_DAYS && s <= p.end);
+  Object.keys(ytdStarts).forEach((s) => { if (!annual.length || (ytdStarts[s] >= YEAR_START_FACTS && !insideYear(s))) startSet[s] = true; });
   // two starts within a week of each other are the same fiscal year (a filer that moves its start by a day)
   const starts: string[] = [];
   Object.keys(startSet).sort().forEach((s) => { if (!starts.length || days(starts[starts.length - 1], s) > 7) starts.push(s); });
@@ -241,28 +337,69 @@ function fiscalYears(fields: FieldData[]): FiscalYear[] {
     return found && days(found.s, end) <= ANNUAL.max ? found : null;
   };
   // quarter ends: ends of year-to-date facts and of 3-month facts, numbered by the quarters elapsed since the fiscal start
-  const ends: Record<string, boolean> = {};
+  const endCount: Record<string, number> = {};
+  const quarterStarts: Record<string, Record<string, number>> = {}; // end -> start of a 3-month fact -> facts
   for (const f of fields) {
     if (f.kind === 'instant') continue;
     f.series.dur.forEach((_v, key) => {
       const [start, end] = key.split('|');
       const d = days(start, end);
-      if (d >= QUARTER.min && d <= ANNUAL.max) ends[end] = true;
+      if (d < QUARTER.min || d > ANNUAL.max) return;
+      endCount[end] = (endCount[end] ?? 0) + 1;
+      if (d <= QUARTER.max) { const at = quarterStarts[end] ?? (quarterStarts[end] = {}); at[start] = (at[start] ?? 0) + 1; }
     });
   }
-  Object.keys(ends).sort().forEach((end) => {
-    const y = yearOf(end);
-    if (!y) return;
-    const n = Math.round((days(y.s, end) + 1) / QUARTER_DAYS);
-    if (n < 1 || n > 4 || y.quarters[n]) return;
-    if (n === 4 && y.end && y.end !== end) return;
-    y.quarters[n] = { s: y.s, n, end, start: '' };
+  const clusters: string[][] = [];
+  Object.keys(endCount).sort().forEach((end) => {
+    const last = clusters[clusters.length - 1];
+    if (last && days(last[0], end) <= END_ALIAS_DAYS) last.push(end); else clusters.push([end]);
   });
+  clusters.forEach((cluster) => {
+    const most = cluster.slice().sort((x, y) => endCount[y] - endCount[x] || y.localeCompare(x))[0];
+    const y = yearOf(most);
+    if (!y) return;
+    const end = y.end && cluster.indexOf(y.end) >= 0 ? y.end : most;
+    const length = days(y.s, end) + 1;
+    const n = Math.round(length / QUARTER_DAYS);
+    if (n < 1 || n > 4) return;
+    if (n === 4 && y.end && y.end !== end) return;
+    // two ends for one slot (a comparative recast to another calendar beside the reported quarter): the one a whole number of
+    // quarters after the fiscal start is the quarter
+    const off = Math.abs(length - n * QUARTER_DAYS);
+    const taken = y.quarters[n];
+    if (taken && Math.abs(days(y.s, taken.end) + 1 - n * QUARTER_DAYS) <= off) return;
+    y.quarters[n] = { s: y.s, n, end, start: '', ends: [end].concat(cluster.filter((e) => e !== end)) };
+  });
+  const startsOf = (q: Quarter): string[] => {
+    const own: Record<string, number> = {};
+    q.ends.forEach((e) => Object.keys(quarterStarts[e] ?? {}).forEach((s) => { own[s] = (own[s] ?? 0) + quarterStarts[e][s]; }));
+    return Object.keys(own).sort((a, b) => own[b] - own[a] || b.localeCompare(a));
+  };
   for (const y of years) {
-    if (y.end && !y.quarters[4]) y.quarters[4] = { s: y.s, n: 4, end: y.end, start: '' };
+    if (y.end && !y.quarters[4]) y.quarters[4] = { s: y.s, n: 4, end: y.end, start: '', ends: [y.end] };
+    // a quarter no fact ends at, right before a quarter with 3-month facts: it ends the day before they start
+    for (let n = 3; n >= 1; n -= 1) {
+      const next = y.quarters[n + 1];
+      if (y.quarters[n] || !next) continue;
+      const start = startsOf(next)[0];
+      if (!start || start <= y.s) continue;
+      const end = addDays(start, -1);
+      if (Math.round((days(y.s, end) + 1) / QUARTER_DAYS) === n) y.quarters[n] = { s: y.s, n, end, start: '', ends: [end] };
+    }
     for (let n = 1; n <= 4; n += 1) {
       const q = y.quarters[n];
-      if (q) q.start = n === 1 ? y.s : y.quarters[n - 1] ? addDays((y.quarters[n - 1] as Quarter).end, 1) : addDays(q.end, -90);
+      if (!q) continue;
+      const prev = n === 1 ? null : y.quarters[n - 1] ?? null;
+      const contiguous = n === 1 || !!prev;
+      q.start = n === 1 ? y.s : prev ? addDays(prev.end, 1) : addDays(q.end, -90);
+      // the 3-month facts of this end start somewhere else: after a stub when the previous quarter is known, else simply there
+      if (contiguous && days(q.start, q.end) + 1 < QUARTER.min) q.short = true;
+      const list = startsOf(q);
+      if (!list.length || list.some((s) => near(s, q.start, 10))) continue;
+      const start = list[0];
+      if (contiguous && start < q.start) continue; // it would overlap the previous quarter: not this quarter's fact
+      if (contiguous) q.stub = { start: q.start, end: addDays(start, -1) };
+      q.start = start;
     }
   }
   return years;
@@ -328,11 +465,11 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
   const currency = basis.currency;
   const keys = Object.keys(SEC_FIELDS);
   const data: Record<string, FieldData> = {};
-  const read = (sources: TagSource[], kind: FieldKind, abs = false): FieldData => {
-    const s = series(facts, sources, kindUnit(kind, currency), splits, abs);
+  const read = (sources: TagSource[], kind: FieldKind, abs = false, largest = false): FieldData => {
+    const s = series(facts, sources, kindUnit(kind, currency), splits, abs, largest);
     return { kind, series: s, ends: byEnd(s) };
   };
-  for (const key of keys) data[key] = read(tagSources(SEC_FIELDS[key].tags, SEC_FIELDS[key].ifrs, taxonomies), SEC_FIELDS[key].kind, SEC_FIELDS[key].abs);
+  for (const key of keys) data[key] = read(tagSources(SEC_FIELDS[key].tags, SEC_FIELDS[key].ifrs, taxonomies), SEC_FIELDS[key].kind, SEC_FIELDS[key].abs, SEC_FIELDS[key].largest);
   const helper: Record<string, FieldData> = {};
   const helperTags: Record<string, string[]> = HELPER_TAGS;
   Array.from(new Set([...Object.keys(HELPER_TAGS), ...Object.keys(HELPER_IFRS)])).forEach((k) => {
@@ -421,7 +558,7 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
   for (const y of newestFirst) {
     for (let n = 4; n >= 1; n -= 1) {
       const q = y.quarters[n];
-      if (!q || quarterPeriods.length >= QUARTER_LIMIT) continue;
+      if (!q || q.short || quarterPeriods.length >= QUARTER_LIMIT) continue;
       const p = period((r) => r.quarter(y, n));
       if (!hasCore(p.values)) continue;
       quarterPeriods.push({ y, n, values: p.values, filed: p.filed });
@@ -440,25 +577,39 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
     : latestQuarter;
   let ttmReported: Record<string, boolean> = {};
   let ttmIsAnnual = false;
+  let byFormula = true;
   if (latest) {
     const y = latest.y;
     const n = latest.n;
     const prev = years[years.indexOf(y) - 1];
     const prevLinked = prev && prev.end && near(addDays(prev.end, 1), y.s, 7) ? prev : null;
+    // a stub in the year so far: its year-to-date is not the same months as a year earlier
+    const regular = [1, 2, 3, 4].every((k) => k > n || !y.quarters[k]?.stub);
+    // the four latest quarters when they follow each other: the TTM of a year the formula cannot serve (a stub, a first year)
+    const chrono: Array<{ y: FiscalYear; n: number; end: string }> = [];
+    years.forEach((year) => { for (let k = 1; k <= 4; k += 1) { const q = year.quarters[k]; if (q && !q.short) chrono.push({ y: year, n: k, end: q.end }); } });
+    const at = chrono.findIndex((c) => c.y === y && c.n === n);
+    const four = at >= 3 ? chrono.slice(at - 3, at + 1) : [];
+    const consecutive = four.length === 4 && four.every((c, i) => i === 0 || (days(four[i - 1].end, c.end) >= QUARTER_GAP.min && days(four[i - 1].end, c.end) <= QUARTER_GAP.max));
+    byFormula = !!prevLinked && regular;
     const p = period((r) => {
       if (n === 4) return r.year(y);
-      if (r.kind === 'instant' || r.kind === 'perShareInstant' || r.kind === 'shares') return r.quarter(y, n) ?? r.cumFact(y, (y.quarters[n] as Quarter).end);
-      if (!prevLinked) return null;
-      const full = r.year(prevLinked);
-      const ytd = r.cumAt(y, n);
-      const ytdBefore = r.cumAt(prevLinked, n);
-      return full && ytd && ytdBefore ? { val: full.val + ytd.val - ytdBefore.val, filed: maxFiled(full.filed, ytd.filed) } : null;
+      if (r.kind === 'instant' || r.kind === 'perShareInstant' || r.kind === 'shares') return r.quarter(y, n) ?? r.cumFact(y, y.quarters[n] as Quarter);
+      if (prevLinked && regular) {
+        const full = r.year(prevLinked);
+        const ytd = r.cumAt(y, n);
+        const ytdBefore = r.cumAt(prevLinked, n);
+        return full && ytd && ytdBefore ? { val: full.val + ytd.val - ytdBefore.val, filed: maxFiled(full.filed, ytd.filed) } : null;
+      }
+      if (!consecutive) return null;
+      const parts = four.map((c) => r.quarterForSum(c.y, c.n));
+      return parts.every((v) => v !== null) ? { val: parts.reduce((s, v) => s + (v as Value).val, 0), filed: parts.reduce((s, v) => maxFiled(s, (v as Value).filed), '') } : null;
     });
     const q = y.quarters[n] as Quarter;
     ttm.end = q.end;
     ttm.start = addDays(q.end, -364);
     ttm.fiscalYear = y.label;
-    ttm.basis = n === 4 ? 'fy' : `fy${prevLinked ? prevLinked.label : ''}+ytd-q${n}`;
+    ttm.basis = n === 4 ? 'fy' : byFormula ? `fy${prevLinked ? prevLinked.label : ''}+ytd-q${n}` : '4q';
     // no interim quarter in the latest fiscal year: an annual-only filer, its TTM is the fiscal year itself (plan 1.3)
     ttmIsAnnual = n === 4 && !quarterPeriods.some((qp) => qp.y === y && qp.n < 4);
     ttm.filed = p.filed || null;
