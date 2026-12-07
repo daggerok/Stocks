@@ -57,6 +57,7 @@
             <span id="load-warning" hidden class="bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/50 text-xs font-semibold px-3 py-1.5 rounded-full"></span>
             <div id="lang-switch" class="lang-switch" role="group" aria-label="Language" data-i18n-aria="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="ru" aria-pressed="false">RU</button></div>
             <button type="button" id="signals-btn" class="guide-btn" aria-expanded="false" aria-controls="signals-page">Signals</button>
+            <button type="button" id="sectors-btn" class="guide-btn" aria-expanded="false" aria-controls="sectors-page">Sectors</button>
             <button type="button" id="guide-btn" class="guide-btn" aria-expanded="false" aria-controls="guide-panel">Guide</button>
             <button type="button" aria-controls="app-summary" aria-expanded="false" aria-label="Stock catalog information" data-i18n-aria="Stock catalog information" id="ticker-count" class="whitespace-nowrap bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-sm font-semibold px-3.5 py-1.5 rounded-full border border-blue-200 dark:border-blue-500/30">
               Loading…
@@ -106,6 +107,7 @@
             <button type="button" id="sector-btn" class="dd-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="sector-panel"><span class="dd-label" data-i18n="Sectors:">Sectors:</span><span class="dd-value" id="sector-summary">...</span><span class="dd-badge" id="sector-badge" hidden></span><svg class="dd-chev" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>
             <div id="sector-panel" class="dd-panel dd-panel-wide" hidden></div>
           </div>
+          <button type="button" id="members-chip" class="dd-trigger is-filtered" hidden><span class="dd-label" data-i18n="Members:">Members:</span><span class="dd-value" id="members-chip-name"></span><span class="members-x" aria-hidden="true">✕</span></button>
           <div class="dd-root">
             <button type="button" id="columns-btn" class="dd-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="columns-panel"><span class="dd-label" data-i18n="Columns:">Columns:</span><span class="dd-value" id="columns-summary">...</span><span class="dd-badge" id="columns-badge" hidden></span><svg class="dd-chev" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>
             <div id="columns-panel" class="dd-panel" hidden></div>
@@ -198,6 +200,26 @@
           <button type="button" id="signals-close" class="guide-close" title="Close" aria-label="Close">✕</button>
         </div>
         <div id="signals-body" class="guide-body themed-scroll"></div>
+      </div>
+    </div>
+    <!-- Sectors: sector P/E against its own history and the indexes (api/stocks/sectors.json, rendered by main.tsx in the chosen language); before the ticker page so a ticker opened here shows on top -->
+    <div id="sectors-page" class="guide-overlay" hidden>
+      <div class="guide-card sec-card" role="dialog" aria-modal="true" aria-labelledby="sectors-title">
+        <div class="guide-head sec-head">
+          <h2 id="sectors-title">Sector P/E</h2>
+          <button type="button" id="sectors-close" class="guide-close" title="Close" aria-label="Close">✕</button>
+        </div>
+        <div id="sectors-body" class="guide-body themed-scroll"></div>
+      </div>
+    </div>
+    <!-- History chart of one group of the Sectors page, on top of it -->
+    <div id="sectors-zoom" class="guide-overlay" hidden>
+      <div class="guide-card sec-zoom-card" role="dialog" aria-modal="true" aria-labelledby="sectors-zoom-title">
+        <div class="guide-head sec-head">
+          <h2 id="sectors-zoom-title">History</h2>
+          <button type="button" id="sectors-zoom-close" class="guide-close" title="Close" aria-label="Close">✕</button>
+        </div>
+        <div id="sectors-zoom-body" class="guide-body themed-scroll"></div>
       </div>
     </div>
     <!-- Ticker page: overview, statements, charts, peers, similar, DCF, TAM, notes (rendered by main.tsx in the chosen language) -->
