@@ -11,7 +11,7 @@ import {
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
-  restateAnnualEps, isSecUrl, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
+  restateAnnualEps, isSecUrl, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -418,6 +418,7 @@ describe('pipeline', () => {
   const realFetch = globalThis.fetch;
   let dir: string;
   let restore: URL;
+  let restoreBrands: ReturnType<typeof useBrandSources>;
   let restoreWatchlist: URL;
   let failChartFor = '';
   let failSummaryFor = '';
@@ -470,6 +471,7 @@ describe('pipeline', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'stocks-'));
     restore = useApiRoot(new URL(`${pathToFileURL(dir).href}/`));
+    restoreBrands = useBrandSources({ reposDir: join(dir, 'no-clones') }); // sectors.json never reads the sibling clones of this machine
     restoreWatchlist = useWatchlistDir(new URL(`${pathToFileURL(dir).href}/`)); // never the repo's scripts/All.txt
     globalThis.fetch = mockFetch;
     failChartFor = '';
@@ -484,6 +486,7 @@ describe('pipeline', () => {
   afterEach(async () => {
     globalThis.fetch = realFetch;
     useApiRoot(restore);
+    useBrandSources(restoreBrands);
     useWatchlistDir(restoreWatchlist);
     await rm(dir, { recursive: true, force: true });
   });
@@ -763,6 +766,132 @@ describe('pipeline', () => {
     expect(await run(controls({ SKIP_YAHOO: 'true' }))).toMatchObject({ updated: 2 }); // the unpublished candidates have no market data to keep and fail
     expect(pick(JSON.parse(await readText('companies/AAA/meta.json')).metrics)).toEqual(pick(after.metrics));
   });
+
+  // --- sectors.json (sector P/E plan, step 2): a hand made company, mocked SPDR and Invesco feeds, no network and no published api/
+  const SPDR_SITE = 'https://brand.test/SPDR/';
+  const INVESCO_SITE = 'https://brand.test/Invesco/';
+  const NOW = new Date('2026-12-07T15:00:00Z');
+  let brandFeed: Record<string, string> = {};
+  const brandFetch = (async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    return url in brandFeed ? new Response(brandFeed[url], { status: 200 }) : new Response('not found', { status: 404 });
+  }) as typeof fetch;
+  const rowsOf = (rows: unknown[]) => JSON.stringify({ rows });
+  const useBrandMocks = () => {
+    useBrandSources({ sites: { spdr: SPDR_SITE, invesco: INVESCO_SITE }, reposDir: join(dir, 'no-clones') });
+    globalThis.fetch = brandFetch;
+    brandFeed = {
+      [`${SPDR_SITE}api/spdr/funds/SPY/holdings/001.json`]: rowsOf([{ Ticker: 'AAA' }]),
+      [`${SPDR_SITE}api/spdr/funds/XLK/holdings/001.json`]: rowsOf([{ Ticker: 'AAA' }]),
+      [`${SPDR_SITE}api/spdr/funds/SPY/history/001.json`]: rowsOf([{ Date: '04-Dec-2026', NAV: '90' }, { Date: '03-Dec-2026', NAV: '100' }]),
+      [`${INVESCO_SITE}api/invesco/funds/QQQ/holdings/001.json`]: rowsOf([{ Ticker: 'AAA', 'Asset Category': 'Common Stock' }]),
+      [`${INVESCO_SITE}api/invesco/funds/QQQ/history/001.json`]: rowsOf([{ Date: 'Dec 03 2026', Close: '200' }, { Date: 'Dec 04 2026', Close: '150' }]),
+    };
+  };
+  /** AAA: calendar quarters from `fromYear`, net income 100 a quarter, 100 shares, closes at 10 on every month-end */
+  const writeCompany = async (fromYear: number) => {
+    const quarters: any = { end: [], period: [], filed: [], netIncome: [], sharesDiluted: [] };
+    for (let year = 2026; year >= fromYear; year--) {
+      for (let q = 4; q >= 1; q--) {
+        const end = new Date(Date.UTC(year, q * 3, 0)).toISOString().slice(0, 10);
+        if (end > '2026-09-30') continue;
+        quarters.end.push(end); quarters.period.push(`Q${q}`); quarters.filed.push(new Date(Date.parse(end) + 30 * 86_400_000).toISOString().slice(0, 10));
+        quarters.netIncome.push(100); quarters.sharesDiluted.push(100);
+      }
+    }
+    const rows: Array<{ Date: string; Close: string }> = [];
+    for (let year = 2018; year <= 2026; year++) for (let m = 1; m <= 12; m++) {
+      const d = new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+      if (d < '2026-12-01') rows.push({ Date: d, Close: '10' });
+    }
+    rows.push({ Date: '2026-12-04', Close: '10' });
+    await mkdir(join(dir, 'companies', 'AAA', 'history'), { recursive: true });
+    await writeFile(join(dir, 'companies', 'AAA', 'history', '001.json'), JSON.stringify({ rows }));
+    await writeFile(join(dir, 'companies', 'AAA', 'meta.json'), JSON.stringify({ cik: 1, asOfDate: '2026-12-04', metrics: { marketCap: 1000, pe: 20, forwardPe: 18 }, fundamentals: { annual: [], sec: { quarters } } }));
+  };
+  const readSectors = async () => JSON.parse(await readText('sectors.json'));
+
+  test('sectors.json: written from the feed, a second run writes nothing, SPY and QQQ give the drawdown', async () => {
+    useBrandMocks();
+    await writeCompany(2024);
+    const done = await writeSectors({ now: NOW });
+    expect(done).toMatchObject({ written: true });
+    const doc = await readSectors();
+    expect(doc.membership.groups.sp500).toEqual(['AAA']);
+    expect(doc.sectors['information-technology'].monthly.length).toBeGreaterThan(5);
+    expect(doc.indexes.sp500.now.drawdown).toMatchObject({ pct: -10, highDate: '2026-12-03', lastDate: '2026-12-04' }); // SPDR rows newest first
+    expect(doc.indexes.nasdaq100.now.drawdown).toMatchObject({ pct: -25, high: 200, last: 150 }); // Invesco rows oldest first
+    expect((await writeSectors({ now: NOW }))?.written).toBe(false);
+  });
+
+  test('sectors.json: every write adds the months that became computable, a frozen month stays byte-identical', async () => {
+    useBrandMocks();
+    await writeCompany(2025);
+    await writeSectors({ now: NOW });
+    const first = await readSectors();
+    const monthlyBefore = first.sectors['information-technology'].monthly;
+    // the feed gains older quarters (a fixed SEC source): no flag, no manual backfill, the next write fills the gap
+    await writeCompany(2022);
+    expect((await writeSectors({ now: NOW }))?.written).toBe(true);
+    const second = await readSectors();
+    const monthlyAfter = second.sectors['information-technology'].monthly;
+    expect(monthlyAfter.length).toBeGreaterThan(monthlyBefore.length);
+    expect(monthlyAfter[0].date < monthlyBefore[0].date).toBe(true);
+    for (const point of monthlyBefore) expect(JSON.stringify(monthlyAfter.find((p: any) => p.date === point.date))).toBe(JSON.stringify(point));
+    // gaps in the middle of a stored document are filled too, and the neighbours are not touched
+    const gap = monthlyAfter[monthlyAfter.length - 3].date;
+    second.sectors['information-technology'].monthly = monthlyAfter.filter((p: any) => p.date !== gap);
+    await writeFile(join(dir, 'sectors.json'), JSON.stringify(second));
+    await writeSectors({ now: NOW });
+    const third = (await readSectors()).sectors['information-technology'].monthly;
+    expect(third.map((p: any) => p.date)).toEqual(monthlyAfter.map((p: any) => p.date));
+    for (const point of monthlyAfter.filter((p: any) => p.date !== gap)) expect(JSON.stringify(third.find((p: any) => p.date === point.date))).toBe(JSON.stringify(point));
+  });
+
+  test('sectors.json: a failed brand feed falls back to the sibling clone, then to the stored membership, each with a warning', async () => {
+    useBrandMocks();
+    await writeCompany(2024);
+    await writeSectors({ now: NOW });
+    const stored = (await readSectors()).membership;
+    brandFeed = {}; // the published brand feeds are gone
+    const fund = (repo: string, funds: string, name: string) => join(dir, 'no-clones', repo, funds, name);
+    await mkdir(join(fund('SPDR', 'api/spdr/funds', 'SPY'), 'holdings'), { recursive: true });
+    await writeFile(join(fund('SPDR', 'api/spdr/funds', 'SPY'), 'holdings', '001.json'), rowsOf([{ Ticker: 'AAA' }, { Ticker: 'ZZZ' }]));
+    const warn = console.warn;
+    const lines: string[] = [];
+    console.warn = (...args: unknown[]) => { lines.push(args.join(' ')); };
+    try {
+      const done = await writeSectors({ now: NOW });
+      expect((await readSectors()).membership.groups.sp500).toEqual(['AAA', 'ZZZ']); // the sibling clone
+      expect((await readSectors()).membership.groups.nasdaq100).toEqual(stored.groups.nasdaq100); // nothing gave it: the stored list
+      expect(done?.warnings.join('\n')).toContain('membership of QQQ');
+      expect(done?.warnings.join('\n')).toContain('QQQ price history');
+      expect(done?.warnings.join('\n')).toContain('not in the stock feed');
+      expect(lines.join('\n')).toContain('WARNING membership of QQQ');
+    } finally { console.warn = warn; }
+  });
+
+  test('sectors.json: no sp500 membership anywhere writes nothing', async () => {
+    useBrandMocks();
+    brandFeed = {};
+    expect(await writeSectors({ now: NOW })).toBeNull();
+    await expect(readText('sectors.json')).rejects.toThrow();
+  });
+
+  test('sectors.json: a data run writes it by itself and restore brings it back', async () => {
+    useBrandMocks();
+    const brands = brandFeed;
+    globalThis.fetch = (async (input: RequestInfo | URL) => (String(input) in brands ? brandFetch(input) : mockFetch(input))) as typeof fetch;
+    await run(controls());
+    expect(await readSectors()).toMatchObject({ schemaVersion: 1 });
+    const text = await readText('sectors.json');
+    const SITE = 'https://feed.test/api/stocks/';
+    const files: Record<string, string> = { [`${SITE}index.json`]: await readText('index.json'), [`${SITE}sectors.json`]: text, [`${SITE}companies/AAA/meta.json`]: '{"ticker":"AAA"}', [`${SITE}companies/BBB/meta.json`]: '{"ticker":"BBB"}' };
+    globalThis.fetch = (async (input: RequestInfo | URL) => (String(input) in files ? new Response(files[String(input)], { status: 200 }) : new Response('nf', { status: 404 }))) as typeof fetch;
+    await rm(join(dir, 'sectors.json'));
+    await restoreFeed(SITE, 1, true);
+    expect(await readText('sectors.json')).toBe(text);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -771,6 +900,7 @@ describe('network', () => {
   const realFetch = globalThis.fetch;
   let dir: string;
   let restore: URL;
+  let restoreBrands: ReturnType<typeof useBrandSources>;
   let restoreWatchlist: URL;
   let inFlight = 0;
   let peak = 0;
@@ -803,6 +933,7 @@ describe('network', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'stocks-net-'));
     restore = useApiRoot(new URL(`${pathToFileURL(dir).href}/`));
+    restoreBrands = useBrandSources({ reposDir: join(dir, 'no-clones') }); // sectors.json never reads the sibling clones of this machine
     restoreWatchlist = useWatchlistDir(new URL(`${pathToFileURL(dir).href}/`));
     globalThis.fetch = mockFetch;
     inFlight = 0;
@@ -818,6 +949,7 @@ describe('network', () => {
     globalThis.fetch = realFetch;
     setSystemTime();
     useApiRoot(restore);
+    useBrandSources(restoreBrands);
     useWatchlistDir(restoreWatchlist);
     await rm(dir, { recursive: true, force: true });
   });

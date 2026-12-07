@@ -5,7 +5,7 @@ import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'nod
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
 import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
@@ -22,6 +22,8 @@ import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, 
 import { loadSignalSources } from '../src/core/signals/load';
 import { buildScoresSnapshot, SCORES_FILE, scoresText, type ScoresSnapshot } from '../src/core/scoring/snapshot';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
+import { buildSectorsDoc, mergeMembership, nyDateTime, parseFundCloses, type Close, type GroupDef, type HoldingRow, type SectorsDoc } from '../src/core/sectors';
+import { loadCompanies, loadMembership, loadSectorsConfig, PROVIDER_FEEDS, siblingClosesSource, siblingHoldingsSource, type ClosesSource, type HoldingsSource } from '../src/core/sectors/load';
 import { BASE_PRESET_DIR, loadPresets } from '../src/core/screener/load-presets';
 import { mergePeers, parsePeersText } from '../src/core/screener/peers';
 import { feedMineSet, storeRows } from '../src/core/screener/rows';
@@ -1467,6 +1469,9 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   // the signals of the last 12 weeks and the pending preset exits (plan stage 8); none yet before the first run with --signals
   const signalsText = await fetchFeedFile(`${root}${SIGNALS_FILE}`);
   if (signalsText !== null) { await writeFeedFile(signalsFile(), signalsText); files += 1; }
+  // the sectors document: frozen points and forward P/E cannot be rebuilt (optional: none before the first run with sectors)
+  const sectorsText = await fetchFeedFile(`${root}${SECTORS_FILE}`).catch(() => null);
+  if (sectorsText !== null) { await writeFeedFile(sectorsFile(), sectorsText); files += 1; }
   // the price ranges: optional (a 404 fills again over the next runs), an answer that is not JSON is skipped
   const rangesJson = await fetchFeedFile(`${root}${RANGES_FILE}`).catch(() => null);
   if (rangesJson !== null) { await writeFeedFile(rangesFile(), rangesJson); files += 1; }
@@ -1687,6 +1692,95 @@ export async function writeScores(options: { also?: URL } = {}): Promise<ScoresS
 }
 
 /**
+ * api/stocks/sectors.json (sector P/E plan, step 2): the P/E of the 11 sectors and the S&P 500 and Nasdaq-100 over time, built by
+ * the core in src/core/sectors from the companies of this feed. Every data run and every --publish writes it, on its own:
+ * - membership (which stock is in which sector or index) is refreshed every time, from the published SPDR and Invesco feeds, else
+ *   the sibling clones, else the membership stored in the previous document
+ * - the SPY and QQQ price history (drawdown and the -10% ladder of the index strip) the same way, else no drawdown
+ * - every month-end the feed can compute at the required coverage and that is not stored yet is added (the first run fills the whole
+ *   history, a later run the months that became computable); stored points are frozen and never rewritten
+ * Every fallback is a warning in the log and in the step summary, never silent. Deliberate, owner-approved exception to hub plan
+ * H4 (Stocks reads no ETF brand feed): only the holdings lists of the sector and index funds and the SPY and QQQ price histories
+ */
+const SECTORS_FILE = 'sectors.json';
+const sectorsFile = () => new URL(SECTORS_FILE, API_ROOT);
+const BRAND_SITES: Record<GroupDef['provider'], string> = { spdr: 'https://daggerok.github.io/SPDR/', invesco: 'https://daggerok.github.io/Invesco/' };
+const BRAND_MAX_PAGES = 60;
+let brandSources: { sites: Record<GroupDef['provider'], string>; reposDir: string | undefined } = { sites: BRAND_SITES, reposDir: undefined };
+/** Tests: where the brand feeds are read from (sites and the folder holding the sibling clones); returns the previous setting */
+export function useBrandSources(next: { sites?: Record<GroupDef['provider'], string>; reposDir?: string }): typeof brandSources {
+  const previous = brandSources;
+  brandSources = { sites: next.sites ?? BRAND_SITES, reposDir: next.reposDir };
+  return previous;
+}
+
+/** All pages (`001.json`, ... up to the first 404) of one fund folder of a published brand feed; null when the first page is missing */
+async function publishedFundRows(def: GroupDef, kind: 'holdings' | 'history'): Promise<HoldingRow[] | null> {
+  const rows: HoldingRow[] = [];
+  for (let n = 1; n <= BRAND_MAX_PAGES; n += 1) {
+    const text = await fetchFeedFile(`${brandSources.sites[def.provider]}${PROVIDER_FEEDS[def.provider].funds}/${def.fund}/${kind}/${String(n).padStart(3, '0')}.json`);
+    if (text === null) break;
+    const doc = JSON.parse(text) as { rows?: HoldingRow[] };
+    (doc.rows ?? []).forEach((r) => rows.push(r));
+  }
+  return rows.length ? rows : null;
+}
+
+export type SectorsResult = { written: boolean; groups: number; months: number; warnings: string[] };
+
+export async function writeSectors(options: { backfill?: boolean; now?: Date } = {}): Promise<SectorsResult | null> {
+  const config = loadSectorsConfig();
+  const warnings: string[] = [];
+  const previous = (await readJson(sectorsFile())) as unknown as SectorsDoc | null;
+  const reposDir = brandSources.reposDir;
+  const holdings: HoldingsSource[] = [(def) => publishedFundRows(def, 'holdings'), siblingHoldingsSource(reposDir)];
+  const loaded = await loadMembership(config, holdings);
+  const merged = mergeMembership(config, loaded.membership, previous?.membership ?? null);
+  const defs = config.indexes.concat(config.sectors);
+  const kept = defs.filter((d) => loaded.failed.includes(d.fund) && merged.fallback.includes(d.id)).map((d) => d.fund);
+  const dropped = loaded.failed.filter((fund) => !kept.includes(fund));
+  if (kept.length) warnings.push(`membership of ${kept.join(', ')}: no brand feed gave it, the stored list is kept`);
+  if (dropped.length) warnings.push(`membership of ${dropped.join(', ')}: no brand feed gave it and nothing is stored, the group is left out`);
+  if (!merged.membership.groups.sp500) {
+    warnings.push('the sp500 membership is unavailable (no brand feed, nothing stored): sectors.json not written');
+    reportSectorsWarnings(warnings);
+    return null;
+  }
+  const companies = loadCompanies(merged.membership, fileURLToPath(API_ROOT));
+  const indexCloses: Record<string, Close[] | undefined> = {};
+  const closeSources: ClosesSource[] = [
+    async (def) => { const rows = await publishedFundRows(def, 'history'); const closes = rows ? parseFundCloses(def.provider, rows) : []; return closes.length ? closes : null; },
+    siblingClosesSource(reposDir),
+  ];
+  for (const def of config.indexes) {
+    for (const source of closeSources) {
+      try { indexCloses[def.id] = (await source(def)) ?? undefined; } catch { indexCloses[def.id] = undefined; }
+      if (indexCloses[def.id]) break;
+    }
+    if (!indexCloses[def.id]) warnings.push(`${def.fund} price history: no brand feed gave it, no drawdown for ${def.id}`);
+  }
+  // the NAV of SPY and the close of QQQ are the price series; the history of a fund holds every day since its start
+  const doc = buildSectorsDoc({ previous, companies, membership: merged.membership, config, nowNy: nyDateTime(options.now ?? new Date()), backfill: options.backfill ?? true, indexCloses });
+  if (doc.diagnostics.missing.length) warnings.push(`${doc.diagnostics.missing.length} members are not in the stock feed (${listNames(doc.diagnostics.missing, 10)}): left out of the sums`);
+  const written = await writeIfChanged(sectorsFile(), doc, compactIndexText);
+  const groups = Object.keys(doc.indexes).length + Object.keys(doc.sectors).length;
+  const months = Object.keys(doc.sectors).reduce((n, id) => n + doc.sectors[id].monthly.length, 0);
+  console.log(`[ sectors   ] ${SECTORS_FILE}: ${groups} groups, ${months} sector months, ${written ? 'written' : 'unchanged'}`);
+  reportSectorsWarnings(warnings);
+  return { written, groups, months, warnings };
+}
+
+function reportSectorsWarnings(warnings: string[]): void {
+  for (const line of warnings) console.warn(`[ sectors   ] WARNING ${line}`);
+  if (warnings.length && process.env.GITHUB_STEP_SUMMARY) {
+    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Sectors warnings\n\n${warnings.map((l) => `- ${l}\n`).join('')}\n`, 'utf8'); } catch { /* the summary is optional */ }
+  }
+}
+
+/** Never stops a data run or a publish: the page works without sectors.json */
+const writeSectorsSafe = (): Promise<unknown> => writeSectors().catch((error) => console.warn(`[ sectors   ] WARNING ${SECTORS_FILE} not written: ${error instanceof Error ? error.message : String(error)}`));
+
+/**
  * --signals (plan stage 8): the previous index (as it was before this run) and the new one give api/stocks/signals.json. The base
  * presets, the committed own presets of user-data/presets, user-data/peers.json and the scoring config are read from the repo.
  * Quiet stocks (a failed source, or not refreshed by this run) give no signals; no previous index is the first run, no signals
@@ -1829,6 +1923,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   console.log(`[ ranges    ] ${RANGES_FILE}: ${rangesDoc.counts.symbols} symbols, ${freshRanges.size} fresh`);
   if (rotate) await writeIfChanged(stateFile(), { cursor: queue.length ? lastTicker : null, savedAt: stamp() });
   await writeScores().catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
+  await writeSectorsSafe();
   console.log(`[ done      ] ${results.length} updated, ${skipped} skipped, ${failed} failed; index lists ${companies.length} companies`);
   if (delisted.length) console.log(`DELISTED (${delisted.length}): ${listNames(delisted)}`);
   if (added.length) {
@@ -1954,6 +2049,12 @@ and writes publish=true|false to $GITHUB_OUTPUT: a data round whose feed equals
 the published one builds and publishes nothing:
   ./scripts/update-data.ts --feed-digest [siteUrl]
 
+Sectors: every data run and every --publish write api/stocks/sectors.json (P/E of the 11 sectors, the S&P 500 and the
+Nasdaq-100 over time) by themselves: membership and the SPY and QQQ price history come from the published SPDR and Invesco
+feeds, else the sibling clones, else the stored copy (a warning each time); every month-end that can be computed and is not
+stored yet is added, stored points are never rewritten. --sectors-backfill does the same locally without a data run:
+  ./scripts/update-data.ts --sectors-backfill
+
 Signals (plan stage 8): --signals also writes api/stocks/signals.json after the
 run: preset entries and exits, new and removed flags, status, archetype and large
 score changes against the index as it was before the run (last 12 weeks kept).
@@ -2021,12 +2122,17 @@ async function main(): Promise<void> {
     const site = process.argv[process.argv.indexOf('--feed-digest') + 1];
     await compareWithPublished(site && !site.startsWith('-') ? site : PUBLISHED_SITE_URL).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
   }
+  else if (process.argv.includes('--sectors-backfill')) {
+    // local shortcut: sectors.json from the local feed, no data run (every data run and --publish do the same on their own)
+    await writeSectors({ backfill: true }).then((done) => { if (!done) process.exitCode = 1; }).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+  }
   else if (process.argv.includes('--publish')) {
     try {
       const noBuild = process.argv.includes('--no-build');
       // the scores of this checkout's code over the local feed; with --no-build also into the built dist
       await writeScores({ also: noBuild ? new URL('../dist/api/stocks/', SCRIPTS_DIR) : undefined })
         .catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
+      await writeSectorsSafe();
       const done = publishSite(!noBuild);
       console.log(`[ publish   ] ${PAGES_BRANCH} <- ${done.commit.slice(0, 9)} (${done.companies} companies): ${PUBLISHED_SITE_URL}`);
     } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }

@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   addDays, aggregateAt, anchorOf, availableOn, buildMembership, buildSectorsDoc, capAt, drawdownOf, earningsBadgeAt, findPoint, forwardAt, groupViewAt, isMonthEnd,
-  lastFridayClose, lookbackAt, mergeMembership, monthEnd, monthEndsBetween, normalizeTicker, nyDateTime, parseHoldings, parsePeriod, percentileAt, rangeAt,
+  lastFridayClose, lookbackAt, mergeMembership, monthEnd, monthEndsBetween, normalizeTicker, nyDateTime, parseFundCloses, parseFundDate, parseHoldings, parsePeriod, percentileAt, rangeAt,
   relativeAt, relativePe, resolveMembers, sharesAt, shiftBack, splitChange, ttmAt, unclassified, validateSectorsConfig, viewAt, yahooDisagreements,
   type Close, type SecSeries, type SectorCompany, type SectorPoint, type SectorsConfig, type SectorsDoc,
 } from '.';
@@ -540,5 +540,24 @@ describe('document', () => {
     const doc = buildSectorsDoc({ previous: null, companies: world('2015-06-04'), membership, config: TEST_CONFIG, nowNy: '2015-06-04T22:14', indexCloses: { sp500: [{ d: '2015-01-30', c: 200 }, { d: '2015-06-04', c: 150 }] } });
     expect(doc.indexes.sp500.now.drawdown).toMatchObject({ pct: -25, reached: -20 });
     expect(doc.indexes.nasdaq100.now.drawdown).toBeUndefined();
+  });
+});
+
+describe('index fund closes', () => {
+  test('dates of both feeds parse, anything else is null', () => {
+    expect(parseFundDate('04-Dec-2026')).toBe('2026-12-04');
+    expect(parseFundDate('Mar 10 1999')).toBe('1999-03-10');
+    expect(parseFundDate('Dec 4, 2026')).toBe('2026-12-04');
+    expect(parseFundDate('2026-12-04')).toBe('2026-12-04');
+    expect(parseFundDate('31-Feb-2026')).toBeNull();
+    expect(parseFundDate('yesterday')).toBeNull();
+    expect(parseFundDate(undefined)).toBeNull();
+  });
+  test('SPDR rows (newest first, NAV) and Invesco rows (oldest first, Close) both give ascending closes', () => {
+    const spdr = [{ Date: '04-Dec-2026', NAV: '728.5' }, { Date: '03-Dec-2026', NAV: '739.25' }, { Date: '02-Dec-2026', NAV: 'n/a' }, { Date: 'bad', NAV: '1' }];
+    expect(parseFundCloses('spdr', spdr)).toEqual([{ d: '2026-12-03', c: 739.25 }, { d: '2026-12-04', c: 728.5 }]);
+    const invesco = [{ Date: 'Mar 10 1999', Close: '51.0625', 'Adj Close': '42.98' }, { Date: 'Mar 11 1999', Close: '51.3125' }];
+    expect(parseFundCloses('invesco', invesco)).toEqual([{ d: '1999-03-10', c: 51.0625 }, { d: '1999-03-11', c: 51.3125 }]);
+    expect(parseFundCloses('invesco', [{ Date: 'Mar 10 1999', NAV: '5' }])).toEqual([]);
   });
 });
