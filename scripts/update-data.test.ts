@@ -534,6 +534,7 @@ describe('pipeline', () => {
     ranges.ranges.ZZC = { ...ranges.ranges.AAA, asOf: day(90) };
     await writeFile(join(dir, 'ranges.json'), JSON.stringify(ranges));
     const rangeTickers = async () => Object.keys(JSON.parse(await readText('ranges.json')).ranges);
+    const candleTickers = async () => Object.keys(JSON.parse(await readText('candles.json')).candles);
     for (const ticker of ['ZZC', 'ZZD']) {
       await mkdir(join(dir, 'companies', ticker), { recursive: true });
       await writeFile(join(dir, 'companies', ticker, 'meta.json'), JSON.stringify({ ticker, asOfDate: day(90) }));
@@ -542,9 +543,11 @@ describe('pipeline', () => {
     await run(controls({ TICKERS: 'AAA' })); // a TICKERS run never shrinks the index and never brings ZZD back
     expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZB', 'ZZC']);
     expect(await rangeTickers()).toEqual(['AAA', 'BBB', 'ZZC']);
+    expect(await candleTickers()).toEqual(['AAA', 'BBB']);
     expect(await run(controls())).toMatchObject({ rows: 3 });
     expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZB']);
     expect(await rangeTickers()).toEqual(['AAA', 'BBB']); // the delisted stock leaves ranges.json with the index
+    expect(await candleTickers()).toEqual(['AAA', 'BBB']); // and candles.json
     expect(await pruneCompanies()).toEqual(['ZZC', 'ZZD']);
     const left = (await readdir(join(dir, 'companies'))).sort();
     expect(left.filter((t) => t.startsWith('ZZ'))).toEqual([]);
@@ -568,16 +571,40 @@ describe('pipeline', () => {
     expect([next.ranges.AAA.asOf, next.ranges.BBB, next.counts]).toEqual(['2023-04-16', first.ranges.BBB, { symbols: 2 }]);
   });
 
+  test('candles.json: the candles of the daily closes; a one-ticker run refreshes that ticker and keeps every other entry', async () => {
+    await run(controls());
+    const first = JSON.parse(await readText('candles.json'));
+    expect([first.timeframes, first.counts, Object.keys(first.candles)]).toEqual([['D', 'W', 'M', 'Q', 'Y'], { symbols: 2 }, ['AAA', 'BBB']]);
+    const aaa = first.candles.AAA;
+    // asOf is the mock's last bar, 2023-04-13 (a Thursday); the three daily candles are the last three bars (every 3 days)
+    expect([aaa.asOf, aaa.close, aaa.since]).toEqual(['2023-04-13', 69.95, '2020-01-02']);
+    expect(aaa.D.map((c: any) => c[0])).toEqual(['2023-04-07', '2023-04-10', '2023-04-13']);
+    expect(aaa.W.map((c: any) => c[0])).toEqual(['2023-03-27', '2023-04-03', '2023-04-10']); // Mondays
+    expect(aaa.M.map((c: any) => c[0])).toEqual(['2023-02-01', '2023-03-01', '2023-04-01']);
+    expect(aaa.Q[2][0]).toBe('2023-04-01');
+    expect(aaa.Y[2][0]).toBe('2023-01-01');
+    for (const tf of ['D', 'W', 'M', 'Q', 'Y']) for (const c of aaa[tf]) if (c) expect(c[1] <= c[3] && c[3] <= c[2]).toBe(true);
+    expect(aaa.W[2]).toEqual(['2023-04-10', 69.9, 69.95, 69.95]);
+    first.candles.BBB = { ...first.candles.BBB, asOf: '2000-01-01' }; // a marker: the published entry of a stock this run does not refresh
+    await writeFile(join(dir, 'candles.json'), JSON.stringify(first));
+    chartLength = 401;
+    await run(controls({ TICKERS: 'AAA' }));
+    const next = JSON.parse(await readText('candles.json'));
+    expect([next.candles.AAA.asOf, next.candles.BBB, next.counts]).toEqual(['2023-04-16', first.candles.BBB, { symbols: 2 }]);
+  });
+
   test('a second identical run writes nothing (zero diff, stamps move only with content)', async () => {
     await run(controls());
     const stamped = { ...(await readIndex()), generatedAt: '2000-01-01T00:00:00Z' };
     await writeFile(join(dir, 'index.json'), `${JSON.stringify(stamped, null, 2)}\n`);
     const meta = await readText('companies/AAA/meta.json');
     const ranges = await readText('ranges.json');
+    const candles = await readText('candles.json');
     await run(controls());
     expect((await readIndex()).generatedAt).toBe('2000-01-01T00:00:00Z');
     expect(await readText('companies/AAA/meta.json')).toBe(meta);
     expect(await readText('ranges.json')).toBe(ranges);
+    expect(await readText('candles.json')).toBe(candles);
   });
 
   test('scores.json: every run writes the scoring the page would compute for the stock rows; a rerun writes nothing', async () => {
@@ -730,12 +757,13 @@ describe('pipeline', () => {
 
   test('a failed source keeps the stock exactly as published', async () => {
     await run(controls());
-    const before = { meta: await readText('companies/AAA/meta.json'), row: (await readIndex()).companies[0], ranges: await readText('ranges.json') };
+    const before = { meta: await readText('companies/AAA/meta.json'), row: (await readIndex()).companies[0], ranges: await readText('ranges.json'), candles: await readText('candles.json') };
     failChartFor = 'AAA';
     expect(await run(controls())).toMatchObject({ updated: 1, failed: 1 });
     expect(await readText('companies/AAA/meta.json')).toBe(before.meta);
     expect((await readIndex()).companies[0]).toEqual(before.row);
     expect(await readText('ranges.json')).toBe(before.ranges); // AAA keeps its published price ranges
+    expect(await readText('candles.json')).toBe(before.candles); // and its candles
     // a truncated `max` answer (the first 300 days missing) counts as a failed source too: the history is never shrunk
     failChartFor = '';
     chartSkip = 100;

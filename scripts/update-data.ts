@@ -14,6 +14,7 @@ import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TA
 import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, payFrequency } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
+import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
 import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
 import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, unpackFacts, type StoredFiling } from './sec/filings';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
@@ -1206,8 +1207,9 @@ function closeRange52w(days: ChartDay[]): { low: number | null; high: number | n
 }
 
 /** degraded: the sources that failed for this stock in this run (it gives no signals, plan stage 8); ranges: this run's price
- * ranges (null without a fresh chart: SKIP_YAHOO, so ranges.json keeps the published entry) */
-export type Outcome = { row: JsonRecord; checks?: JsonRecord; degraded?: string[]; ranges: PriceRanges | null } | { skipped: string };
+ * ranges (null without a fresh chart: SKIP_YAHOO, so ranges.json keeps the published entry); candles: this run's candles of
+ * five timeframes (null the same way, so candles.json keeps the published entry) */
+export type Outcome = { row: JsonRecord; checks?: JsonRecord; degraded?: string[]; ranges: PriceRanges | null; candles: PriceCandles | null } | { skipped: string };
 
 /** Preferred shares, warrants, rights and units ("BAC-PB", "XYZ-WT", "ABC-R", "SPAC-UN") are not stocks of the catalog. */
 export function isOperatingTicker(ticker: string): boolean {
@@ -1411,7 +1413,8 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // a source that failed or was withheld: the row partly keeps its published state, so its changes are not signals (plan stage 8)
   const degraded = [secFailed ? 'sec' : '', withheld ? 'scale' : '', !config.skipYahoo && !snapshot ? 'summary' : ''].filter(Boolean);
   const ranges = chart ? priceRanges(chart.days) : null;
-  return degraded.length ? { row, checks, degraded, ranges } : { row, checks, ranges };
+  const candles = chart ? priceCandles(chart.days) : null;
+  return degraded.length ? { row, checks, degraded, ranges, candles } : { row, checks, ranges, candles };
 }
 
 // ---------------------------------------------------------------------------
@@ -1579,6 +1582,9 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   // the price ranges: optional (a 404 fills again over the next runs), an answer that is not JSON is skipped
   const rangesJson = await fetchFeedFile(`${root}${RANGES_FILE}`).catch(() => null);
   if (rangesJson !== null) { await writeFeedFile(rangesFile(), rangesJson); files += 1; }
+  // the candles (pattern candles-feed): optional the same way
+  const candlesJson = await fetchFeedFile(`${root}${CANDLES_FILE}`).catch(() => null);
+  if (candlesJson !== null) { await writeFeedFile(candlesFile(), candlesJson); files += 1; }
   await writeFeedFile(indexFile(), indexText);
   return { companies: tickers.length, files: files + 1 };
 }
@@ -1771,6 +1777,8 @@ export function indexDocument(companies: JsonRecord[], mineTickers?: string[]): 
 const scoresFile = () => new URL(SCORES_FILE, API_ROOT);
 const RANGES_FILE = 'ranges.json';
 const rangesFile = () => new URL(RANGES_FILE, API_ROOT);
+const CANDLES_FILE = 'candles.json';
+const candlesFile = () => new URL(CANDLES_FILE, API_ROOT);
 
 /**
  * api/stocks/scores.json (perf plan stage 2): the scoring and base preset bits of every stock row, computed by the same core the
@@ -1973,6 +1981,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   const total = config.maxFetches > 0 ? Math.min(config.maxFetches, queue.length) : queue.length;
   const results: JsonRecord[] = [];
   const freshRanges = new Map<string, PriceRanges>(); // api/stocks/ranges.json: the stocks this run refreshed with a chart
+  const freshCandles = new Map<string, PriceCandles>(); // api/stocks/candles.json: the same stocks
   const clean = new Set<string>(); // refreshed in this run with every source answering
   const checkFails: Record<string, string[]> = { balance: [], grossProfit: [], quarterSum: [], scale: [] };
   const started = Date.now();
@@ -1994,6 +2003,7 @@ export async function run(controls: Record<string, string | undefined>, options:
         if ('skipped' in out) { skipped += 1; console.log(progressLine(n, total, listing.ticker, 'skipped', out.skipped)); continue; }
         results.push(out.row);
         if (out.ranges) freshRanges.set(listing.ticker, out.ranges);
+        if (out.candles) freshCandles.set(listing.ticker, out.candles);
         if (!out.degraded) clean.add(listing.ticker);
         for (const name of Object.keys(checkFails)) if (out.checks?.[name] && out.checks[name].ok === false) checkFails[name].push(`${listing.ticker} ${out.checks[name].diffPct}%${out.checks[name].scaleError ? ' withheld' : ''}`);
         const m = out.row.metrics;
@@ -2027,6 +2037,10 @@ export async function run(controls: Record<string, string | undefined>, options:
   const rangesDoc = rangesDocument(await readJson(rangesFile()), freshRanges, companies.map((c) => String(c.ticker)), stamp());
   await writeIfChanged(rangesFile(), rangesDoc, (v) => rangesText(v as JsonRecord));
   console.log(`[ ranges    ] ${RANGES_FILE}: ${rangesDoc.counts.symbols} symbols, ${freshRanges.size} fresh`);
+  // candles of five timeframes (pattern candles-feed): fresh entries of this run, the published ones of every other stock in the index
+  const candlesDoc = candlesDocument(await readJson(candlesFile()), freshCandles, companies.map((c) => String(c.ticker)), stamp());
+  await writeIfChanged(candlesFile(), candlesDoc, (v) => candlesText(v as JsonRecord));
+  console.log(`[ candles   ] ${CANDLES_FILE}: ${candlesDoc.counts.symbols} symbols, ${freshCandles.size} fresh`);
   if (rotate) await writeIfChanged(stateFile(), { cursor: queue.length ? lastTicker : null, savedAt: stamp() });
   await writeScores().catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
   await writeSectorsSafe();
@@ -2100,6 +2114,8 @@ Sources:
                 with daily rows for the last 31 days)
   ranges        ranges.json: lowest and highest daily close of 1W, 1M, 1Q, 6M,
                 1Y, 2Y, 3Y, 5Y, 10Y per stock, from the same daily chart
+  candles       candles.json: the last three candles (D, W, M, Q, Y) of the
+                daily closes and the old all-time high per stock, same chart
   snapshot      Yahoo Finance quoteSummary (market cap, TTM and forward valuation)
 
 Configuration: scripts/update-data.config.json defaults < advanced JSON (workflow

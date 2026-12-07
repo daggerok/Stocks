@@ -41,7 +41,7 @@ export function rangeStart(lastDate: string, window: RangeWindow): string {
 const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
 
 /** Bars with a date and a finite positive close, one per date (the last one of a repeated date wins), oldest first */
-function cleanBars(days: Array<{ date: string; close: number }>): Array<{ date: string; close: number }> {
+export function cleanBars(days: Array<{ date: string; close: number }>): Array<{ date: string; close: number }> {
   const byDate: Record<string, number> = {};
   for (const day of days) {
     if (!day || typeof day.date !== 'string' || !ISO_DATE.test(day.date)) continue;
