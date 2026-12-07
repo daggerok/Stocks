@@ -4,6 +4,7 @@
 import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
@@ -1510,6 +1511,8 @@ export function publishSite(build = true): { companies: number; commit: string }
   const index = join(dist, 'api', 'stocks', 'index.json');
   const companies = publishableCompanies(index, readText(index));
   writeFileSync(join(dist, '.nojekyll'), '');
+  // the next data round compares its feed with this digest (--feed-digest): equal -> no build, no publish
+  writeFileSync(join(dist, FEED_DIGEST_FILE), `${feedDigest(join(dist, 'api', 'stocks')).digest}\n`);
   const indexEnv = { GIT_INDEX_FILE: join(git(['rev-parse', '--absolute-git-dir']), 'gh-pages-publish.index') };
   rmSync(indexEnv.GIT_INDEX_FILE, { force: true });
   try {
@@ -1523,6 +1526,72 @@ export function publishSite(build = true): { companies: number; commit: string }
   } finally {
     rmSync(indexEnv.GIT_INDEX_FILE, { force: true });
   }
+}
+
+// ---------------------------------------------------------------------------
+// feed digest (plan data-update-rounds 7.3): a data round whose feed equals the published one builds and publishes nothing
+
+/** The site file with the digest of the feed it serves; every --publish writes it next to index.html (outside api/stocks). */
+export const FEED_DIGEST_FILE = 'feed-digest.txt';
+/** Our own clock, not data: the same keys the data commit of the ETF brands ignores (etf-std data-commit.block.ts). */
+const CLOCK_KEYS = ['generatedAt', 'catalogReadAt', 'savedAt'];
+const CLOCK_KEY = /^(generated|fetched|saved|checked|read|built)At$|ReadAt$/;
+
+/** Parsed JSON without our clock fields (any depth) and with sorted object keys, serialized. */
+export function canonicalJson(value: unknown): string {
+  const strip = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(strip);
+    if (v === null || typeof v !== 'object') return v;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(v as Record<string, unknown>).sort()) if (!CLOCK_KEYS.includes(key) && !CLOCK_KEY.test(key)) out[key] = strip((v as Record<string, unknown>)[key]);
+    return out;
+  };
+  return JSON.stringify(strip(value));
+}
+
+/** sha256 over every file of a feed folder in path order: the canonical form for *.json that parses, else the bytes. An empty or missing folder has 0 files. */
+export function feedDigest(dir: string): { digest: string; files: number } {
+  let names: string[] = [];
+  try { names = (readdirSync(dir, { recursive: true }) as string[]).map(String).sort(); } catch { /* no feed */ }
+  const hash = createHash('sha256');
+  let files = 0;
+  for (const name of names) {
+    let bytes: Buffer;
+    try { bytes = readFileSync(join(dir, name)); } catch { continue; } // a folder
+    let body: string | Buffer = bytes;
+    if (name.endsWith('.json')) { try { body = canonicalJson(JSON.parse(bytes.toString('utf8'))); } catch { /* not JSON: the bytes */ } }
+    hash.update(`${name.split('\\').join('/')}\0`);
+    hash.update(body);
+    hash.update('\0');
+    files += 1;
+  }
+  return { digest: hash.digest('hex'), files };
+}
+
+/** Build and publish only when the feed differs from the published one; an unreadable published digest publishes (never a stale site). */
+export function publishDecision(local: { digest: string; files: number }, published: string | null, reason = 'none published yet'): { publish: boolean; line: string } {
+  const own = `feed digest ${local.digest.slice(0, 12)} (${local.files} files)`;
+  if (published === local.digest) return { publish: false, line: `${own} equals the published one: no build, no publish` };
+  if (published === null) return { publish: true, line: `${own}, the published digest is unreadable (${reason}): build and publish` };
+  return { publish: true, line: `${own} differs from the published ${published.slice(0, 12)}: build and publish` };
+}
+
+/** The digest the site was last published with, or the reason it cannot be read. */
+async function publishedDigest(site: string): Promise<{ digest: string | null; reason: string }> {
+  try {
+    const response = await fetch(`${site}${FEED_DIGEST_FILE}?run=${Date.now()}`, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (!response.ok) return { digest: null, reason: `HTTP ${response.status}` };
+    const text = (await response.text()).trim();
+    return /^[0-9a-f]{64}$/.test(text) ? { digest: text, reason: '' } : { digest: null, reason: 'not a sha256' };
+  } catch (error) { return { digest: null, reason: error instanceof Error ? error.message : String(error) }; }
+}
+
+/** --feed-digest: compares the local api/stocks with the published feed, prints the verdict and writes publish=true|false to $GITHUB_OUTPUT. */
+async function compareWithPublished(site: string): Promise<void> {
+  const published = await publishedDigest(site);
+  const decision = publishDecision(feedDigest(fileURLToPath(API_ROOT)), published.digest, published.reason);
+  console.log(`[ digest    ] ${decision.line}`);
+  if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `publish=${decision.publish}\n`, 'utf8');
 }
 
 /** Watchlist tickers: All.txt splits on whitespace, commas and semicolons, All.csv takes the first cell of each row; "NYSE:TTE" and BRK.B work, a header cell is ignored. */
@@ -1879,6 +1948,11 @@ the local api/stocks and force-pushes dist there as one commit (no Actions run;
 refuses an index.json without companies). The workflows add --no-build:
   ./scripts/update-data.ts --signals && ./scripts/update-data.ts --publish
   bun run publish-local
+--publish also writes ${FEED_DIGEST_FILE} (sha256 of the feed without our clock
+fields) next to index.html. --feed-digest compares the local api/stocks with it
+and writes publish=true|false to $GITHUB_OUTPUT: a data round whose feed equals
+the published one builds and publishes nothing:
+  ./scripts/update-data.ts --feed-digest [siteUrl]
 
 Signals (plan stage 8): --signals also writes api/stocks/signals.json after the
 run: preset entries and exits, new and removed flags, status, archetype and large
@@ -1942,6 +2016,10 @@ async function main(): Promise<void> {
     const [dir, site] = process.argv.slice(process.argv.indexOf('--signals-issue') + 1);
     if (!dir || dir.startsWith('-')) { console.error('usage: ./scripts/update-data.ts --signals-issue <dir> [siteUrl]'); process.exitCode = 2; }
     else await writeSignalsIssue(dir, site && !site.startsWith('-') ? site : PUBLISHED_SITE_URL).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+  }
+  else if (process.argv.includes('--feed-digest')) {
+    const site = process.argv[process.argv.indexOf('--feed-digest') + 1];
+    await compareWithPublished(site && !site.startsWith('-') ? site : PUBLISHED_SITE_URL).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
   }
   else if (process.argv.includes('--publish')) {
     try {

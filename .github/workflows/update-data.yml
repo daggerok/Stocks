@@ -2,9 +2,13 @@ name: Update Stocks data
 
 on:
   schedule:
-    - cron: '30 9 * * 1-5'
+    - cron: '9 8 * * 1-5'
       timezone: America/New_York
-    - cron: '0 20 * * 1-5'
+    - cron: '13 12 * * 1-5'
+      timezone: America/New_York
+    - cron: '23 16 * * 1-5'
+      timezone: America/New_York
+    - cron: '14 22 * * 1-5'
       timezone: America/New_York
   workflow_dispatch:
     inputs:
@@ -133,7 +137,7 @@ concurrency:
 
 jobs:
   slot-guard:
-    # one successful run per slot (morning 9:30-19:59, evening 20:00-9:29 New York) for automatic starts: the schedule
+    # one successful run per slot (from one cron line of this file to the next, New York) for automatic starts: the schedule
     # and a dispatch with advanced {"starter": ...}; a manual run and a retry always run (scripts/slot-guard.ts)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -147,7 +151,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: scripts/slot-guard.ts
+          sparse-checkout: |
+            scripts/slot-guard.ts
+            .github/workflows/update-data.yml
           sparse-checkout-cone-mode: false
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
@@ -224,11 +230,18 @@ jobs:
         with:
           path: api/stocks
           key: feed-stocks-${{ github.run_id }}-${{ github.run_attempt }}
+      # plan data-update-rounds 7.3: the canonical digest of api/stocks (our clock fields out, keys sorted) against the one the
+      # site was last published with (every --publish writes it); equal -> no build and no publish, unreadable -> publish
+      - name: Compare api/stocks with the published feed
+        id: digest
+        run: bun ./scripts/update-data.ts --feed-digest
       - name: Build the site with the feed
+        if: steps.digest.outputs.publish == 'true'
         run: bun run build-github-pages
       # GitHub Pages serves the gh-pages branch (Deploy from a branch): --publish refuses an index.json without companies
       # and force-pushes dist as one parentless commit; the same command publishes a local run without Actions
       - name: Publish the site to gh-pages
+        if: steps.digest.outputs.publish == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun ./scripts/update-data.ts --publish --no-build
@@ -245,7 +258,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      # the data runs twice every workday: only a run on Friday evening (a late start may slip past midnight) writes the issue
+      # the data runs in several rounds every workday: only a run on Friday evening (a late start may slip past midnight) writes the issue
       - name: Friday evening run only
         id: week
         run: |
