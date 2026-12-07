@@ -6078,19 +6078,19 @@ function sectorsControlsHtml(model: PageModel | null): string {
   const seg = (attr: string, value: string, pressed: boolean, label: string, title: string): string =>
     `<button type="button" data-sec-${attr}="${value}" aria-pressed="${pressed}" title="${escapeHtml(title)}"${off}>${escapeHtml(label)}</button>`;
   return `<div id="sec-controls" class="sec-controls">
-  <span class="sec-group"><span class="scr-label">${escapeHtml(t('sectors.lookbacks'))}</span>
+  <span class="sec-group"><span id="sec-lookbacks-label" class="scr-label">${escapeHtml(t('sectors.lookbacks'))}</span>
     <span id="sec-lookbacks" class="scr-seg sec-seg" role="group" aria-label="${escapeHtml(t('sectors.lookbacks'))}">${lookbacks}</span></span>
-  <span class="sec-group"><label class="scr-label" for="sec-anchor">${escapeHtml(t('sectors.anchor'))}</label>
+  <span class="sec-group"><label id="sec-anchor-label" class="scr-label" for="sec-anchor">${escapeHtml(t('sectors.anchor'))}</label>
     <select id="sec-anchor" class="scr-input sec-select"${off}>${sectorsMonthOptions(doc, c.anchor)}</select>
     <button type="button" id="sec-today" class="dd-act" title="${escapeHtml(t('sectors.today.tip'))}"${ready && c.anchor !== '' ? '' : ' disabled'}>${escapeHtml(t('sectors.today'))}</button></span>
   <span class="sec-group">
     <label id="sec-compare-label" class="sec-group" title="${escapeHtml(t('sectors.compare.tip'))}"><input type="checkbox" role="switch" id="sec-compare" class="ui-switch"${c.compare ? ' checked' : ''}${off} /><span>${escapeHtml(t('sectors.compare'))}</span></label>
-    <span class="scr-muted">${escapeHtml(t('sectors.compare.with'))}</span>
+    <span id="sec-compare-with" class="scr-muted">${escapeHtml(t('sectors.compare.with'))}</span>
     <select id="sec-compare-to" class="scr-input sec-select"${ready && c.compare ? '' : ' disabled'}>${sectorsMonthOptions(doc, c.compareTo)}</select></span>
   <span id="sec-measure" class="scr-seg sec-seg" role="group">
     ${seg('measure', 'trailing', c.measure === 'trailing', t('sectors.measure.trailing'), t('sectors.measure.trailing.tip'))}
     ${seg('measure', 'forward', c.measure === 'forward', t('sectors.measure.forward'), t('sectors.measure.forward.tip'))}</span>
-  <span class="sec-group"><span class="scr-label">${escapeHtml(t('sectors.sort'))}</span>
+  <span class="sec-group"><span id="sec-sort-label" class="scr-label">${escapeHtml(t('sectors.sort'))}</span>
     <span id="sec-sort" class="scr-seg sec-seg" role="group">
       ${seg('sort', 'relative', c.sort === 'relative', t('sectors.sort.relative', { index }), t('sectors.sort.relative.tip', { index }))}
       ${seg('sort', 'own', c.sort === 'own', t('sectors.sort.own'), t('sectors.sort.own.tip'))}

@@ -612,8 +612,12 @@ html.embed #tp-close{display:none}
 #sec-sort button{width:9.75rem}
 #sec-zoom-series button{width:9.75rem}
 #sec-zoom-period button{width:3.25rem}
-@media (max-width:639.98px){#sec-sort,#sec-zoom-series{display:flex;width:100%}#sec-sort button,#sec-zoom-series button{width:auto;flex:1 1 0;min-width:0}}
-```
+#sec-lookbacks-label,#sec-anchor-label,#sec-compare-with,#sec-sort-label{display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sec-lookbacks-label{width:6.75rem}
+#sec-anchor-label{width:2.75rem}
+#sec-compare-with{width:1.75rem}
+#sec-sort-label{width:6rem}
+@media (max-width:639.98px){#sec-sort,#sec-zoom-series,#sec-lookbacks{display:flex;width:100%}#sec-sort button,#sec-zoom-series button,#sec-lookbacks button{width:auto;flex:1 1 0;min-width:0}}
 /* Hide stale as one 38px toolbar control like the ETFs hub (owner 2026-11-17: "hidestale is also not in the same style"): custom blue checkbox, label, underlined days, d; light blue while on */
 #stale-control.stale-group{display:inline-flex;align-items:center;gap:.4rem;height:2.375rem;padding:0 .75rem;border:1px solid #e2e8f0;border-radius:.5rem;background:#fff;color:#334155;font-size:.875rem;line-height:1.25rem;font-weight:500;cursor:pointer;transition:background-color .15s,border-color .15s,box-shadow .15s,color .15s}
 #stale-control.stale-group:hover{background:#f8fafc;border-color:#cbd5e1}
