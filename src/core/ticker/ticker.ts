@@ -217,11 +217,14 @@ export function peerTickers(x: string, groups: Record<string, string[]>, rows: J
   return { tickers: [x].concat(others.slice(0, limit - 1)), basis: 'industry', group: null };
 }
 
-// ---- SEC charts of the fundamentals app on the Overview tab ----
+// ---- SEC charts of the fundamentals app: the four statement tabs of the ticker page ----
 // owner 2026-12-04: "on our overview page I want to in addition fetch and show data from my fundamentals gh repo ...
 // similarly to how we render data from Stocks/ETFs": the fundamentals app has an embed mode like the Stocks ticker page
 // in accounts, so its charts and calculations stay in one place; the Overview tab frames it for the companies its
-// published cache holds (data/fundamentals/index.json, a few hundred) and sizes the frame by the height it reports
+// published cache holds (data/fundamentals/index.json, a few hundred) and sizes the frame by the height it reports.
+// Owner 2026-12-07: the charts get four tabs before Overview ("Income Statement, Cash Flow, Balance Sheet, Per Share &
+// Other ... without navbar"), and the page is one scroll whose tabs follow it ("as we scroll, we will selecting tabs"):
+// the frame comes without the company header (head=0) and reports where each of its sections starts
 
 export const FUNDAMENTALS_URL = 'https://daggerok.github.io/fundamentals/';
 /** the tickers of the published cache, `{ files: ["AAPL", "BRK-B", ...] }`, the same dash spelling as Stocks */
@@ -233,21 +236,46 @@ export function fundamentalsTickers(json: unknown): Set<string> {
   return new Set(Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && f.length > 0).map(f => f.toUpperCase()) : []);
 }
 
-/** the embed mode of the fundamentals app for one ticker: annual charts, this page's theme and language */
+/** the embed mode of the fundamentals app for one ticker: annual charts, no company header, this page's theme and language */
 export const fundamentalsEmbedUrl = (ticker: string, dark: boolean, lang: string): string =>
-  `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&embed=1&theme=${dark ? 'dark' : 'light'}&lang=${lang === 'ru' ? 'ru' : 'en'}`;
+  `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&embed=1&head=0&theme=${dark ? 'dark' : 'light'}&lang=${lang === 'ru' ? 'ru' : 'en'}`;
 
-/** the same company on the fundamentals app itself, for its link in a new tab */
-export const fundamentalsPageUrl = (ticker: string): string => `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&p=Y&v=C`;
+/** the statement tabs of the ticker page, one per section of the fundamentals app (its section keys), in its order */
+export const STATEMENT_TABS = ['income', 'cash', 'balance', 'pershare'] as const;
+export type StatementTab = (typeof STATEMENT_TABS)[number];
 
-export type FundamentalsMessage = { kind: 'height'; ticker: string; height: number } | { kind: 'missing'; ticker: string };
+export type FundamentalsMessage =
+  | { kind: 'height'; ticker: string; height: number }
+  | { kind: 'missing'; ticker: string }
+  | { kind: 'sections'; ticker: string; tops: Partial<Record<StatementTab, number>> };
 
-/** a message of the embedded fundamentals page: its content height, or that it has no data for the ticker */
+/** a message of the embedded fundamentals page: its content height, where its sections start, or that it has no data */
 export function readFundamentalsMessage(data: unknown): FundamentalsMessage | null {
   if (!data || typeof data !== 'object') return null;
-  const m = data as { type?: unknown; ticker?: unknown; height?: unknown };
+  const m = data as { type?: unknown; ticker?: unknown; height?: unknown; tops?: unknown };
   const ticker = typeof m.ticker === 'string' ? m.ticker.toUpperCase() : '';
   if (m.type === 'fundamentals:height' && typeof m.height === 'number' && Number.isFinite(m.height) && m.height > 0) return { kind: 'height', ticker, height: Math.ceil(m.height) };
   if (m.type === 'fundamentals:missing') return { kind: 'missing', ticker };
+  if (m.type === 'fundamentals:sections' && m.tops && typeof m.tops === 'object') {
+    const raw = m.tops as Record<string, unknown>;
+    const tops: Partial<Record<StatementTab, number>> = {};
+    STATEMENT_TABS.forEach(key => { const v = raw[key]; if (typeof v === 'number' && Number.isFinite(v) && v >= 0) tops[key] = Math.floor(v); });
+    return Object.keys(tops).length ? { kind: 'sections', ticker, tops } : null;
+  }
   return null;
+}
+
+/**
+ * The tab the reader is on in a page of stacked sections (owner 2026-12-07: "as we scroll, we will selecting tabs, so
+ * almost immediately on scroll down when new tab will appears"): the last section whose top has come up to `line` (a
+ * third down the visible part, so the next tab lights up soon after its section shows), the last one once the page is
+ * scrolled to its end, the first one above every section. `anchors`: each section and its top, in the same units as `line`
+ */
+export function activeAnchor(anchors: ReadonlyArray<{ key: string; top: number }>, line: number, atEnd: boolean): string | null {
+  if (!anchors.length) return null;
+  const sorted = anchors.slice().sort((a, b) => a.top - b.top);
+  if (atEnd) return sorted[sorted.length - 1].key;
+  let key = sorted[0].key;
+  sorted.forEach(a => { if (a.top <= line) key = a.key; });
+  return key;
 }

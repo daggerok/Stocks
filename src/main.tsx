@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { chartScale, ChartSeries, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsPageUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -387,8 +387,6 @@ const el = {
   tickerPageBody: byId('tp-body'),
   tickerPageContent: byId('tp-content'),
   tickerPageFundamentals: byId('tp-fundamentals'),
-  tickerPageFundamentalsTitle: byId('tp-fundamentals-title'),
-  tickerPageFundamentalsOpen: byId('tp-fundamentals-open'),
   tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
   tickerPageFundamentalsFrame: byId('tp-fundamentals-frame'),
 };
@@ -5015,11 +5013,21 @@ type TickerPageState = {
   custom: string[];
   picked: Record<string, boolean>; // hits ticked for "Add to peer group"
   message: string;
+  messageAt: string; // the pane the message belongs to
   usd: boolean; // statements and charts of a foreign issuer in USD
 };
 
-const tickerPage: TickerPageState = { ticker: null, tab: 'overview', group: 'business', custom: [], picked: {}, message: '', usd: false };
-const TICKER_PAGE_TABS = ['overview', 'statements', 'charts', 'peers', 'similar', 'dcf', 'tam', 'notes'];
+// One long page (owner 2026-12-07): the four SEC statement sections of the fundamentals frame first, then every pane
+// stacked; the tab strip follows the scroll and a tab scrolls to its section
+const tickerPage: TickerPageState = { ticker: null, tab: 'income', group: 'business', custom: [], picked: {}, message: '', messageAt: '', usd: false };
+const PANE_TABS = ['overview', 'statements', 'charts', 'peers', 'similar', 'dcf', 'tam', 'notes'];
+const TICKER_PAGE_TABS = (STATEMENT_TABS as ReadonlyArray<string>).concat(PANE_TABS);
+/** what each pane waits for before it draws: meta.json and the committed research files */
+const PANE_NEEDS: Record<string, Array<'meta' | ResearchKind>> = { statements: ['meta'], charts: ['meta'], dcf: ['meta', 'dcf'], tam: ['meta', 'tam'], notes: ['meta', 'notes', 'promises'] };
+const tickerLoads = new Set<string>(); // `${ticker} ${kind}` research files in flight
+// the scroll-spy: where the statement sections start inside the frame, and a section a tab click or a link asked for,
+// kept in view (also when the frame above it grows) until the reader scrolls
+const tickerSpy: { tops: Partial<Record<StatementTab, number>>; jump: string; queued: boolean; relayout: boolean } = { tops: {}, jump: '', queued: false, relayout: false };
 const metaTried = new Set<string>(); // tickers whose meta.json the page already asked for (a failed load is not retried in a loop)
 let similarCache: { universe: Universe; ctx: SimilarContext } | null = null;
 let lastSimilar: { ticker: string; metrics: string[]; result: SimilarResult } | null = null;
@@ -5069,20 +5077,100 @@ function metricValueText(metric: string, value: number): string {
   return formatRatio(value);
 }
 
+/** Opens the page of a ticker at its top (the first section), or at the section of `tab` */
 function openTickerPage(ticker: string, tab = ''): void {
-  tickerPage.ticker = normalizeTicker(ticker);
-  if (tab && TICKER_PAGE_TABS.indexOf(tab) >= 0) tickerPage.tab = tab;
+  const next = normalizeTicker(ticker);
+  if (next !== tickerPage.ticker) tickerSpy.tops = {};
+  tickerPage.ticker = next;
   tickerPage.picked = {};
   tickerPage.message = '';
+  tickerPage.messageAt = '';
+  tickerSpy.jump = tab && TICKER_PAGE_TABS.indexOf(tab) >= 0 ? tab : '';
   el.tickerPage.hidden = false;
+  el.tickerPageBody.scrollTop = 0;
   renderTickerPage();
   el.tickerPageClose.focus();
 }
 
-// ---- SEC charts of the fundamentals app under the Overview tab (core/ticker FUNDAMENTALS_*) ----
-// One frame, outside #tp-content, so a redraw of the tab never reloads it; it waits invisible over the page colours until
-// the embedded page reports its height (no white while it loads, owner 2026-12-04), and the section goes away for a
-// company the published cache does not hold or the embedded page says it has no data for
+/** The tabs this ticker has: the statement ones only when the fundamentals frame shows its sections */
+function tickerPageTabs(): string[] {
+  return fundamentalsShown() ? TICKER_PAGE_TABS : PANE_TABS;
+}
+
+/** Where each section starts, in the scroll coordinates of #tp-body */
+function tickerAnchors(): Array<{ key: string; top: number }> {
+  const body = el.tickerPageBody;
+  const base = body.getBoundingClientRect().top - body.scrollTop;
+  const out: Array<{ key: string; top: number }> = [];
+  if (fundamentalsShown()) {
+    // while the frame loads, or before it says where its sections start, the first one starts with the frame
+    const drawn = el.tickerPageFundamentalsFrame.style.opacity === '1';
+    const frameTop = el.tickerPageFundamentalsFrame.getBoundingClientRect().top - base;
+    STATEMENT_TABS.forEach(key => {
+      const top = tickerSpy.tops[key];
+      if (drawn && typeof top === 'number') out.push({ key, top: frameTop + top });
+      else if (key === STATEMENT_TABS[0]) out.push({ key, top: el.tickerPageFundamentals.getBoundingClientRect().top - base });
+    });
+  }
+  el.tickerPageContent.querySelectorAll('[data-tp-pane]').forEach((pane: any) => out.push({ key: pane.dataset.tpPane, top: pane.getBoundingClientRect().top - base }));
+  return out;
+}
+
+/** Marks the tab of the section in view, without a redraw, and keeps it visible in the scrolling tab strip */
+function markTickerTab(key: string): void {
+  tickerPage.tab = key;
+  const strip = el.tickerPageTabs;
+  let button: any = null;
+  strip.querySelectorAll('[data-tp-tab]').forEach((b: any) => {
+    const on = b.dataset.tpTab === key;
+    if (b.getAttribute('aria-selected') !== String(on)) b.setAttribute('aria-selected', String(on));
+    if (on) button = b;
+  });
+  if (!button || strip.scrollWidth <= strip.clientWidth) return;
+  const s = strip.getBoundingClientRect();
+  const b = button.getBoundingClientRect();
+  if (b.left < s.left) strip.scrollLeft -= s.left - b.left + 16;
+  else if (b.right > s.right) strip.scrollLeft += b.right - s.right + 16;
+}
+
+/** Scrolls to the section of `key`; false while it is not drawn yet (the frame has not told where its sections start) */
+function jumpTickerPage(key: string, smooth: boolean): boolean {
+  const anchor = tickerAnchors().filter(a => a.key === key)[0];
+  if (!anchor) return false;
+  markTickerTab(key);
+  const body = el.tickerPageBody;
+  const top = Math.max(0, Math.min(Math.round(anchor.top) - 8, body.scrollHeight - body.clientHeight));
+  if (Math.abs(body.scrollTop - top) < 2) return true;
+  if (smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) body.scrollTo({ top, behavior: 'smooth' });
+  else body.scrollTop = top;
+  return true;
+}
+
+/** The scroll-spy: the tab of the last section whose start passed a line a third down the view, the last one at the end */
+function spyTickerPage(): void {
+  const relayout = tickerSpy.relayout;
+  tickerSpy.queued = false;
+  tickerSpy.relayout = false;
+  if (!tickerPage.ticker || el.tickerPage.hidden) return;
+  if (tickerSpy.jump) { if (relayout) jumpTickerPage(tickerSpy.jump, false); markTickerTab(tickerSpy.jump); return; }
+  const body = el.tickerPageBody;
+  const key = activeAnchor(tickerAnchors(), body.scrollTop + body.clientHeight / 3, body.scrollTop + body.clientHeight >= body.scrollHeight - 2);
+  if (key) markTickerTab(key);
+}
+
+/** `relayout`: something above may have moved (a redraw, the frame grew), so a section asked for is scrolled to again */
+function queueTickerSpy(relayout: boolean): void {
+  if (relayout) tickerSpy.relayout = true;
+  if (tickerSpy.queued) return;
+  tickerSpy.queued = true;
+  requestAnimationFrame(spyTickerPage);
+}
+
+// ---- SEC charts of the fundamentals app, the first four sections of the page (core/ticker FUNDAMENTALS_*) ----
+// One frame, outside #tp-content, so a redraw of the panes never reloads it; it waits invisible over the page colours
+// until the embedded page reports its height (no white while it loads, owner 2026-12-04), and goes away with its tabs for
+// a company the published cache does not hold or the embedded page says it has no data for. head=0: no company header,
+// the page head above already names it
 const fundamentalsEmbed: { tickers: Set<string> | null; asked: boolean; missing: Record<string, boolean>; src: string } = { tickers: null, asked: false, missing: {}, src: '' };
 
 function askFundamentalsTickers(): void {
@@ -5095,17 +5183,20 @@ function askFundamentalsTickers(): void {
     .then(() => { if (tickerPage.ticker && !el.tickerPage.hidden) renderTickerPage(); });
 }
 
+/** The frame holds sections for the open ticker: the cache lists it and the embedded page did not say it has nothing */
+function fundamentalsShown(): boolean {
+  const ticker = tickerPage.ticker;
+  const list = fundamentalsEmbed.tickers;
+  const s = store;
+  return !!(ticker && list && list.has(ticker) && !fundamentalsEmbed.missing[ticker] && s && s.keyIndex.has(ticker));
+}
+
 function renderFundamentalsEmbed(on: boolean): void {
   const ticker = tickerPage.ticker;
   if (on) askFundamentalsTickers();
-  const list = fundamentalsEmbed.tickers;
-  const shown = !!(on && ticker && list && list.has(ticker) && !fundamentalsEmbed.missing[ticker]);
+  const shown = on && fundamentalsShown();
   el.tickerPageFundamentals.hidden = !shown;
   if (!shown || !ticker) return;
-  el.tickerPageFundamentalsTitle.textContent = t('tp.fundamentals');
-  el.tickerPageFundamentalsOpen.href = fundamentalsPageUrl(ticker);
-  el.tickerPageFundamentalsOpen.title = t('tp.fundamentalsOpen');
-  el.tickerPageFundamentalsOpen.setAttribute('aria-label', t('tp.fundamentalsOpen'));
   const dark = document.documentElement.classList.contains('dark');
   const src = fundamentalsEmbedUrl(ticker, dark, getLocale());
   if (src === fundamentalsEmbed.src) return;
@@ -5120,20 +5211,34 @@ function renderFundamentalsEmbed(on: boolean): void {
   frame.src = src;
 }
 
-// the embedded page's own messages only: its height, or that it has nothing for the ticker
+// the embedded page's own messages only: its height, where its sections start, or that it has nothing for the ticker
 window.addEventListener('message', event => {
   const frame = el.tickerPageFundamentalsFrame;
   if (event.source !== frame.contentWindow) return;
   const message = readFundamentalsMessage(event.data);
   if (!message) return;
+  if (message.ticker && message.ticker !== tickerPage.ticker) return; // a late word of the previous ticker
   if (message.kind === 'height') {
+    // the panes below move with the frame: when the reader is below it, the view keeps its place (overflow-anchor is off
+    // on #tp-body, so this is the only correction in every browser)
+    const body = el.tickerPageBody;
+    const rect = frame.getBoundingClientRect();
+    const below = rect.bottom <= body.getBoundingClientRect().top + 1;
     frame.style.height = `${message.height}px`;
     frame.style.opacity = '1';
     el.tickerPageFundamentalsLoading.hidden = true;
+    if (below && !tickerSpy.jump) body.scrollTop += message.height - rect.height;
+  } else if (message.kind === 'sections') {
+    tickerSpy.tops = message.tops;
   } else {
     fundamentalsEmbed.missing[message.ticker || String(tickerPage.ticker)] = true;
     el.tickerPageFundamentals.hidden = true;
+    if (STATEMENT_TABS.some(key => key === tickerPage.tab)) tickerPage.tab = PANE_TABS[0];
+    if (STATEMENT_TABS.some(key => key === tickerSpy.jump)) tickerSpy.jump = '';
+    renderTickerPage();
+    return;
   }
+  queueTickerSpy(true);
 });
 
 function closeTickerPage(): void {
@@ -5192,7 +5297,7 @@ function similarTabHtml(ticker: string, index: number): string {
       ${groupSelect}
       <button type="button" class="dd-act" data-tp-act="add-peers" title="${escapeHtml(t('similar.addTo.tip', { ticker }))}">${escapeHtml(t('similar.addTo'))}</button>
       <button type="button" class="dd-act" data-tp-act="make-filter" title="${escapeHtml(t('similar.filter.tip', { ticker, pct }))}" ${result.usable.length ? '' : 'disabled'}>${escapeHtml(t('similar.filter', { ticker }))}</button>
-      ${tickerPage.message ? `<span class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</span>` : ''}
+      ${tickerPage.message && tickerPage.messageAt === 'similar' ? `<span class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</span>` : ''}
     </div>
   </section>`;
 }
@@ -5205,32 +5310,42 @@ function renderTickerPage(): void {
   el.tickerPageTitle.textContent = index === undefined || !s ? ticker : `${ticker} · ${s.name[index]}`;
   el.tickerPageClose.title = t('tp.close');
   el.tickerPageClose.setAttribute('aria-label', t('tp.close'));
-  el.tickerPageTabs.innerHTML = TICKER_PAGE_TABS.map(tab => `<button type="button" role="tab" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
   if (index === undefined || !s) {
+    el.tickerPageTabs.innerHTML = '';
+    el.tickerPageTabs.dataset.tabs = '';
     el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t('tp.noStock', { ticker }))}</p>`;
     renderFundamentalsEmbed(false);
     return;
   }
+  renderFundamentalsEmbed(true);
+  const tabs = tickerPageTabs();
+  if (tabs.indexOf(tickerPage.tab) < 0) tickerPage.tab = tabs[0];
+  const tabsKey = `${getLocale()} ${tabs.join(' ')}`;
+  if (el.tickerPageTabs.dataset.tabs !== tabsKey) { // drawn again only when they change, so the strip keeps its scroll
+    el.tickerPageTabs.dataset.tabs = tabsKey;
+    el.tickerPageTabs.innerHTML = tabs.map(tab => `<button type="button" role="tab" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
+  }
   const scroll = el.tickerPageBody.scrollTop;
   const focused: any = document.activeElement;
   const focusKey = focused && focused.dataset && el.tickerPageBody.contains(focused) ? ['dcf', 'tam', 'notes', 'promiseField'].map(k => (focused.dataset[k] ? `[data-${k === 'promiseField' ? 'promise-field' : k}="${focused.dataset[k]}"]${focused.dataset.pi ? `[data-pi="${focused.dataset.pi}"]` : ''}` : '')).join('') : '';
-  const ready = ensureTickerPageData(ticker);
+  ensureTickerPageData(ticker);
   const meta = metaCache.has(ticker) ? metaCache.get(ticker) : null;
-  const message = tickerPage.message ? `<p class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</p>` : '';
-  const tab = tickerPage.tab;
-  let body = '';
-  if (!ready) body = `<p class="scr-muted">${escapeHtml(t('tp.loading', { ticker }))}</p>`;
-  else if (tab === 'overview') body = overviewTabHtml(ticker, index);
-  else if (tab === 'similar') body = similarTabHtml(ticker, index);
-  else if (tab === 'peers') body = peersTabHtml(ticker, index);
-  else if (tab === 'statements' || tab === 'charts') body = meta ? (tab === 'statements' ? statementsTabHtml(ticker, meta) : chartsTabHtml(ticker, meta)) : `<p class="scr-muted">${escapeHtml(t('tp.noMeta', { ticker }))}</p>`;
-  else if (tab === 'dcf') body = dcfTabHtml(ticker, index, meta);
-  else if (tab === 'tam') body = message + tamTabHtml(ticker, meta);
-  else if (tab === 'notes') body = message + notesTabHtml(ticker, meta);
-  el.tickerPageContent.innerHTML = body;
-  renderFundamentalsEmbed(ready && tab === 'overview');
+  const message = (pane: string) => (tickerPage.message && tickerPage.messageAt === pane ? `<p class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</p>` : '');
+  const paneHtml = (pane: string): string => {
+    if (!paneReady(ticker, pane)) return `<p class="scr-muted">${escapeHtml(t('tp.loading', { ticker }))}</p>`;
+    if (pane === 'overview') return overviewTabHtml(ticker, index);
+    if (pane === 'similar') return similarTabHtml(ticker, index);
+    if (pane === 'peers') return peersTabHtml(ticker, index);
+    if (pane === 'statements' || pane === 'charts') return meta ? (pane === 'statements' ? statementsTabHtml(ticker, meta) : chartsTabHtml(ticker, meta)) : `<p class="scr-muted">${escapeHtml(t('tp.noMeta', { ticker }))}</p>`;
+    if (pane === 'dcf') return message(pane) + dcfTabHtml(ticker, index, meta);
+    if (pane === 'tam') return message(pane) + tamTabHtml(ticker, meta);
+    if (pane === 'notes') return message(pane) + notesTabHtml(ticker, meta);
+    return '';
+  };
+  el.tickerPageContent.innerHTML = PANE_TABS.map(pane => `<div class="tp-pane" data-tp-pane="${pane}"><h2 class="tp-pane-title">${escapeHtml(t(`tp.tab.${pane}`))}</h2>${paneHtml(pane)}</div>`).join('');
   el.tickerPageBody.scrollTop = scroll;
   if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && typeof again.focus === 'function') again.focus(); }
+  queueTickerSpy(true);
 }
 
 /** Adds X and the picked hits to the chosen group, or to a new group named in the input */
@@ -5241,6 +5356,7 @@ function addSimilarToPeers(): string[] {
   const nameInput: any = document.getElementById('tp-peer-name');
   const typed = groupName(nameInput ? nameInput.value : '');
   const name = typed || groupName(select ? select.value : '');
+  tickerPage.messageAt = 'similar';
   if (!name) { tickerPage.message = t('peers.badName'); renderTickerPage(); return []; }
   const picked = lastSimilar && lastSimilar.ticker === ticker ? lastSimilar.result.hits.filter(hit => tickerPage.picked[hit.ticker]).map(hit => hit.ticker) : [];
   const next = cleanTickers((scr.peers[name] || []).concat([ticker], picked));
@@ -5273,7 +5389,7 @@ function onTickerPageClick(event: any): void {
   if (!target || typeof target.closest !== 'function') return;
   if (target === el.tickerPage) { closeTickerPage(); return; }
   const tab = target.closest('[data-tp-tab]');
-  if (tab) { tickerPage.tab = tab.dataset.tpTab; tickerPage.message = ''; renderTickerPage(); return; }
+  if (tab) { tickerSpy.jump = tab.dataset.tpTab; markTickerTab(tickerSpy.jump); jumpTickerPage(tickerSpy.jump, true); return; }
   const open = target.closest('[data-tp-open]');
   if (open) { openTickerPage(open.dataset.tpOpen); return; }
   const button = target.closest('[data-tp-act]');
@@ -5319,6 +5435,13 @@ function bindTickerPageEvents(): void {
   // notes are saved while typing (no re-render, the caret stays); every other field on change
   el.tickerPage.addEventListener('input', (event: any) => { const target = event.target; if (target && target.dataset && target.dataset.notes && target.tagName === 'TEXTAREA') onNotesInput(target, false); });
   el.tickerPageClose.addEventListener('click', closeTickerPage);
+  el.tickerPageBody.addEventListener('scroll', () => queueTickerSpy(false), { passive: true });
+  const own = () => { tickerSpy.jump = ''; };
+  ['wheel', 'touchstart', 'pointerdown'].forEach(type => el.tickerPageBody.addEventListener(type, own, { passive: true }));
+  el.tickerPage.addEventListener('keydown', (event: any) => {
+    const tag = event.target && event.target.tagName;
+    if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].indexOf(event.key) >= 0 && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') own();
+  });
   document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && tickerPage.ticker && !guideOpen) closeTickerPage(); });
 }
 
@@ -5449,6 +5572,7 @@ function importResearchText(kind: ResearchKind, ticker: string, text: string): s
   else if (kind === 'dcf') { const parsed = parseDcfDoc(text, ticker); errors = parsed.errors; if (parsed.doc) canonical = dcfDocText(parsed.doc); }
   else { const parsed = parsePromises(text, ticker); errors = parsed.errors; if (parsed.doc) canonical = promisesFileText(parsed.doc); }
   const file = researchFileName(kind, ticker);
+  tickerPage.messageAt = kind === 'promises' ? 'notes' : kind;
   if (!canonical) tickerPage.message = t('research.importFailed', { errors: errors.join('; ') });
   else {
     saveResearch(kind, ticker, canonical);
@@ -5872,17 +5996,24 @@ function onPromiseInput(target: any): void {
   });
 }
 
-/** Loads what the open tab needs (meta.json, the committed research files), then renders again */
-function ensureTickerPageData(ticker: string): boolean {
-  const needsMeta = ['statements', 'charts', 'dcf', 'tam', 'notes'].indexOf(tickerPage.tab) >= 0;
-  const kinds: ResearchKind[] = tickerPage.tab === 'tam' ? ['tam'] : tickerPage.tab === 'notes' ? ['notes', 'promises'] : tickerPage.tab === 'dcf' ? ['dcf'] : [];
-  const missingRepo = kinds.filter(kind => !Object.prototype.hasOwnProperty.call(research.repo[kind], ticker));
-  const missingMeta = needsMeta && !metaCache.has(ticker) && !metaTried.has(ticker);
-  if (!missingRepo.length && !missingMeta) return true;
-  const waits: Array<Promise<unknown>> = missingRepo.map(kind => loadRepoResearch(kind, ticker));
-  if (missingMeta) { metaTried.add(ticker); waits.push(loadMeta(ticker)); }
-  void Promise.all(waits).then(() => { if (tickerPage.ticker === ticker) renderTickerPage(); });
-  return false;
+/** Loads what the panes need (meta.json, the committed research files) at once; the page draws again when they are in */
+function ensureTickerPageData(ticker: string): void {
+  const waits: Array<Promise<unknown>> = [];
+  RESEARCH_KINDS.forEach(kind => {
+    const key = `${ticker} ${kind}`;
+    if (Object.prototype.hasOwnProperty.call(research.repo[kind], ticker) || tickerLoads.has(key)) return;
+    tickerLoads.add(key);
+    waits.push(loadRepoResearch(kind, ticker).catch(() => undefined).then(() => { tickerLoads.delete(key); }));
+  });
+  if (!metaCache.has(ticker) && !metaTried.has(ticker)) { metaTried.add(ticker); waits.push(loadMeta(ticker).catch(() => undefined)); }
+  if (waits.length) void Promise.all(waits).then(() => { if (tickerPage.ticker === ticker) renderTickerPage(); });
+}
+
+/** A pane draws once what it needs is in (a meta.json that failed counts as in: the pane says so) */
+function paneReady(ticker: string, pane: string): boolean {
+  return (PANE_NEEDS[pane] || []).every(part => (part === 'meta'
+    ? metaCache.has(ticker) || (metaTried.has(ticker) && !metaInFlight.has(ticker))
+    : Object.prototype.hasOwnProperty.call(research.repo[part], ticker)));
 }
 
 // ---- signals (plan stage 8): api/stocks/signals.json written by the updater, filtered by date and type, tickers open their page ----
@@ -7385,7 +7516,7 @@ Object.assign(window, { state, render, catalogIds, catalogFilterColumns, detecte
 Object.assign(window, { scr, screener, exportPreset: screener.exportPreset, importPresetText: screener.importPresetText, presetShareUrl: screener.presetShareUrl, presetResults: screener.presetResults, effectivePreset, switchLanguage, applyClear });
 // peers and ticker page hooks (plan stages 6 and 7, stocks-ticker-uitest.ts)
 Object.assign(window, { tickerPage, openTickerPage, closeTickerPage, exportPeers: screener.exportPeers, importPeersText: screener.importPeersText, addSimilarToPeers, makeFilterFromTicker, screenerUniverse });
-Object.assign(window, { renderTickerPage, dcfView, dcfFields, exportResearch, importResearchText, research, metaCache });
+Object.assign(window, { renderTickerPage, dcfView, dcfFields, exportResearch, importResearchText, research, metaCache, tickerSpy });
 Object.defineProperty(window, 'lastSimilar', { get: () => lastSimilar });
 Object.defineProperty(window, 'store', { get: () => store });
 // scoring hooks (plan stage 5)
