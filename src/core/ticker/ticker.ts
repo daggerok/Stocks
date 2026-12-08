@@ -306,3 +306,39 @@ export function embedState(p: { feed: 'loading' | 'loaded' | 'failed'; inFeed: b
   if (p.charts === 'drawn') return 'ready';
   return p.firstPane ? 'ready' : 'loading';
 }
+
+// ---- the end of the page starts over (owner 2026-12-08: "when we r scrolled fully up, first what I want to see is our Chart tab ... or when fully down i want you to switch and start over") ----
+// A deliberate pull past an edge: a wheel gesture that STARTS at the edge (EDGE.gapMs with no wheel before it) and
+// adds up to the threshold, or a touch drag that started at the edge. A fling that only arrives at the edge never fires
+
+export const EDGE = { wheelTop: 120, wheelBottom: 240, touch: 96, gapMs: 200, resetMs: 450 } as const;
+export type Edge = 'top' | 'bottom';
+export type EdgePull = { edge: Edge | null; pull: number; last: number; armed: boolean };
+export const EDGE_START: EdgePull = { edge: null, pull: 0, last: -Infinity, armed: false };
+
+/** one wheel event: the next state, the edge to leave through when the pull is deliberate, and the bar progress 0..1 */
+export function edgeWheel(now: EdgePull, e: { deltaY: number; at: number; atTop: boolean; atBottom: boolean }): { next: EdgePull; fire: Edge | null; progress: number } {
+  const edge: Edge | null = e.deltaY < 0 && e.atTop ? 'top' : e.deltaY > 0 && e.atBottom ? 'bottom' : null;
+  if (!edge) return { next: { edge: null, pull: 0, last: e.at, armed: false }, fire: null, progress: 0 };
+  const amount = Math.abs(e.deltaY);
+  const fresh = e.at - now.last > EDGE.gapMs;
+  let armed: boolean;
+  let pull: number;
+  if (fresh) { armed = true; pull = amount; }
+  else if (now.armed && now.edge === edge) { armed = true; pull = now.pull + amount; }
+  else { armed = false; pull = 0; }
+  const threshold = edge === 'top' ? EDGE.wheelTop : EDGE.wheelBottom;
+  if (armed && pull >= threshold) return { next: { edge, pull: 0, last: e.at, armed: false }, fire: edge, progress: 0 };
+  return { next: { edge, pull, last: e.at, armed }, fire: null, progress: armed ? Math.min(1, pull / threshold) : 0 };
+}
+
+/** a touch drag (dy = current Y minus start Y): top when pulled down from the top, bottom when pulled up from the bottom */
+export function edgeTouch(p: { startAtTop: boolean; startAtBottom: boolean; atTop: boolean; atBottom: boolean; dy: number }): { edge: Edge | null; progress: number } {
+  if (p.startAtTop && p.atTop && p.dy > 0) return { edge: 'top', progress: Math.min(1, p.dy / EDGE.touch) };
+  if (p.startAtBottom && p.atBottom && p.dy < 0) return { edge: 'bottom', progress: Math.min(1, -p.dy / EDGE.touch) };
+  return { edge: null, progress: 0 };
+}
+
+/** the message that asks the parent window (accounts) to show its Chart */
+export type EmbedGo = { source: typeof EMBED_SOURCE; ticker: string; go: 'chart'; from: 'tab' | 'top' | 'bottom' };
+export const embedGo = (ticker: string, from: EmbedGo['from']): EmbedGo => ({ source: EMBED_SOURCE, ticker: ticker.toUpperCase(), go: 'chart', from });

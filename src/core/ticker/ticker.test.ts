@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, embedMessage, embedState, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
 
 // a SEC layer in the meta.json shape: arrays by field, newest first, plus TTM
 const META = {
@@ -108,5 +108,63 @@ describe('ticker', () => {
     // no charts frame: the first pane decides
     expect(embedState({ feed: 'loaded', inFeed: true, charts: 'none', firstPane: false })).toBe('loading');
     expect(embedState({ feed: 'loaded', inFeed: true, charts: 'none', firstPane: true })).toBe('ready');
+  });
+});
+
+describe('edge pull (the end of the page starts over)', () => {
+  const run = (steps: Array<[number, number, 'top' | 'bottom' | 'none']>) => {
+    let now = EDGE_START;
+    return steps.map(([deltaY, at, where]) => {
+      const r = edgeWheel(now, { deltaY, at, atTop: where === 'top', atBottom: where === 'bottom' });
+      now = r.next;
+      return r;
+    });
+  };
+
+  test('bottom, fresh: fires on the third notch', () => {
+    const r = run([[100, 1000, 'bottom'], [100, 1050, 'bottom'], [100, 1100, 'bottom']]);
+    expect(r.map(x => x.fire)).toEqual([null, null, 'bottom']);
+    expect(r[0].progress).toBeCloseTo(100 / 240);
+  });
+
+  test('momentum arriving at the edge never fires, a pull after a gap does', () => {
+    const steps: Array<[number, number, 'top' | 'bottom' | 'none']> = [[100, 0, 'none']];
+    for (let i = 1; i <= 10; i++) steps.push([100, i * 50, 'bottom']);
+    expect(run(steps).some(x => x.fire !== null)).toBe(false);
+    for (let i = 0; i < 3; i++) steps.push([100, 500 + 201 + i * 50, 'bottom']);
+    const r = run(steps);
+    expect(r.slice(0, 11).some(x => x.fire !== null)).toBe(false);
+    expect(r[r.length - 1].fire).toBe('bottom');
+  });
+
+  test('top: two notches of 60 fire', () => {
+    const r = run([[-60, 500, 'top'], [-60, 540, 'top']]);
+    expect(r.map(x => x.fire)).toEqual([null, 'top']);
+  });
+
+  test('reversal resets the pull', () => {
+    const r = run([[100, 1000, 'bottom'], [100, 1050, 'bottom'], [-10, 1100, 'bottom']]);
+    expect(r[2].fire).toBeNull();
+    expect(r[2].next.pull).toBe(0);
+    expect(r[2].progress).toBe(0);
+  });
+
+  test('right after a fire the same gesture does not fire again', () => {
+    const r = run([[100, 1000, 'bottom'], [100, 1050, 'bottom'], [100, 1100, 'bottom'], [100, 1150, 'bottom']]);
+    expect(r.map(x => x.fire)).toEqual([null, null, 'bottom', null]);
+  });
+
+  test('the threshold constants', () => {
+    expect(EDGE).toEqual({ wheelTop: 120, wheelBottom: 240, touch: 96, gapMs: 200, resetMs: 450 });
+  });
+
+  test('edgeTouch needs the drag to start at the edge', () => {
+    expect(edgeTouch({ startAtTop: false, startAtBottom: true, atTop: false, atBottom: true, dy: -96 })).toEqual({ edge: 'bottom', progress: 1 });
+    expect(edgeTouch({ startAtTop: false, startAtBottom: false, atTop: false, atBottom: true, dy: -96 })).toEqual({ edge: null, progress: 0 });
+    expect(edgeTouch({ startAtTop: true, startAtBottom: false, atTop: true, atBottom: false, dy: 48 })).toEqual({ edge: 'top', progress: 0.5 });
+  });
+
+  test('embedGo upper-cases the ticker', () => {
+    expect(embedGo('brk-b', 'bottom')).toEqual({ source: 'stocks-embed', ticker: 'BRK-B', go: 'chart', from: 'bottom' });
   });
 });

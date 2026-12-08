@@ -786,3 +786,13 @@ html:not(.embed) .tp-busy{display:none}
 .ui-chip:has(>.ui-switch:first-child){padding-left:.4375rem}
 @media (prefers-reduced-motion:reduce){.ui-switch,.ui-switch::before{transition:none}}
 /* ui-std switch: end */
+#tp-body{overscroll-behavior:contain}
+.tp-pull-bar{display:block;height:2px;width:calc(var(--tp-pull,0) * 100%);background:#2563eb;border-radius:1px;transition:width .12s linear}
+.tp-card .guide-head{position:relative}
+.tp-top-bar{position:absolute;left:0;bottom:-1px}
+.tp-end{display:flex;flex-direction:column;align-items:center;gap:.5rem;margin-top:1.5rem;padding:1rem 0 .5rem;border-top:1px solid #e2e8f0;text-align:center}
+.tp-end .tp-pull-bar{align-self:stretch}
+.dark .tp-end{border-top-color:#334155}
+@media (prefers-reduced-motion:reduce){.tp-pull-bar{transition:none}}
+.tp-end p{overflow-wrap:anywhere;max-width:100%}
+@media (pointer:coarse){.tp-end .dd-act{min-height:44px;padding-left:1rem;padding-right:1rem}}

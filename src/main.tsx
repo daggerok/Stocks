@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -59,6 +59,8 @@ const THEME_KEY = 'stocks-theme';
 // russian lang on opened modal when our lang is en?"), the saved theme and language are not changed
 const PAGE_QUERY = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 const EMBED = PAGE_QUERY.get('embed') === '1';
+/** inside accounts' deck: the Stocks page may send its parent back to the Chart (?chart=1) */
+const CHART_HOST = EMBED && PAGE_QUERY.get('chart') === '1';
 if (EMBED && PAGE_QUERY.get('lang')) showIn(PAGE_QUERY.get('lang') ?? '');
 const SELECTED_KEY = 'stocks-selected';
 const BLACKLIST_KEY = 'stocks-blacklisted';
@@ -385,6 +387,11 @@ const el = {
   tickerPageTabs: byId('tp-tabs'),
   tickerPageClose: byId('tp-close'),
   tickerPageBody: byId('tp-body'),
+  tickerPageEnd: byId('tp-end'),
+  tickerPageEndText: byId('tp-end-text'),
+  tickerPageEndBtn: byId('tp-end-btn'),
+  tickerPageEndBar: byId('tp-end-bar'),
+  tickerPageTopBar: byId('tp-top-bar'),
   tickerPageContent: byId('tp-content'),
   tickerPageFundamentals: byId('tp-fundamentals'),
   tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
@@ -5321,7 +5328,31 @@ function reportEmbed(): void {
   const key = `${ticker} ${now}`;
   if (key === embedPosted) return;
   embedPosted = key;
-  if (window.parent !== window) window.parent.postMessage(embedMessage(ticker, now), '*'); // a ticker and a state only, nothing private
+  postToParent(embedMessage(ticker, now)); // a ticker and a state only, nothing private
+}
+
+/** the last messages posted to the parent, read by the browser test */
+const embedLog: unknown[] = [];
+function postToParent(message: unknown): void {
+  embedLog.push(message);
+  if (embedLog.length > 20) embedLog.shift();
+  if (window.parent !== window) window.parent.postMessage(message, '*');
+}
+
+/** the end of the page starts over: inside accounts the parent shows its Chart, on the Stocks site the page scrolls to its top */
+function wrapTickerPage(from: 'tab' | 'top' | 'bottom'): void {
+  const ticker = tickerPage.ticker;
+  const body = el.tickerPageBody;
+  el.tickerPageTopBar.style.setProperty('--tp-pull', '0');
+  el.tickerPageEndBar.style.setProperty('--tp-pull', '0');
+  if (CHART_HOST) {
+    if (ticker) postToParent(embedGo(ticker, from));
+    if (from === 'bottom') setTimeout(() => { body.scrollTop = 0; queueTickerSpy(false); }, EDGE.resetMs);
+    return;
+  }
+  if (from !== 'bottom') return;
+  tickerSpy.jump = '';
+  body.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function watchFundamentalsLoad(): void {
@@ -5410,6 +5441,7 @@ function renderTickerPage(): void {
   if (index === undefined || !s) {
     el.tickerPageTabs.innerHTML = '';
     el.tickerPageTabs.dataset.tabs = '';
+    el.tickerPageEnd.hidden = true;
     el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t(state.loading ? 'tp.loading' : 'tp.noStock', { ticker }))}</p>`;
     renderFundamentalsEmbed(false);
     reportEmbed();
@@ -5421,7 +5453,8 @@ function renderTickerPage(): void {
   const tabsKey = `${getLocale()} ${tabs.join(' ')}`;
   if (el.tickerPageTabs.dataset.tabs !== tabsKey) { // drawn again only when they change, so the strip keeps its scroll
     el.tickerPageTabs.dataset.tabs = tabsKey;
-    el.tickerPageTabs.innerHTML = tabs.map(tab => `<button type="button" role="tab" class="tp-pill" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
+    const chartPill = CHART_HOST ? `<button type="button" role="tab" class="tp-pill" data-tp-go="chart" aria-selected="false">${escapeHtml(t('tp.tab.chart'))}</button>` : '';
+    el.tickerPageTabs.innerHTML = chartPill + tabs.map(tab => `<button type="button" role="tab" class="tp-pill" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
   }
   const scroll = el.tickerPageBody.scrollTop;
   const focused: any = document.activeElement;
@@ -5441,6 +5474,9 @@ function renderTickerPage(): void {
     return '';
   };
   el.tickerPageContent.innerHTML = PANE_TABS.map(pane => `<div class="tp-pane" data-tp-pane="${pane}"><h2 class="tp-pane-title">${escapeHtml(t(`tp.tab.${pane}`))}</h2>${paneHtml(pane)}</div>`).join('');
+  el.tickerPageEnd.hidden = false;
+  el.tickerPageEndText.textContent = t(CHART_HOST ? 'tp.end.chart' : 'tp.end.top');
+  el.tickerPageEndBtn.textContent = t(CHART_HOST ? 'tp.end.btn.chart' : 'tp.end.btn.top');
   el.tickerPageBody.scrollTop = scroll;
   if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && typeof again.focus === 'function') again.focus(); }
   queueTickerSpy(true);
@@ -5487,6 +5523,7 @@ function onTickerPageClick(event: any): void {
   const target = event.target;
   if (!target || typeof target.closest !== 'function') return;
   if (target === el.tickerPage) { closeTickerPage(); return; }
+  if (target.closest('[data-tp-go]')) { wrapTickerPage('tab'); return; }
   const tab = target.closest('[data-tp-tab]');
   if (tab) { tickerSpy.jump = tab.dataset.tpTab; markTickerTab(tickerSpy.jump); jumpTickerPage(tickerSpy.jump, true); return; }
   const open = target.closest('[data-tp-open]');
@@ -5494,7 +5531,8 @@ function onTickerPageClick(event: any): void {
   const button = target.closest('[data-tp-act]');
   if (!button) return;
   const act = button.dataset.tpAct;
-  if (act === 'group') { tickerPage.group = button.dataset.value; tickerPage.picked = {}; persistSimilar(); renderTickerPage(); }
+  if (act === 'wrap') wrapTickerPage('bottom');
+  else if (act === 'group') { tickerPage.group = button.dataset.value; tickerPage.picked = {}; persistSimilar(); renderTickerPage(); }
   else if (act === 'add-peers') addSimilarToPeers();
   else if (act === 'make-filter') makeFilterFromTicker();
   else if (act === 'usd') { tickerPage.usd = !tickerPage.usd; renderTickerPage(); }
@@ -5528,6 +5566,48 @@ function onTickerPageChange(event: any): void {
   }
 }
 
+/** a deliberate pull past the top (inside accounts only) or the end of the page; the bars grow with the pull */
+function bindEdgePull(): void {
+  const body = el.tickerPageBody;
+  const bars = { top: el.tickerPageTopBar, bottom: el.tickerPageEndBar };
+  const setBar = (edge: 'top' | 'bottom' | null, progress: number) => {
+    bars.top.style.setProperty('--tp-pull', String(edge === 'top' ? progress : 0));
+    bars.bottom.style.setProperty('--tp-pull', String(edge === 'bottom' ? progress : 0));
+  };
+  const atTop = () => CHART_HOST && body.scrollTop <= 0;
+  const atBottom = () => body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
+  let pull: EdgePull = EDGE_START;
+  body.addEventListener('wheel', (event: any) => {
+    if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const target = event.target;
+    if (target && typeof target.closest === 'function' && target.closest('textarea, select, .scr-table-wrap')) return;
+    const active: any = document.activeElement;
+    if (active && ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(active.tagName) >= 0) return;
+    const result = edgeWheel(pull, { deltaY: event.deltaY, at: event.timeStamp, atTop: atTop(), atBottom: atBottom() });
+    pull = result.next;
+    setBar(result.next.edge, result.progress);
+    if (result.fire) wrapTickerPage(result.fire);
+  }, { passive: true });
+  let start: { y: number; top: boolean; bottom: boolean } | null = null;
+  body.addEventListener('touchstart', (event: any) => {
+    const touch = event.touches && event.touches[0];
+    start = touch ? { y: touch.clientY, top: atTop(), bottom: atBottom() } : null;
+  }, { passive: true });
+  const touchState = (event: any) => {
+    const touch = event.touches && event.touches[0] ? event.touches[0] : event.changedTouches && event.changedTouches[0];
+    if (!start || !touch) return { edge: null, progress: 0 };
+    return edgeTouch({ startAtTop: start.top, startAtBottom: start.bottom, atTop: atTop(), atBottom: atBottom(), dy: touch.clientY - start.y });
+  };
+  body.addEventListener('touchmove', (event: any) => { const r = touchState(event); setBar(r.edge, r.progress); }, { passive: true });
+  body.addEventListener('touchend', (event: any) => {
+    const r = touchState(event);
+    start = null;
+    setBar(null, 0);
+    if (r.edge && r.progress >= 1) wrapTickerPage(r.edge);
+  }, { passive: true });
+  body.addEventListener('touchcancel', () => { start = null; setBar(null, 0); }, { passive: true });
+}
+
 function bindTickerPageEvents(): void {
   el.tickerPage.addEventListener('click', onTickerPageClick);
   el.tickerPage.addEventListener('change', onTickerPageChange);
@@ -5536,6 +5616,7 @@ function bindTickerPageEvents(): void {
   el.tickerPageClose.addEventListener('click', closeTickerPage);
   watchFundamentalsLoad();
   el.tickerPageBody.addEventListener('scroll', () => queueTickerSpy(false), { passive: true });
+  bindEdgePull();
   const own = () => { tickerSpy.jump = ''; };
   ['wheel', 'touchstart', 'pointerdown'].forEach(type => el.tickerPageBody.addEventListener(type, own, { passive: true }));
   el.tickerPage.addEventListener('keydown', (event: any) => {
@@ -7617,7 +7698,7 @@ Object.assign(window, { state, render, catalogIds, catalogFilterColumns, detecte
 Object.assign(window, { scr, screener, exportPreset: screener.exportPreset, importPresetText: screener.importPresetText, presetShareUrl: screener.presetShareUrl, presetResults: screener.presetResults, effectivePreset, switchLanguage, applyClear });
 // peers and ticker page hooks (plan stages 6 and 7, stocks-ticker-uitest.ts)
 Object.assign(window, { tickerPage, openTickerPage, closeTickerPage, exportPeers: screener.exportPeers, importPeersText: screener.importPeersText, addSimilarToPeers, makeFilterFromTicker, screenerUniverse });
-Object.assign(window, { renderTickerPage, dcfView, dcfFields, exportResearch, importResearchText, research, metaCache, tickerSpy });
+Object.assign(window, { embedLog, wrapTickerPage, renderTickerPage, dcfView, dcfFields, exportResearch, importResearchText, research, metaCache, tickerSpy });
 Object.defineProperty(window, 'lastSimilar', { get: () => lastSimilar });
 Object.defineProperty(window, 'store', { get: () => store });
 // scoring hooks (plan stage 5)
