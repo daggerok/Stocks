@@ -1,6 +1,8 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, statementTable, yoyChange } from '.';
+import { en } from '../i18n/en';
+import { ru } from '../i18n/ru';
 
 // a SEC layer in the meta.json shape: arrays by field, newest first, plus TTM
 const META = {
@@ -167,4 +169,15 @@ describe('edge pull (the end of the page starts over)', () => {
   test('embedGo upper-cases the ticker', () => {
     expect(embedGo('brk-b', 'bottom')).toEqual({ source: 'stocks-embed', ticker: 'BRK-B', go: 'chart', from: 'bottom' });
   });
+});
+
+test('splitUnit: the unit after the last comma', () => {
+  expect(splitUnit('FCF (TTM), $B')).toEqual({ name: 'FCF (TTM)', unit: '$B' });
+  expect(splitUnit('Growth, years 1-5, %')).toEqual({ name: 'Growth, years 1-5', unit: '%' });
+  expect(splitUnit('FCF (TTM), $ млрд').unit).toBe('$ млрд');
+  expect(splitUnit('Market growth, % a year').unit).toBe('% a year');
+  expect(splitUnit('FCF flow base').unit).toBe('');
+  expect(splitUnit('A, a tail far too long to be a unit').unit).toBe('');
+  const keys = ['dcf.g1', 'dcf.g2', 'dcf.wacc', 'dcf.tg', 'dcf.fcfBase', 'dcf.epsBase', 'dcf.epsOperatingBase', 'dcf.netDebt', 'dcf.claims', 'dcf.shares', 'tam.size', 'tam.growth', 'tam.years', 'tam.share.low', 'tam.share.mid', 'tam.share.high'];
+  for (const dict of [en, ru] as Array<Record<string, string>>) for (const key of keys) expect(splitUnit(dict[key]).unit, key).not.toBe('');
 });

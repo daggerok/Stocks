@@ -342,3 +342,12 @@ export function edgeTouch(p: { startAtTop: boolean; startAtBottom: boolean; atTo
 /** the message that asks the parent window (accounts) to show its Chart */
 export type EmbedGo = { source: typeof EMBED_SOURCE; ticker: string; go: 'chart'; from: 'tab' | 'top' | 'bottom' };
 export const embedGo = (ticker: string, from: EmbedGo['from']): EmbedGo => ({ source: EMBED_SOURCE, ticker: ticker.toUpperCase(), go: 'chart', from });
+
+/** The unit after the last ', ' of a field label ('FCF (TTM), $B' -> name 'FCF (TTM)', unit '$B'); no comma or a tail over 10 chars -> no unit */
+export function splitUnit(label: string): { name: string; unit: string } {
+  const at = label.lastIndexOf(', ');
+  if (at < 0) return { name: label, unit: '' };
+  const unit = label.slice(at + 2);
+  if (unit.length > 10) return { name: label, unit: '' };
+  return { name: label.slice(0, at), unit };
+}

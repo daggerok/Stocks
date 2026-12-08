@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -5389,7 +5389,7 @@ function similarTabHtml(ticker: string, index: number): string {
   const seg = config.groups.map(g => ({ id: g.id, label: pick(g.title) })).concat([{ id: 'custom', label: t('similar.custom') }])
     .map(item => `<button type="button" class="tp-pill" data-tp-act="group" data-value="${item.id}" aria-pressed="${tickerPage.group === item.id}">${escapeHtml(item.label)}</button>`).join('');
   const custom = tickerPage.group === 'custom'
-    ? `<input type="text" id="tp-custom" class="scr-input tp-custom" list="tp-metric-list" value="${escapeHtml(tickerPage.custom.join(', '))}" placeholder="${escapeHtml(t('similar.custom.placeholder'))}" title="${escapeHtml(t('similar.custom.tip'))}" aria-label="${escapeHtml(t('similar.custom'))}" />
+    ? `<input type="text" id="tp-custom" class="ui-input ui-sm tp-custom" list="tp-metric-list" value="${escapeHtml(tickerPage.custom.join(', '))}" placeholder="${escapeHtml(t('similar.custom.placeholder'))}" title="${escapeHtml(t('similar.custom.tip'))}" aria-label="${escapeHtml(t('similar.custom'))}" />
        <datalist id="tp-metric-list">${REGISTRY.metrics.filter(isNumericMetric).map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(pick(m.name))}</option>`).join('')}</datalist>`
     : '';
   const scopeText = result.scope === 'sector'
@@ -5410,8 +5410,8 @@ function similarTabHtml(ticker: string, index: number): string {
     </tr>`).join('');
   const names = Object.keys(scr.peers).sort();
   const inGroups = groupsOf(scr.peers, ticker);
-  const groupSelect = `<select id="tp-peer-group" class="scr-input" aria-label="${escapeHtml(t('similar.addTo'))}">${names.map(name => optionHtml(name, name, inGroups.indexOf(name) >= 0 && inGroups[0] === name)).join('')}${optionHtml('', t('similar.groupNew'), !names.length)}</select>
-    <input type="text" id="tp-peer-name" class="scr-input" placeholder="${escapeHtml(t('similar.groupName'))}" aria-label="${escapeHtml(t('similar.groupName'))}" value="${escapeHtml(names.length ? '' : `${ticker} peers`)}" />`;
+  const groupSelect = `<select id="tp-peer-group" class="ui-input ui-sm" aria-label="${escapeHtml(t('similar.addTo'))}">${names.map(name => optionHtml(name, name, inGroups.indexOf(name) >= 0 && inGroups[0] === name)).join('')}${optionHtml('', t('similar.groupNew'), !names.length)}</select>
+    <input type="text" id="tp-peer-name" class="ui-input ui-sm" placeholder="${escapeHtml(t('similar.groupName'))}" aria-label="${escapeHtml(t('similar.groupName'))}" value="${escapeHtml(names.length ? '' : `${ticker} peers`)}" />`;
   const pct = Math.round(config.tolerance * 100);
   return `<section class="tp-section" data-tp-section="similar">
     <div class="tp-row"><h3>${escapeHtml(t('similar.title', { ticker }))}</h3>
@@ -5964,9 +5964,17 @@ function dcfView(ticker: string): { fcf: DcfResult; eps: DcfResult; scenarios: R
   return { fcf, eps, scenarios, price: numberOrNull(s.raw[id].price), gap: valueGap(per(fcf), per(eps)) };
 }
 
+// one field of the ticker page: label above, control with its unit inside (ui-style-spec 2.2); the label text is escaped here, the control is ready markup
+function fieldHtml(o: { label: string; control: string; unit?: string; wide?: boolean; long?: boolean }): string {
+  const label = escapeHtml(o.label);
+  return `<label class="tp-fld${o.wide ? ' tp-fld-wide' : ''}"><span class="tp-fld-label${o.long ? ' tp-fld-q' : ''}" title="${label}">${label}</span><span class="tp-fld-box">${o.control}${o.unit ? `<span class="tp-fld-unit" aria-hidden="true">${escapeHtml(o.unit)}</span>` : ''}</span></label>`;
+}
+
 function dcfNumberInput(field: string, value: number | null, label: string, scale: number, step: string): string {
   const shown = value === null ? '' : String(Number((value / scale).toPrecision(10)));
-  return `<label class="tp-field"><span>${escapeHtml(label)}</span><input type="number" step="${step}" class="scr-input scr-num" data-dcf="${field}" data-scale="${scale}" value="${escapeHtml(shown)}" /></label>`;
+  const { name, unit } = splitUnit(label);
+  const control = `<input type="number" inputmode="decimal" step="${step}" class="ui-input" data-dcf="${field}" data-scale="${scale}" value="${escapeHtml(shown)}" aria-label="${escapeHtml(label)}" style="--tp-unit:${unit.length}ch" />`;
+  return fieldHtml({ label: name, control, unit });
 }
 
 function dcfResultHtml(r: DcfResult, price: number | null, kind: 'fcf' | 'eps', title: string): string {
@@ -6010,17 +6018,22 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
     <div class="tp-row"><h3>${escapeHtml(t('dcf.title'))}</h3><button type="button" class="dd-act" data-tp-act="dcf-reset">${escapeHtml(t('dcf.reset'))}</button>${researchToolsHtml('dcf', ticker)}</div>
     <p class="scr-muted">${escapeHtml(t('dcf.basis', { basis: feed.basis }))}${feed.foreign ? ` · ${escapeHtml(t('dcf.foreign'))}` : ''}</p>
     <p class="scr-muted" id="tp-eps-operating">${escapeHtml(feed.epsOperating === null ? t('dcf.epsOperating.none') : t('dcf.epsOperating.info', { value: `$${cents(feed.epsOperating).toFixed(2)}`, tax: pct(feed.taxRate), reported: feed.eps === null ? DASH : `$${cents(feed.eps).toFixed(2)}` }))}</p>
-    <div class="tp-fields">
-      ${dcfNumberInput('g1', fields.g1, t('dcf.g1'), 1, 'any')}${dcfNumberInput('g2', fields.g2, t('dcf.g2'), 1, 'any')}
-      ${dcfNumberInput('wacc', fields.wacc, t('dcf.wacc'), 1, 'any')}${dcfNumberInput('terminalGrowth', fields.terminalGrowth, t('dcf.tg'), 1, 'any')}
-      <label class="tp-field"><span>${escapeHtml(t('dcf.fcfSource'))}</span><select class="scr-input" data-dcf="fcfSource" title="${escapeHtml(t('dcf.fcfSource.tip'))}">${FCF_SOURCES.map(src => optionHtml(src, t(`dcf.fcfSource.${src}`), fields.fcfSource === src)).join('')}</select></label>
-      ${dcfNumberInput('fcf', fields.fcf, t('dcf.fcfBase'), 1e9, 'any')}${dcfNumberInput('netDebt', fields.netDebt, t('dcf.netDebt'), 1e9, 'any')}${dcfNumberInput('claims', fields.claims, t('dcf.claims'), 1e9, 'any')}
-      ${dcfNumberInput('shares', fields.shares, t('dcf.shares'), 1e6, 'any')}
-      <label class="tp-field"><span>${escapeHtml(t('dcf.epsSource'))}</span><select class="scr-input" data-dcf="epsSource" title="${escapeHtml(t('dcf.epsSource.tip'))}">${EPS_SOURCES.map(src => optionHtml(src, t(`dcf.epsSource.${src}`), fields.epsSource === src)).join('')}</select></label>
-      ${fields.epsSource === 'operating' ? dcfNumberInput('epsOperating', fields.epsOperating, t('dcf.epsOperatingBase'), 1, 'any') : dcfNumberInput('eps', fields.eps, t('dcf.epsBase'), 1, 'any')}
+    <div class="tp-form" data-tp-form="dcf">
+      <div class="tp-group" role="group" aria-labelledby="tp-g-dcf-growth" data-tp-group="growth"><div class="tp-group-title" id="tp-g-dcf-growth">${escapeHtml(t('dcf.group.growth'))}</div><div class="tp-fields">
+        ${dcfNumberInput('g1', fields.g1, t('dcf.g1'), 1, 'any')}${dcfNumberInput('g2', fields.g2, t('dcf.g2'), 1, 'any')}${dcfNumberInput('wacc', fields.wacc, t('dcf.wacc'), 1, 'any')}${dcfNumberInput('terminalGrowth', fields.terminalGrowth, t('dcf.tg'), 1, 'any')}
+      </div></div>
+      <div class="tp-group" role="group" aria-labelledby="tp-g-dcf-fcf" data-tp-group="fcf"><div class="tp-group-title" id="tp-g-dcf-fcf">${escapeHtml(t('dcf.group.fcf'))}</div><div class="tp-fields">
+        ${fieldHtml({ label: t('dcf.fcfSource'), control: `<select class="ui-input" data-dcf="fcfSource" title="${escapeHtml(t('dcf.fcfSource.tip'))}">${FCF_SOURCES.map(src => optionHtml(src, t(`dcf.fcfSource.${src}`), fields.fcfSource === src)).join('')}</select>` })}
+        ${dcfNumberInput('fcf', fields.fcf, t('dcf.fcfBase'), 1e9, 'any')}${dcfNumberInput('netDebt', fields.netDebt, t('dcf.netDebt'), 1e9, 'any')}${dcfNumberInput('claims', fields.claims, t('dcf.claims'), 1e9, 'any')}${dcfNumberInput('shares', fields.shares, t('dcf.shares'), 1e6, 'any')}
+      </div></div>
+      <div class="tp-group" role="group" aria-labelledby="tp-g-dcf-eps" data-tp-group="eps"><div class="tp-group-title" id="tp-g-dcf-eps">${escapeHtml(t('dcf.group.eps'))}</div><div class="tp-fields">
+        ${fieldHtml({ label: t('dcf.epsSource'), control: `<select class="ui-input" data-dcf="epsSource" title="${escapeHtml(t('dcf.epsSource.tip'))}">${EPS_SOURCES.map(src => optionHtml(src, t(`dcf.epsSource.${src}`), fields.epsSource === src)).join('')}</select>` })}
+        ${fields.epsSource === 'operating' ? dcfNumberInput('epsOperating', fields.epsOperating, t('dcf.epsOperatingBase'), 1, 'any') : dcfNumberInput('eps', fields.eps, t('dcf.epsBase'), 1, 'any')}
+      </div></div>
     </div>
     ${sbcChip}
     <p class="scr-muted" id="tp-capex">${escapeHtml(t('dcf.capex', { revenue: pct(feed.capexToRevenue), cfo: pct(feed.capexToCfo) }))}</p>
+    <div class="tp-group-title">${escapeHtml(t('dcf.group.results'))}</div>
     <div class="tp-dcf">${dcfResultHtml(view.fcf, price, 'fcf', t('dcf.flow.fcf'))}${dcfResultHtml(view.eps, price, 'eps', epsFlowTitle)}</div>
     ${gap}
     <h4 title="${escapeHtml(t('dcf.scenario.tip'))}">${escapeHtml(t('dcf.scenarios'))}</h4>
@@ -6057,15 +6070,25 @@ function tamTabHtml(ticker: string, meta: any): string {
   const doc = tamDoc(ticker);
   const revenueNow = (() => { const table = statementTable(meta, { years: 1, usd: true }); return table.values.revenue ? table.values.revenue[0] : null; })();
   const result = tamScenarios(doc, revenueNow);
-  const input = (field: string, value: unknown, label: string, type = 'number', scale = 1) => `<label class="tp-field"><span>${escapeHtml(label)}</span><input type="${type}" ${type === 'number' ? 'step="any"' : ''} class="scr-input${type === 'number' ? ' scr-num' : ''}" data-tam="${field}" data-scale="${scale}" value="${escapeHtml(value === null || value === undefined ? '' : type === 'number' ? String(Number((Number(value) / scale).toPrecision(10))) : String(value))}" /></label>`;
+  const input = (field: string, value: unknown, label: string, type = 'number', scale = 1, wide = false) => {
+    const { name, unit } = type === 'number' ? splitUnit(label) : { name: label, unit: '' };
+    const shown = escapeHtml(value === null || value === undefined ? '' : type === 'number' ? String(Number((Number(value) / scale).toPrecision(10))) : String(value));
+    const control = `<input type="${type}" ${type === 'number' ? 'inputmode="decimal" step="any"' : ''} class="ui-input" data-tam="${field}" data-scale="${scale}" value="${shown}" aria-label="${escapeHtml(label)}"${unit ? ` style="--tp-unit:${unit.length}ch"` : ''} />`;
+    return fieldHtml({ label: name, control, unit, wide });
+  };
   const rows = TAM_SCENARIOS.map(name => `<tr data-tam-row="${name}"><td>${escapeHtml(t(`tam.${name}`))}</td><td class="tp-num">${doc.share[name] === null ? DASH : `${doc.share[name]}%`}</td><td class="tp-num">${formatMoney(result[name].revenue)}</td><td class="tp-num">${result[name].cagr === null ? DASH : `${result[name].cagr.toFixed(1)}%`}</td></tr>`).join('');
   return `<section class="tp-section" data-tp-section="tam">
     <div class="tp-row"><h3>${escapeHtml(t('tam.title'))}</h3>${researchToolsHtml('tam', ticker)}</div>
-    <div class="tp-fields">
-      ${input('market', doc.market, t('tam.market'), 'text')}${input('asOf', doc.asOf, t('tam.asOf'), 'date')}
-      ${input('size', doc.size, t('tam.size'), 'number', 1e9)}${input('growth', doc.growth, t('tam.growth'))}${input('years', doc.years, t('tam.years'))}
-      ${input('low', doc.share.low, t('tam.share.low'))}${input('mid', doc.share.mid, t('tam.share.mid'))}${input('high', doc.share.high, t('tam.share.high'))}
-      ${input('source', doc.source, t('tam.source'), 'text')}
+    <div class="tp-form" data-tp-form="tam">
+      <div class="tp-group" role="group" aria-labelledby="tp-g-tam-market" data-tp-group="market"><div class="tp-group-title" id="tp-g-tam-market">${escapeHtml(t('tam.group.market'))}</div><div class="tp-fields">
+        ${input('market', doc.market, t('tam.market'), 'text', 1, true)}${input('asOf', doc.asOf, t('tam.asOf'), 'date')}${input('source', doc.source, t('tam.source'), 'text', 1, true)}
+      </div></div>
+      <div class="tp-group" role="group" aria-labelledby="tp-g-tam-size" data-tp-group="size"><div class="tp-group-title" id="tp-g-tam-size">${escapeHtml(t('tam.group.size'))}</div><div class="tp-fields">
+        ${input('size', doc.size, t('tam.size'), 'number', 1e9)}${input('growth', doc.growth, t('tam.growth'))}${input('years', doc.years, t('tam.years'))}
+      </div></div>
+      <div class="tp-group" role="group" aria-labelledby="tp-g-tam-share" data-tp-group="share"><div class="tp-group-title" id="tp-g-tam-share">${escapeHtml(t('tam.group.share'))}</div><div class="tp-fields">
+        ${input('low', doc.share.low, t('tam.share.low'))}${input('mid', doc.share.mid, t('tam.share.mid'))}${input('high', doc.share.high, t('tam.share.high'))}
+      </div></div>
     </div>
     <p class="scr-muted">${escapeHtml(t('tam.atHorizon', { years: doc.years }))}: <strong>${formatMoney(result.tamAtHorizon)}</strong></p>
     <table class="scr-conds tp-table" id="tp-tam-table"><thead><tr><th>${escapeHtml(t('tam.scenario'))}</th><th class="tp-num">%</th><th class="tp-num">${escapeHtml(t('tam.revenue'))}</th><th class="tp-num">${escapeHtml(t('tam.cagr', { revenue: formatMoney(revenueNow) }))}</th></tr></thead><tbody>${rows}</tbody></table>
@@ -6094,15 +6117,17 @@ function onTamInput(target: any): void {
 function notesTabHtml(ticker: string, meta: any): string {
   const doc = notesDoc(ticker);
   const locale = getLocale();
-  const area = (field: string, value: string, label: string, rows: number) => `<label class="tp-note"><span>${escapeHtml(label)}</span><textarea class="scr-input" rows="${rows}" data-notes="${field}">${escapeHtml(value)}</textarea></label>`;
+  const area = (field: string, value: string, label: string, rows: number) => fieldHtml({ label, long: true, wide: true, control: `<textarea class="ui-input" rows="${rows}" style="--tp-rows:${rows}" data-notes="${field}">${escapeHtml(value)}</textarea>` });
   const questions = RESEARCH_QUESTIONS.map((q, i) => area(`q${i}`, doc.answers[i] || '', `${i + 1}. ${pick(q, locale)}`, 2)).join('');
   return `<section class="tp-section" data-tp-section="notes">
     <div class="tp-row"><h3>${escapeHtml(t('notes.title'))}</h3>${researchToolsHtml('notes', ticker)}</div>
-    <div class="tp-row"><label class="tp-field"><span>${escapeHtml(t('notes.date'))}</span><input type="date" class="scr-input" data-notes="date" value="${escapeHtml(doc.thesisDate)}" /></label></div>
+    <div class="tp-notes">
+    <div class="tp-fields">${fieldHtml({ label: t('notes.date'), control: `<input type="date" class="ui-input" data-notes="date" value="${escapeHtml(doc.thesisDate)}" />` })}</div>
     ${area('thesis', doc.thesis, t('notes.thesis'), 4)}
     <h4 id="tp-checklist">${escapeHtml(t('notes.checklist', { filled: notesFilled(doc) }))}</h4>
     ${questions}
     ${area('notes', doc.notes, t('notes.notes'), 3)}
+    </div>
   </section>
   ${promisesHtml(ticker, meta)}`;
 }
@@ -6136,12 +6161,12 @@ function promiseCheckText(item: PromiseItem, meta: any): string {
 function promisesHtml(ticker: string, meta: any): string {
   const doc = promisesDoc(ticker);
   const rows = doc.items.map((item, i) => `<tr data-promise="${i}">
-      <td><select class="scr-input" data-promise-field="kind" data-pi="${i}">${PROMISE_KINDS.map(k => optionHtml(k, t(`promises.kind.${k}`), item.kind === k)).join('')}</select></td>
-      <td><input type="text" class="scr-input tp-promise-text" data-promise-field="text" data-pi="${i}" value="${escapeHtml(item.text)}" /></td>
-      <td><input type="date" class="scr-input" data-promise-field="announced" data-pi="${i}" value="${escapeHtml(item.announced)}" /></td>
-      <td><input type="date" class="scr-input" data-promise-field="deadline" data-pi="${i}" value="${escapeHtml(item.deadline)}" /></td>
-      <td><input type="number" step="any" class="scr-input scr-num" data-promise-field="amount" data-pi="${i}" value="${item.amount === null ? '' : escapeHtml(String(Number((item.amount / 1e9).toPrecision(10))))}" /></td>
-      <td><select class="scr-input" data-promise-field="status" data-pi="${i}">${PROMISE_STATUSES.map(st => optionHtml(st, t(`promises.status.${st}`), item.status === st)).join('')}</select></td>
+      <td><select class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.kind'))}" data-promise-field="kind" data-pi="${i}">${PROMISE_KINDS.map(k => optionHtml(k, t(`promises.kind.${k}`), item.kind === k)).join('')}</select></td>
+      <td><input type="text" class="ui-input ui-sm tp-promise-text" aria-label="${escapeHtml(t('promises.text'))}" data-promise-field="text" data-pi="${i}" value="${escapeHtml(item.text)}" /></td>
+      <td><input type="date" class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.announced'))}" data-promise-field="announced" data-pi="${i}" value="${escapeHtml(item.announced)}" /></td>
+      <td><input type="date" class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.deadline'))}" data-promise-field="deadline" data-pi="${i}" value="${escapeHtml(item.deadline)}" /></td>
+      <td><input type="number" inputmode="decimal" step="any" class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.amount'))}" data-promise-field="amount" data-pi="${i}" value="${item.amount === null ? '' : escapeHtml(String(Number((item.amount / 1e9).toPrecision(10))))}" /></td>
+      <td><select class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.status'))}" data-promise-field="status" data-pi="${i}">${PROMISE_STATUSES.map(st => optionHtml(st, t(`promises.status.${st}`), item.status === st)).join('')}</select></td>
       <td class="tp-diff" data-promise-check="${i}">${escapeHtml(promiseCheckText(item, meta))}</td>
       <td><button type="button" class="scr-x" data-tp-act="promise-remove" data-pi="${i}" title="${escapeHtml(t('promises.remove'))}" aria-label="${escapeHtml(t('promises.remove'))}">✕</button></td>
     </tr>`).join('');
