@@ -425,6 +425,11 @@ html.embed main,html.embed footer{display:none}
 html.embed #ticker-page{padding:0;background:transparent}
 html.embed .tp-card{width:100%;border:0;border-radius:0;box-shadow:none}
 html.embed #tp-close{display:none}
+/* the embed's own spinner (owner 2026-12-08: "we dont know if it was loading or there are no data"): over the whole card, opaque, never outside embed mode */
+html.embed .tp-card{position:relative}
+.tp-busy{background:#fff;font-size:.875rem}
+html.dark .tp-busy{background:#0f172a}
+html:not(.embed) .tp-busy{display:none}
 .tp-tabs{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
 .tp-tabs button{font-size:.8125rem;font-weight:500;padding:.3rem .65rem;border-radius:9999px;border:1px solid #e2e8f0;background:#fff;color:#475569;cursor:pointer;white-space:nowrap}
 .tp-tabs button[aria-selected="true"]{background:#2563eb;border-color:#2563eb;color:#fff}

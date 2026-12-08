@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -389,6 +389,8 @@ const el = {
   tickerPageFundamentals: byId('tp-fundamentals'),
   tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
   tickerPageFundamentalsFrame: byId('tp-fundamentals-frame'),
+  tickerPageBusy: byId('tp-busy'),
+  tickerPageBusyLabel: byId('tp-busy-label'),
 };
 
 type AppState = {
@@ -466,6 +468,7 @@ let store: Store | null = null;
 let storeVersion = 0;
 let generatedAt = '';
 let usingRemote = false;
+let feedFailed = false; // the stock feed could not be read and no cached copy stood in (embed mode reports it as an error)
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 let catalogChunkSig = '';
@@ -1621,6 +1624,7 @@ async function loadCatalog(): Promise<void> {
     el.loadWarning.textContent = hasCache ? L('showing cached data') : L('feed unavailable');
     el.loadWarning.title = message;
     if (!hasCache) {
+      feedFailed = true;
       state.loading = false;
       el.tickerCount.textContent = L('Error');
       el.tableBody.innerHTML = `<tr><td colspan="10" class="py-12 text-center text-rose-500 dark:text-rose-300">${escapeHtml(L('Unable to load the stock feed: {message}. Serve this folder (bunx serve . -p 1234) after running ./scripts/update-data.ts, or open the published site.', { message }))}</td></tr>`;
@@ -1628,6 +1632,7 @@ async function loadCatalog(): Promise<void> {
   }
   state.loading = false;
   if (!store) onStoreChanged();
+  reportEmbed();
   renderLoadProgress();
   renderSubtitle();
   await fontsReady; // the rows are laid out once, with the final font metrics
@@ -5171,7 +5176,7 @@ function queueTickerSpy(relayout: boolean): void {
 // until the embedded page reports its height (no white while it loads, owner 2026-12-04), and goes away with its tabs for
 // a company the published cache does not hold or the embedded page says it has no data for. head=0: no company header,
 // the page head above already names it
-const fundamentalsEmbed: { tickers: Set<string> | null; asked: boolean; missing: Record<string, boolean>; src: string } = { tickers: null, asked: false, missing: {}, src: '' };
+const fundamentalsEmbed: { tickers: Set<string> | null; asked: boolean; missing: Record<string, boolean>; gaveUp: Record<string, boolean>; src: string } = { tickers: null, asked: false, missing: {}, gaveUp: {}, src: '' };
 
 function askFundamentalsTickers(): void {
   if (fundamentalsEmbed.asked) return;
@@ -5228,6 +5233,7 @@ window.addEventListener('message', event => {
     frame.style.opacity = '1';
     el.tickerPageFundamentalsLoading.hidden = true;
     if (below && !tickerSpy.jump) body.scrollTop += message.height - rect.height;
+    reportEmbed();
   } else if (message.kind === 'sections') {
     tickerSpy.tops = message.tops;
   } else {
@@ -5240,6 +5246,48 @@ window.addEventListener('message', event => {
   }
   queueTickerSpy(true);
 });
+
+// ---- embed mode: how the loading goes, for the window around the frame and on the page itself ----
+// owner 2026-12-08: "it would be nice to show a spinner ... now it can appears and we dont know if it was loading or there
+// are no data". Each change goes to the parent as { source: 'stocks-embed', ticker, state } (core/ticker embedMessage) and
+// the page shows its own spinner until the first section has its data, so the frame alone is clear too. The SEC charts
+// frame that has not reported its height 15 s after it loaded counts as absent, so the spinner never stays for good
+const EMBED_GIVE_UP_MS = 15000;
+let embedPosted = '';
+
+function tickerPageEmbedState(ticker: string): EmbedState {
+  const s = store;
+  const inFeed = !!(s && s.keyIndex.has(ticker));
+  const drawn = el.tickerPageFundamentalsFrame.style.opacity === '1';
+  const charts = fundamentalsEmbed.tickers === null ? 'unknown' : !fundamentalsShown() || fundamentalsEmbed.gaveUp[ticker] ? 'none' : drawn ? 'drawn' : 'loading';
+  return embedState({ feed: state.loading ? 'loading' : feedFailed ? 'failed' : 'loaded', inFeed, charts, firstPane: paneReady(ticker, PANE_TABS[0]) });
+}
+
+function reportEmbed(): void {
+  const ticker = tickerPage.ticker;
+  if (!EMBED || !ticker) return;
+  const now = tickerPageEmbedState(ticker);
+  el.tickerPageBusy.hidden = now !== 'loading';
+  el.tickerPageBusyLabel.textContent = t('tp.loading', { ticker });
+  const key = `${ticker} ${now}`;
+  if (key === embedPosted) return;
+  embedPosted = key;
+  if (window.parent !== window) window.parent.postMessage(embedMessage(ticker, now), '*'); // a ticker and a state only, nothing private
+}
+
+function watchFundamentalsLoad(): void {
+  if (!EMBED) return;
+  el.tickerPageFundamentalsFrame.addEventListener('load', () => {
+    const src = fundamentalsEmbed.src;
+    const ticker = tickerPage.ticker;
+    if (!src || !ticker) return;
+    setTimeout(() => {
+      if (fundamentalsEmbed.src !== src || el.tickerPageFundamentalsFrame.style.opacity === '1') return;
+      fundamentalsEmbed.gaveUp[ticker] = true;
+      reportEmbed();
+    }, EMBED_GIVE_UP_MS);
+  });
+}
 
 function closeTickerPage(): void {
   if (EMBED) return;
@@ -5313,8 +5361,9 @@ function renderTickerPage(): void {
   if (index === undefined || !s) {
     el.tickerPageTabs.innerHTML = '';
     el.tickerPageTabs.dataset.tabs = '';
-    el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t('tp.noStock', { ticker }))}</p>`;
+    el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t(state.loading ? 'tp.loading' : 'tp.noStock', { ticker }))}</p>`;
     renderFundamentalsEmbed(false);
+    reportEmbed();
     return;
   }
   renderFundamentalsEmbed(true);
@@ -5346,6 +5395,7 @@ function renderTickerPage(): void {
   el.tickerPageBody.scrollTop = scroll;
   if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && typeof again.focus === 'function') again.focus(); }
   queueTickerSpy(true);
+  reportEmbed();
 }
 
 /** Adds X and the picked hits to the chosen group, or to a new group named in the input */
@@ -5435,6 +5485,7 @@ function bindTickerPageEvents(): void {
   // notes are saved while typing (no re-render, the caret stays); every other field on change
   el.tickerPage.addEventListener('input', (event: any) => { const target = event.target; if (target && target.dataset && target.dataset.notes && target.tagName === 'TEXTAREA') onNotesInput(target, false); });
   el.tickerPageClose.addEventListener('click', closeTickerPage);
+  watchFundamentalsLoad();
   el.tickerPageBody.addEventListener('scroll', () => queueTickerSpy(false), { passive: true });
   const own = () => { tickerSpy.jump = ''; };
   ['wheel', 'touchstart', 'pointerdown'].forEach(type => el.tickerPageBody.addEventListener(type, own, { passive: true }));
@@ -6976,6 +7027,8 @@ function init(): void {
   void loadCatalog().then(() => { if (membersFilter) void loadSectors(); }).catch(error => {
     const message = error instanceof Error ? error.message : String(error);
     state.loading = false;
+    feedFailed = !store;
+    reportEmbed();
     busyCount = 0;
     el.busyOverlay.hidden = true;
     el.tickerCount.textContent = 'Error';
