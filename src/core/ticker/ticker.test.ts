@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, embedMessage, embedState, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
 
 // a SEC layer in the meta.json shape: arrays by field, newest first, plus TTM
 const META = {
@@ -92,5 +92,21 @@ describe('ticker', () => {
     expect(activeAnchor(anchors, 1000, true)).toBe('overview');
     expect(activeAnchor([{ key: 'overview', top: 40 }], 10, false)).toBe('overview');
     expect(activeAnchor([], 10, false)).toBeNull();
+  });
+
+  test('embed: the message for the parent window and the state of the page, ready once the first section shows its data', () => {
+    expect(embedMessage('brk-b', 'loading')).toEqual({ source: 'stocks-embed', ticker: 'BRK-B', state: 'loading' });
+    expect(embedMessage('ZZZ', 'empty')).toEqual({ source: 'stocks-embed', ticker: 'ZZZ', state: 'empty' });
+    // not in the feed: loading while it loads, empty once it is in, error when it failed
+    expect(embedState({ feed: 'loading', inFeed: false, charts: 'unknown', firstPane: false })).toBe('loading');
+    expect(embedState({ feed: 'loaded', inFeed: false, charts: 'unknown', firstPane: true })).toBe('empty');
+    expect(embedState({ feed: 'failed', inFeed: false, charts: 'none', firstPane: true })).toBe('error');
+    // in the feed (a cached copy is enough): the SEC charts first when the page has them
+    expect(embedState({ feed: 'loading', inFeed: true, charts: 'unknown', firstPane: true })).toBe('loading');
+    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'loading', firstPane: true })).toBe('loading');
+    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'drawn', firstPane: false })).toBe('ready');
+    // no charts frame: the first pane decides
+    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'none', firstPane: false })).toBe('loading');
+    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'none', firstPane: true })).toBe('ready');
   });
 });

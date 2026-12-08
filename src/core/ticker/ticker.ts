@@ -279,3 +279,30 @@ export function activeAnchor(anchors: ReadonlyArray<{ key: string; top: number }
   sorted.forEach(a => { if (a.top <= line) key = a.key; });
   return key;
 }
+
+// ---- embed mode: the ticker page tells the window around it how its loading goes ----
+// owner 2026-12-08 (accounts' Fundamentals window): "when data is loading i dont know, it would be nice to show a spinner
+// ... now it can appears and we dont know if it was loading or there are no data". In ?embed=1 the page posts
+// { source: 'stocks-embed', ticker, state } to its parent each time the state changes, so the parent can show its own
+// spinner until 'ready', a note for 'empty' and 'error'
+
+export const EMBED_SOURCE = 'stocks-embed';
+export const EMBED_STATES = ['loading', 'ready', 'empty', 'error'] as const;
+export type EmbedState = (typeof EMBED_STATES)[number];
+export type EmbedMessage = { source: typeof EMBED_SOURCE; ticker: string; state: EmbedState };
+
+/** the message for the parent window: the ticker in upper case and one of the four states */
+export const embedMessage = (ticker: string, state: EmbedState): EmbedMessage => ({ source: EMBED_SOURCE, ticker: ticker.toUpperCase(), state });
+
+/**
+ * Where the ticker page is: `feed` the stock feed (a cached copy counts as in), `inFeed` the feed lists the ticker,
+ * `charts` the SEC charts frame of the first sections ('unknown' while the list of published tickers is asked, 'none'
+ * when the page has no such frame or gave up on it), `firstPane` the first pane under the frame can draw. Ready means
+ * the first section shows its data: the charts once the frame reports its height, else the first pane
+ */
+export function embedState(p: { feed: 'loading' | 'loaded' | 'failed'; inFeed: boolean; charts: 'unknown' | 'none' | 'loading' | 'drawn'; firstPane: boolean }): EmbedState {
+  if (!p.inFeed) return p.feed === 'loading' ? 'loading' : p.feed === 'failed' ? 'error' : 'empty';
+  if (p.charts === 'unknown' || p.charts === 'loading') return 'loading';
+  if (p.charts === 'drawn') return 'ready';
+  return p.firstPane ? 'ready' : 'loading';
+}
