@@ -18,7 +18,7 @@
 import { aggregateAt, yahooDisagreements } from './aggregate';
 import { addDays, daysBetween, lastFridayClose, monthEnd, monthEndsBetween } from './dates';
 import { resolveMembers, unclassified } from './membership';
-import { drawdownOf, isCovered, viewAt, type Benchmark } from './signal';
+import { drawdownOf, drawdownsByMonth, isCovered, viewAt, type Benchmark } from './signal';
 import type { Basis, Close, GroupDef, GroupDoc, Membership, SectorCompany, SectorPoint, SectorsConfig, SectorsDoc, View } from './types';
 
 export type BuildInput = {
@@ -120,7 +120,11 @@ export function buildSectorsDoc(input: BuildInput): SectorsDoc {
     const drawdown = closes ? drawdownOf(closes, config) : null;
     if (drawdown) now.drawdown = drawdown;
     if (kind === 'indexes') yahooDisagreements(members, asOf, config).forEach((t) => { disagree[t] = true; });
-    return { id: def.id, name: def.name, now, points: view.points, range: view.range, monthly, weekly };
+    const out: GroupDoc = { id: def.id, name: def.name, now, points: view.points, range: view.range, monthly, weekly };
+    // a failed price feed keeps the published month-end drawdowns
+    const byMonth = closes && closes.length ? drawdownsByMonth(closes, monthly.map((p) => p.date.slice(0, 7)), config) : before?.drawdownByMonth;
+    if (byMonth && Object.keys(byMonth).length) out.drawdownByMonth = byMonth;
+    return out;
   };
 
   const indexes: Record<string, GroupDoc> = {};

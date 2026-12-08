@@ -10,7 +10,7 @@
  *   multiple moves together it stays put, so it compares like with like through a market-wide rerating
  * - a P/E change split into a price part and an earnings part; an index drawdown with the -10% ladder
  */
-import { daysBetween, shiftBack } from './dates';
+import { daysBetween, monthEnd, shiftBack } from './dates';
 import type { Close, Drawdown, EarningsBadge, ForwardSignal, Lookback, Percentile, Range, Relative, SectorPoint, SectorsConfig, Split, Verdict, View } from './types';
 
 export type Series = { monthly: SectorPoint[]; weekly?: SectorPoint[] };
@@ -181,16 +181,42 @@ export function viewAt(series: Series, anchor: SectorPoint, config: SectorsConfi
   };
 }
 
-/** Fall of the last close from the highest close, and the rungs of the buy ladder (one rung every `drawdownStepPct`) */
-export function drawdownOf(closes: Close[], config: SectorsConfig): Drawdown | null {
-  if (!closes.length) return null;
-  let high = closes[0];
-  for (const c of closes) if (c.c > high.c) high = c;
-  const last = closes[closes.length - 1];
+/** The fall of `last` from `high` and the rungs of the buy ladder (one rung every `drawdownStepPct`) */
+function drawdownFrom(high: Close, last: Close, config: SectorsConfig): Drawdown {
   const pct = round((last.c / high.c - 1) * 100, 2);
   const step = config.drawdownStepPct;
   const reachedSteps = Math.floor((-pct + 1e-9) / step);
   const rungs: number[] = [];
   for (let i = 1; i <= Math.max(3, reachedSteps + 1); i++) rungs.push(-i * step);
   return { high: high.c, highDate: high.d, last: last.c, lastDate: last.d, pct, rungs, reached: reachedSteps > 0 ? -reachedSteps * step : null };
+}
+
+/** Fall of the last close from the highest close, and the rungs of the buy ladder (one rung every `drawdownStepPct`) */
+export function drawdownOf(closes: Close[], config: SectorsConfig): Drawdown | null {
+  if (!closes.length) return null;
+  let high = closes[0];
+  for (const c of closes) if (c.c > high.c) high = c;
+  return drawdownFrom(high, closes[closes.length - 1], config);
+}
+
+/**
+ * The drawdown as of the end of each month in one pass: the same as drawdownOf of the closes up to the month's last day. A month
+ * the history does not reach (the last close on or before its last day is more than 10 days older) has no entry. `closes` ascending
+ */
+export function drawdownsByMonth(closes: Close[], months: string[], config: SectorsConfig): Record<string, Drawdown> {
+  const out: Record<string, Drawdown> = {};
+  const wanted = months.filter((m, i) => months.indexOf(m) === i).sort();
+  let at = 0;
+  let high: Close | null = null;
+  let last: Close | null = null;
+  for (const month of wanted) {
+    const lastDay = monthEnd(Number(month.slice(0, 4)), Number(month.slice(5, 7)));
+    while (at < closes.length && closes[at].d <= lastDay) {
+      const c = closes[at++];
+      if (!high || c.c > high.c) high = c;
+      last = c;
+    }
+    if (high && last && daysBetween(last.d, lastDay) <= 10) out[month] = drawdownFrom(high, last, config);
+  }
+  return out;
 }

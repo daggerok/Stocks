@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import {
-  addDays, aggregateAt, anchorOf, availableOn, buildMembership, buildSectorsDoc, capAt, drawdownOf, earningsBadgeAt, findPoint, forwardAt, groupViewAt, isMonthEnd,
+  addDays, aggregateAt, anchorOf, availableOn, buildMembership, buildSectorsDoc, capAt, drawdownOf, drawdownsByMonth, earningsBadgeAt, findPoint, forwardAt, groupViewAt, isMonthEnd,
   lastFridayClose, lookbackAt, mergeMembership, monthEnd, monthEndsBetween, normalizeTicker, nyDateTime, parseFundCloses, parseFundDate, parseHoldings, parsePeriod, percentileAt, rangeAt,
   relativeAt, relativePe, resolveMembers, sharesAt, shiftBack, splitChange, ttmAt, unclassified, validateSectorsConfig, viewAt, yahooDisagreements,
   type Close, type GroupDoc, type SecSeries, type SectorCompany, type SectorPoint, type SectorsConfig, type SectorsDoc,
@@ -382,6 +382,25 @@ describe('signals', () => {
     expect(drawdownOf(closes(120), CONFIG)).toMatchObject({ pct: 0, reached: null, highDate: '2015-03-31' });
     expect(drawdownOf([], CONFIG)).toBeNull();
   });
+  test('the drawdown at the end of each month, one pass', () => {
+    const closes: Close[] = [{ d: '2025-01-10', c: 100 }, { d: '2025-01-31', c: 110 }, { d: '2025-02-14', c: 120 }, { d: '2025-02-28', c: 96 }, { d: '2025-03-31', c: 84 }];
+    const out = drawdownsByMonth(closes, ['2024-12', '2025-01', '2025-02', '2025-03', '2025-04'], CONFIG);
+    expect(Object.keys(out)).toEqual(['2025-01', '2025-02', '2025-03']);
+    expect(out['2025-01']).toMatchObject({ pct: 0, high: 110, highDate: '2025-01-31', reached: null });
+    expect(out['2025-02']).toMatchObject({ pct: -20, high: 120, highDate: '2025-02-14', last: 96, reached: -20 });
+    expect(out['2025-03']).toMatchObject({ pct: -30, reached: -30, rungs: [-10, -20, -30, -40] });
+  });
+  test('every month-end drawdown equals drawdownOf of the slice', () => {
+    const closes: Close[] = [];
+    for (let i = 0; i < 300; i++) closes.push({ d: addDays('2024-01-01', i), c: Math.round((100 + 30 * Math.sin(i / 17) + (i % 7)) * 100) / 100 });
+    const months = ['2024-01', '2024-02', '2024-03', '2024-05', '2024-08', '2024-10', '2024-10', '2025-06'];
+    const out = drawdownsByMonth(closes, months, CONFIG);
+    expect(Object.keys(out).length).toBeGreaterThan(4);
+    for (const m of Object.keys(out)) {
+      const end = monthEnd(Number(m.slice(0, 4)), Number(m.slice(5, 7)));
+      expect(out[m]).toEqual(drawdownOf(closes.filter((c) => c.d <= end), CONFIG) as NonNullable<ReturnType<typeof drawdownOf>>);
+    }
+  });
   test('the forward P/E change needs a year of own records, its percentile three', () => {
     const recorded = (months: number) => ({ monthly: monthlyOf('2010-01', range(months, () => 15), { forwardPe: 16 }) });
     const anchor = (date: string) => pt(date, 15, { forwardPe: 12 });
@@ -559,6 +578,19 @@ describe('document', () => {
     const doc = buildSectorsDoc({ previous: null, companies: world('2015-06-04'), membership, config: TEST_CONFIG, nowNy: '2015-06-04T22:14', indexCloses: { sp500: [{ d: '2015-01-30', c: 200 }, { d: '2015-06-04', c: 150 }] } });
     expect(doc.indexes.sp500.now.drawdown).toMatchObject({ pct: -25, reached: -20 });
     expect(doc.indexes.nasdaq100.now.drawdown).toBeUndefined();
+  });
+  test('the month-end drawdowns of an index are stored, kept when the price feed fails, and sectors have none', () => {
+    const base = { companies: world('2015-06-04'), membership, config: TEST_CONFIG, nowNy: '2015-06-04T22:14' };
+    const closes = [{ d: '2015-01-30', c: 200 }, { d: '2015-05-29', c: 160 }, { d: '2015-06-04', c: 150 }];
+    const first = buildSectorsDoc({ ...base, previous: null, indexCloses: { sp500: closes } });
+    const stored = first.indexes.sp500.drawdownByMonth;
+    expect(stored?.['2015-05']).toMatchObject({ pct: -20, high: 200, highDate: '2015-01-30', reached: -20 });
+    expect(first.indexes.nasdaq100.drawdownByMonth).toBeUndefined();
+    expect(Object.keys(first.sectors).every((id) => first.sectors[id].drawdownByMonth === undefined)).toBe(true);
+    const again = buildSectorsDoc({ ...base, previous: first, indexCloses: { sp500: closes } });
+    expect(JSON.stringify(again)).toBe(JSON.stringify(first));
+    const kept = buildSectorsDoc({ ...base, previous: first, indexCloses: undefined });
+    expect(kept.indexes.sp500.drawdownByMonth).toEqual(stored);
   });
 });
 

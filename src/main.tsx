@@ -22,7 +22,7 @@ import {
 } from './core/scoring';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
-  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden,
+  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden,
   Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
 } from './core/sectors';
 
@@ -6298,7 +6298,6 @@ function sectorsStatusText(model: PageModel | null): string {
 // index strip
 function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
   const cards = model.indexes.map(row => {
-    const group = doc.indexes[row.id];
     const name = secName(doc, row.id);
     const a = row.anchor;
     const none = !a || !row.view;
@@ -6315,14 +6314,14 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
         percentile = `<span class="sec-chip is-${p.verdict}" title="${escapeHtml(t('sectors.chip.own.tip', { pct, n: p.n, from: p.from ?? '' }))}">${escapeHtml(t('sectors.verdict.' + p.verdict) + ' ' + secPct(p.value))}</span>`;
       } else percentileTitle = t('sectors.chip.short.tip', { n: p.n, min: doc.config.minPointsForPercentile });
     }
-    const drawdown = model.choices.anchor === '' && group ? group.now.drawdown : undefined;
+    const drawdown = drawdownAt(doc, row.id, model.choices.anchor);
     let drawdownCell: string;
     let ladder: string;
     if (drawdown) {
       drawdownCell = cell('drawdown', t('sectors.index.drawdown'), secSigned(drawdown.pct), t('sectors.index.drawdown.tip', { pct: Math.abs(drawdown.pct).toFixed(1), high: drawdown.high.toFixed(2), date: drawdown.highDate }));
       const next = nextRung(drawdown, doc.config.drawdownStepPct, drawdown.rungs.length);
       const noteArgs = { name, pct: Math.abs(drawdown.pct).toFixed(1), date: drawdown.highDate };
-      const note = next ? t('sectors.ladder.note.next', { ...noteArgs, next: next.pct, price: next.price.toFixed(2) }) : t('sectors.ladder.note.all', noteArgs);
+      const note = model.choices.anchor !== '' ? t('sectors.ladder.note.past', { ...noteArgs, last: drawdown.lastDate }) : next ? t('sectors.ladder.note.next', { ...noteArgs, next: next.pct, price: next.price.toFixed(2) }) : t('sectors.ladder.note.all', noteArgs);
       ladder = ladderOf(drawdown).map(rung => `<span class="sec-rung${rung.reached ? ' is-reached' : ''}${rung.deepest ? ' is-deepest' : ''}" data-rung="${rung.pct}" title="${escapeHtml(rung.reached ? t('sectors.index.rung.reached', { pct: Math.abs(rung.pct) }) : t('sectors.index.rung.waiting'))}">${rung.reached ? '✓ ' : ''}${rung.pct}%</span>`).join('') + `<span class="sec-ladder-note scr-muted" data-sec-ladder-note>${escapeHtml(note)}</span>`;
     } else {
       const past = t('sectors.index.drawdown.past');

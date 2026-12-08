@@ -184,6 +184,8 @@ export type GroupDoc = {
   range: Range | null;
   monthly: SectorPoint[];
   weekly: SectorPoint[];
+  /** index groups only: the drawdown at the end of every stored month the price history reaches, by YYYY-MM */
+  drawdownByMonth?: Record<string, Drawdown>;
 };
 
 export type SectorsDoc = {
