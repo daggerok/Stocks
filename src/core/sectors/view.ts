@@ -174,6 +174,12 @@ export function pageModel(doc: SectorsDoc, choices: Choices): PageModel {
   const first = all.filter((r) => r.anchor)[0];
   return { choices: c, anchorDate: first && first.anchor ? first.anchor.date : doc.asOf, indexes, sectors, max: niceMax(values), refs: indexes.map((r) => ({ id: r.id, value: r.value })), methods, todayMembers: shown.filter((p) => p.membership === 'today').length, annual: shown.filter((p) => p.basis === 'annual').length };
 }
+/** The drawdown of an index at the anchor: today ('') from its now block, a stored month (YYYY-MM) from the month-end record; null = none */
+export const drawdownAt = (doc: SectorsDoc, id: string, anchor: string): Drawdown | null => {
+  const g = doc.indexes[id] ?? doc.sectors[id];
+  if (!g) return null;
+  return anchor === '' ? g.now.drawdown ?? null : g.drawdownByMonth?.[anchor] ?? null;
+};
 export type Rung = { pct: number; reached: boolean; deepest: boolean };
 /** Rungs of the buy ladder: reached = the index fell that far or further, deepest = the last one reached */
 export const ladderOf = (d: Drawdown | undefined | null): Rung[] => (d ? d.rungs.map((pct) => ({ pct, reached: d.reached != null && pct >= d.reached, deepest: pct === d.reached })) : []);

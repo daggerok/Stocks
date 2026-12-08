@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import {
-  anchorMonths, axisTicks, barPct, colorOf, COMPARE_COLOR, effectiveChoices, nextRung, parseColors, sortRows, sortValue, type Row, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
+  anchorMonths, axisTicks, drawdownAt, barPct, colorOf, COMPARE_COLOR, effectiveChoices, nextRung, parseColors, sortRows, sortValue, type Row, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
   parseMembersFilter, pickAnchor, presetHidden, SECTOR_PRESET_COLUMNS, toggleLookback,
   type Choices, type GroupDef, type GroupDoc, type PageModel, type SectorPoint, type SectorsDoc,
 } from '.';
@@ -238,5 +238,19 @@ describe('sectors page: readability helpers', () => {
     expect(colorOf({ '1Y': '#000000' }, '1Y', 1)).toBe('#000000');
     expect(colorOf({}, '7Y', 2)).toBe('#06b6d4');
     expect(COMPARE_COLOR).toBe('#94a3b8');
+  });
+});
+
+describe('drawdownAt', () => {
+  test('today reads the now block, a month the stored month-end record, anything else null', () => {
+    const d = doc();
+    const dd = (pct: number) => ({ high: 100, highDate: '2020-01-31', last: 100 + pct, lastDate: '2020-03-31', pct, rungs: [-10, -20, -30], reached: null });
+    d.indexes.sp500.now.drawdown = dd(-5);
+    d.indexes.sp500.drawdownByMonth = { '2020-03': dd(-12) };
+    expect(drawdownAt(d, 'sp500', '')?.pct).toBe(-5);
+    expect(drawdownAt(d, 'sp500', '2020-03')?.pct).toBe(-12);
+    expect(drawdownAt(d, 'sp500', '2020-04')).toBeNull();
+    expect(drawdownAt(d, 'nasdaq100', '')).toBeNull();
+    expect(drawdownAt(d, 'nasdaq100', '2020-03')).toBeNull();
   });
 });
