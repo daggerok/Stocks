@@ -431,8 +431,10 @@ html.embed .tp-card{position:relative}
 html.dark .tp-busy{background:#0f172a}
 html:not(.embed) .tp-busy{display:none}
 .tp-tabs{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
-.tp-tabs button{font-size:.8125rem;font-weight:500;padding:.3rem .65rem;border-radius:9999px;border:1px solid #e2e8f0;background:#fff;color:#475569;cursor:pointer;white-space:nowrap}
-.tp-tabs button[aria-selected="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
+/* one pill for the tab strip and every choice chip of the ticker page (the Similar metric groups): the chosen one solid blue */
+.tp-pill{font-size:.8125rem;font-weight:500;padding:.3rem .65rem;border-radius:9999px;border:1px solid #e2e8f0;background:#fff;color:#475569;cursor:pointer;white-space:nowrap}
+.tp-pill[aria-selected="true"],.tp-pill[aria-pressed="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
+.tp-pills{display:flex;flex-wrap:wrap;gap:.25rem}
 .tp-section{margin-bottom:1rem}
 .tp-section h3{font-size:.95rem;font-weight:700;margin:0 .5rem 0 0}
 /* the SEC charts of the fundamentals app on the Overview tab: one frame as tall as its page says, invisible until then */
@@ -570,8 +572,8 @@ html:not(.embed) .tp-busy{display:none}
 .tp-diff{font-size:.75rem;color:#475569;min-width:16rem}
 .tp-link{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;color:#2563eb;cursor:pointer}
 .tp-link:hover{text-decoration:underline}
-.dark .tp-tabs button{background:#0f172a;border-color:#334155;color:#cbd5e1}
-.dark .tp-tabs button[aria-selected="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
+.dark .tp-pill{background:#0f172a;border-color:#334155;color:#cbd5e1}
+.dark .tp-pill[aria-selected="true"],.dark .tp-pill[aria-pressed="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
 .dark .tp-pane{border-top-color:#334155}
 .dark .tp-sim{color:#34d399}
 .dark .tp-diff{color:#94a3b8}

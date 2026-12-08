@@ -5356,7 +5356,7 @@ function similarTabHtml(ticker: string, index: number): string {
   const pickedKnown = Object.keys(tickerPage.picked).some(key => result.hits.some(hit => hit.ticker === key));
   if (!pickedKnown) result.hits.slice(0, 3).forEach(hit => { tickerPage.picked[hit.ticker] = true; }); // the three closest are picked to start with
   const seg = config.groups.map(g => ({ id: g.id, label: pick(g.title) })).concat([{ id: 'custom', label: t('similar.custom') }])
-    .map(item => `<button type="button" data-tp-act="group" data-value="${item.id}" aria-pressed="${tickerPage.group === item.id}">${escapeHtml(item.label)}</button>`).join('');
+    .map(item => `<button type="button" class="tp-pill" data-tp-act="group" data-value="${item.id}" aria-pressed="${tickerPage.group === item.id}">${escapeHtml(item.label)}</button>`).join('');
   const custom = tickerPage.group === 'custom'
     ? `<input type="text" id="tp-custom" class="scr-input tp-custom" list="tp-metric-list" value="${escapeHtml(tickerPage.custom.join(', '))}" placeholder="${escapeHtml(t('similar.custom.placeholder'))}" title="${escapeHtml(t('similar.custom.tip'))}" aria-label="${escapeHtml(t('similar.custom'))}" />
        <datalist id="tp-metric-list">${REGISTRY.metrics.filter(isNumericMetric).map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(pick(m.name))}</option>`).join('')}</datalist>`
@@ -5384,7 +5384,7 @@ function similarTabHtml(ticker: string, index: number): string {
   const pct = Math.round(config.tolerance * 100);
   return `<section class="tp-section" data-tp-section="similar">
     <div class="tp-row"><h3>${escapeHtml(t('similar.title', { ticker }))}</h3>
-      <span class="scr-label">${escapeHtml(t('similar.group'))}</span><div class="scr-seg" role="group">${seg}</div>${custom}</div>
+      <span class="scr-label">${escapeHtml(t('similar.group'))}</span><div class="tp-pills" role="group">${seg}</div>${custom}</div>
     <p class="scr-muted" id="tp-similar-info">${escapeHtml(info)}</p>
     <p class="scr-muted">${escapeHtml(inGroups.length ? t('similar.inGroups', { ticker, names: inGroups.join(', ') }) : t('similar.noGroups', { ticker }))}</p>
     ${result.hits.length ? `<div class="scr-table-wrap themed-scroll tp-table-wrap"><table class="scr-conds tp-table" id="tp-similar-table">
@@ -5421,7 +5421,7 @@ function renderTickerPage(): void {
   const tabsKey = `${getLocale()} ${tabs.join(' ')}`;
   if (el.tickerPageTabs.dataset.tabs !== tabsKey) { // drawn again only when they change, so the strip keeps its scroll
     el.tickerPageTabs.dataset.tabs = tabsKey;
-    el.tickerPageTabs.innerHTML = tabs.map(tab => `<button type="button" role="tab" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
+    el.tickerPageTabs.innerHTML = tabs.map(tab => `<button type="button" role="tab" class="tp-pill" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
   }
   const scroll = el.tickerPageBody.scrollTop;
   const focused: any = document.activeElement;
