@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, statementTable, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -83,6 +83,14 @@ describe('ticker', () => {
     expect(readFundamentalsMessage({ type: 'fundamentals:sections', ticker: 'cost', tops: { income: 0, cash: 812.6, balance: -4, pershare: 'x', other: 9 } })).toEqual({ kind: 'sections', ticker: 'COST', tops: { income: 0, cash: 812 } });
     expect(readFundamentalsMessage({ type: 'fundamentals:sections', ticker: 'COST', tops: {} })).toBeNull();
     expect(readFundamentalsMessage({ type: 'fundamentals:sections', ticker: 'COST' })).toBeNull();
+    expect(FUNDAMENTALS_ORIGIN).toBe('https://daggerok.github.io');
+    expect(readFundamentalsMessage({ type: 'fundamentals:wheel', ticker: 'cost', deltaY: -100 })).toEqual({ kind: 'wheel', ticker: 'COST', deltaY: -100 });
+    expect(readFundamentalsMessage({ type: 'fundamentals:wheel', ticker: 'COST', deltaY: 0 })).toBeNull();
+    expect(readFundamentalsMessage({ type: 'fundamentals:wheel', ticker: 'COST', deltaY: '5' })).toBeNull();
+    expect(readFundamentalsMessage({ type: 'fundamentals:wheel', ticker: 'COST', deltaY: Infinity })).toBeNull();
+    expect(readFundamentalsMessage({ type: 'fundamentals:touch', ticker: 'COST', phase: 'move', y: 210.5 })).toEqual({ kind: 'touch', ticker: 'COST', phase: 'move', y: 210.5 });
+    expect(readFundamentalsMessage({ type: 'fundamentals:touch', ticker: 'COST', phase: 'up', y: 1 })).toBeNull();
+    expect(readFundamentalsMessage({ type: 'fundamentals:touch', ticker: 'COST', phase: 'end' })).toBeNull();
   });
 
   test('activeAnchor: the last section come up to the line, the last at the end, the first above them all', () => {
