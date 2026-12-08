@@ -22,7 +22,7 @@ import {
 } from './core/scoring';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
-  anchorMonths, barPct, checkDoc, Choices, columnsAfterClose, effectiveChoices, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden,
+  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden,
   Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
 } from './core/sectors';
 
@@ -78,6 +78,7 @@ const SCREENER_STORAGE_PREFIX = 'stocks';
 const SCREENER_KEYS = screenerStorageKeys(SCREENER_STORAGE_PREFIX);
 const SIMILAR_KEY = 'stocks-similar'; // the metric group and own set of Similar to X (a convenience: Clear keeps it)
 const SECTORS_VIEW_KEY = 'stocks-sectors-view'; // choices of the Sectors page (periods, date, two dates, sort, chart); Clear resets them
+const SECTORS_COLORS_KEY = 'stocks-sectors-colors'; // the colors the owner picked for the lookback bars of the Sectors page; Clear resets them
 const MEMBERS_FILTER_KEY = 'stocks-members-filter'; // the members filter of the table set from the Sectors page; Clear resets it
 const RESEARCH_KEY = 'stocks-research'; // TAM, notes and promises saved in this browser (data: Clear keeps them)
 const DCF_KEY = 'stocks-dcf'; // DCF inputs of the first ticker page version, moved into the research data (kind dcf) on load
@@ -4103,7 +4104,7 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'screener-pickers', label: 'Screener chip choices (benchmark, horizon, level)', keys: [SCREENER_KEYS.pickers], reset: () => screener.resetPickers() },
   { id: 'screener-collapsed', label: 'Screener panel collapsed (back to shown)', keys: [SCREENER_KEYS.collapsed], reset: () => screener.resetCollapsed() },
   { id: 'screener-shown', label: 'Screener panel shown (back to hidden)', keys: [SCREENER_KEYS.shown], reset: () => screener.resetHidden() },
-  { id: 'sectors-view', label: 'Sectors page: periods, date, two dates, sort and chart choices', keys: [SECTORS_VIEW_KEY], reset: () => { sectorsView.choices = parseChoices(null); sectorsView.expanded = {}; renderSectors(); renderSectorsZoom(); } },
+  { id: 'sectors-view', label: 'Sectors page: periods, colors, date, two dates, sort and chart choices', keys: [SECTORS_VIEW_KEY, SECTORS_COLORS_KEY], reset: () => { sectorsView.choices = parseChoices(null); sectorsView.colors = {}; sectorsView.colorPop = null; sectorsView.expanded = {}; renderSectors(); renderSectorsZoom(); } },
 ];
 
 /** The three items that live in one saved key: removing the key for one of them would also forget the others. */
@@ -5983,10 +5984,12 @@ type SectorsViewState = {
   reason: string;           // 'shape' | 'schema' | 'method' of an unknown document
   value: string;            // the schema or method value that was not understood
   choices: Choices;         // as stored; the page draws effectiveChoices(choices, doc)
+  colors: Record<string, string>;    // period -> #rrggbb picked by the owner (stored apart, SECTORS_COLORS_KEY)
+  colorPop: string | null;  // period whose color popover is open (not stored)
   expanded: Record<string, boolean>; // group id -> the top members are shown (not stored)
   zoom: string | null;      // group id of the open history chart
 };
-const sectorsView: SectorsViewState = { open: false, status: 'idle', doc: null, error: '', reason: '', value: '', choices: parseChoices(null), expanded: {}, zoom: null };
+const sectorsView: SectorsViewState = { open: false, status: 'idle', doc: null, error: '', reason: '', value: '', choices: parseChoices(null), colors: {}, colorPop: null, expanded: {}, zoom: null };
 const SECTORS_LOOKBACKS_PLACEHOLDER = ['1Q', '1Y', '2Y', '3Y', '5Y', '10Y']; // chips shown before the document is loaded; afterwards doc.config.lookbacks
 let membersFilter: MembersFilter | null = null; // { group, colsBefore }: the group the table is narrowed to and the hidden columns from before it
 let membersSet: Set<string> | null = null;      // tickers of that group once sectors.json is loaded; null = the filter does not narrow anything
@@ -6002,17 +6005,38 @@ function secName(doc: SectorsDoc, id: string): string {
   const group = doc.sectors[id] ?? doc.indexes[id];
   return group ? pick(group.name) : id;
 }
-/** The swatch and bar class of a lookback: its position in the config, at most 5; the other date of the two dates mode is 0 */
-function secLbClass(doc: SectorsDoc, key: string): string {
-  return 'sec-lb-' + (key === 'compare' ? 0 : Math.min(Math.max(doc.config.lookbacks.indexOf(key), 0), 5));
+/** The color of a lookback bar and swatch: the picked one, else its default; the other date of the two dates mode has its own */
+function secColor(periods: string[], key: string): string {
+  return key === 'compare' ? COMPARE_COLOR : colorOf(sectorsView.colors, key, Math.max(periods.indexOf(key), 0));
 }
 
 function restoreSectors(): void {
   sectorsView.choices = parseChoices(lsGetJson(SECTORS_VIEW_KEY, null));
+  sectorsView.colors = parseColors(lsGetJson(SECTORS_COLORS_KEY, null));
 }
 
 function persistSectors(): void {
   lsSet(SECTORS_VIEW_KEY, JSON.stringify(sectorsView.choices));
+}
+
+/** Opens the color popover of a period (null or the open one = closes it) */
+function setSectorsColorPop(period: string | null): void {
+  sectorsView.colorPop = period && sectorsView.colorPop !== period ? period : null;
+  renderSectors();
+  if (period) { const node: any = document.querySelector(`[data-sec-color="${period}"]`); if (node) node.focus(); }
+}
+
+/** Stores the picked color of a period; '' = back to the default */
+function pickSectorsColor(period: string, hex: string): void {
+  const next = { ...sectorsView.colors };
+  if (hex) next[period] = hex; else delete next[period];
+  sectorsView.colors = next;
+  lsSet(SECTORS_COLORS_KEY, JSON.stringify(next));
+  sectorsView.colorPop = null;
+  renderSectors();
+  renderSectorsZoom();
+  const node: any = document.querySelector(`[data-sec-color="${period}"]`);
+  if (node) node.focus();
 }
 
 function sectorsChoices(): Choices {
@@ -6068,18 +6092,22 @@ function sectorsControlsHtml(model: PageModel | null): string {
   const c = model ? model.choices : sectorsView.choices;
   const off = ready ? '' : ' disabled';
   const periods = doc ? doc.config.lookbacks : SECTORS_LOOKBACKS_PLACEHOLDER;
-  const lookbacks = periods.map((period, position) => {
+  const lookbacks = periods.map(period => {
     const label = `-${period}`;
     const lock = ready && !c.compare ? '' : ' disabled';
-    return `<button type="button" data-sec-lb="${escapeHtml(period)}" aria-pressed="${c.lookbacks.indexOf(period) >= 0}" title="${escapeHtml(t('sectors.lookback.tip', { label }))}"${lock}><i class="sec-swatch sec-lb-${Math.min(position, 5)}"></i>${escapeHtml(label)}</button>`;
+    const on = c.lookbacks.indexOf(period) >= 0;
+    const colorTip = escapeHtml(t('sectors.color.tip', { label }));
+    const pop = sectorsView.colorPop === period ? sectorsColorPopHtml(period) : '';
+    return `<span class="sec-lb-chip" data-on="${on}"><button type="button" class="sec-swatch-btn" data-sec-color="${escapeHtml(period)}" style="background:${secColor(periods, period)}" title="${colorTip}" aria-label="${colorTip}"${off}></button><button type="button" data-sec-lb="${escapeHtml(period)}" aria-pressed="${on}" title="${escapeHtml(t('sectors.lookback.tip', { label }))}"${lock}>${escapeHtml(label)}</button>${pop}</span>`;
   }).join('');
-  const index = doc ? pick(doc.config.indexes[0].name) : 'S&P 500';
+  const bases = doc ? doc.config.indexes.map(ix => ({ id: ix.id, name: pick(ix.name) })) : [{ id: 'sp500', name: 'S&P 500' }, { id: 'nasdaq100', name: 'Nasdaq-100' }];
+  const index = (bases.filter(b => b.id === c.base)[0] ?? bases[0]).name;
   const period = doc ? doc.config.changePeriods[0] : '1M';
   const seg = (attr: string, value: string, pressed: boolean, label: string, title: string): string =>
     `<button type="button" data-sec-${attr}="${value}" aria-pressed="${pressed}" title="${escapeHtml(title)}"${off}>${escapeHtml(label)}</button>`;
   return `<div id="sec-controls" class="sec-controls">
   <span class="sec-group"><span id="sec-lookbacks-label" class="scr-label">${escapeHtml(t('sectors.lookbacks'))}</span>
-    <span id="sec-lookbacks" class="scr-seg sec-seg" role="group" aria-label="${escapeHtml(t('sectors.lookbacks'))}">${lookbacks}</span></span>
+    <span id="sec-lookbacks" role="group" aria-label="${escapeHtml(t('sectors.lookbacks'))}">${lookbacks}</span></span>
   <span class="sec-group"><label id="sec-anchor-label" class="scr-label" for="sec-anchor">${escapeHtml(t('sectors.anchor'))}</label>
     <select id="sec-anchor" class="scr-input sec-select"${off}>${sectorsMonthOptions(doc, c.anchor)}</select>
     <button type="button" id="sec-today" class="dd-act" title="${escapeHtml(t('sectors.today.tip'))}"${ready && c.anchor !== '' ? '' : ' disabled'}>${escapeHtml(t('sectors.today'))}</button></span>
@@ -6090,12 +6118,27 @@ function sectorsControlsHtml(model: PageModel | null): string {
   <span id="sec-measure" class="scr-seg sec-seg" role="group">
     ${seg('measure', 'trailing', c.measure === 'trailing', t('sectors.measure.trailing'), t('sectors.measure.trailing.tip'))}
     ${seg('measure', 'forward', c.measure === 'forward', t('sectors.measure.forward'), t('sectors.measure.forward.tip'))}</span>
+  <span class="sec-group"><span id="sec-base-label" class="scr-label">${escapeHtml(t('sectors.base'))}</span>
+    <span id="sec-base" class="scr-seg sec-seg" role="group" aria-labelledby="sec-base-label">
+      ${bases.map(b => seg('base', escapeHtml(b.id), b.id === c.base, b.name, b.name)).join('')}</span></span>
   <span class="sec-group"><span id="sec-sort-label" class="scr-label">${escapeHtml(t('sectors.sort'))}</span>
     <span id="sec-sort" class="scr-seg sec-seg" role="group">
       ${seg('sort', 'relative', c.sort === 'relative', t('sectors.sort.relative', { index }), t('sectors.sort.relative.tip', { index }))}
       ${seg('sort', 'own', c.sort === 'own', t('sectors.sort.own'), t('sectors.sort.own.tip'))}
       ${seg('sort', 'change', c.sort === 'change', c.compare ? t('sectors.sort.change.compare') : t('sectors.sort.change', { period }), t('sectors.sort.change.tip'))}</span></span>
 </div>`;
+}
+
+/** The palette of one period: the ten colors and Default */
+function sectorsColorPopHtml(period: string): string {
+  const now = (sectorsView.colors[period] ?? '').toLowerCase();
+  const swatches = LOOKBACK_PALETTE.map(hex => `<button type="button" class="sec-pick${hex === now ? ' is-current' : ''}" data-sec-pick="${hex}" style="background:${hex}" title="${hex}" aria-label="${hex}"></button>`).join('');
+  return `<span id="sec-color-pop" class="sec-color-pop" role="group" data-period="${escapeHtml(period)}">${swatches}<button type="button" class="dd-act" data-sec-pick="">${escapeHtml(t('sectors.color.reset'))}</button></span>`;
+}
+
+function sectorsHelpHtml(c: Choices): string {
+  const items = [1, 2, 3, 4, 5, 6, 7, 8].map(k => `<li>${escapeHtml(t('sectors.help.' + k))}</li>`).join('');
+  return `<details id="sec-help" class="sec-help"${c.help ? ' open' : ''}><summary>${escapeHtml(t('sectors.help.title'))}</summary><ul>${items}</ul></details>`;
 }
 
 function sectorsMessage(): string {
@@ -6146,11 +6189,14 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
     let ladder: string;
     if (drawdown) {
       drawdownCell = cell('drawdown', t('sectors.index.drawdown'), secSigned(drawdown.pct), t('sectors.index.drawdown.tip', { pct: Math.abs(drawdown.pct).toFixed(1), high: drawdown.high.toFixed(2), date: drawdown.highDate }));
-      ladder = ladderOf(drawdown).map(rung => `<span class="sec-rung${rung.reached ? ' is-reached' : ''}${rung.deepest ? ' is-deepest' : ''}" data-rung="${rung.pct}" title="${escapeHtml(rung.reached ? t('sectors.index.rung.reached', { pct: Math.abs(rung.pct) }) : t('sectors.index.rung.waiting'))}">${rung.pct}%</span>`).join('');
+      const next = nextRung(drawdown, doc.config.drawdownStepPct, drawdown.rungs.length);
+      const noteArgs = { name, pct: Math.abs(drawdown.pct).toFixed(1), date: drawdown.highDate };
+      const note = next ? t('sectors.ladder.note.next', { ...noteArgs, next: next.pct, price: next.price.toFixed(2) }) : t('sectors.ladder.note.all', noteArgs);
+      ladder = ladderOf(drawdown).map(rung => `<span class="sec-rung${rung.reached ? ' is-reached' : ''}${rung.deepest ? ' is-deepest' : ''}" data-rung="${rung.pct}" title="${escapeHtml(rung.reached ? t('sectors.index.rung.reached', { pct: Math.abs(rung.pct) }) : t('sectors.index.rung.waiting'))}">${rung.reached ? '✓ ' : ''}${rung.pct}%</span>`).join('') + `<span class="sec-ladder-note scr-muted" data-sec-ladder-note>${escapeHtml(note)}</span>`;
     } else {
       const past = t('sectors.index.drawdown.past');
       drawdownCell = cell('drawdown', t('sectors.index.drawdown'), DASH, past);
-      ladder = [1, 2, 3].map(k => -k * doc.config.drawdownStepPct).map(pct => `<span class="sec-rung" data-rung="${pct}" title="${escapeHtml(past)}">${pct}%</span>`).join('');
+      ladder = [1, 2, 3].map(k => -k * doc.config.drawdownStepPct).map(pct => `<span class="sec-rung" data-rung="${pct}" title="${escapeHtml(past)}">${pct}%</span>`).join('') + `<span class="sec-ladder-note scr-muted" data-sec-ladder-note>${escapeHtml(past)}</span>`;
     }
     return `<article class="sec-index" data-sec-index="${escapeHtml(row.id)}">
     <header class="sec-index-head"><h3>${escapeHtml(name)}</h3><button type="button" class="sec-icon" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">⤢</button></header>
@@ -6160,7 +6206,7 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
       ${cell('percentile', t('sectors.index.percentile'), percentile, percentileTitle)}
       ${drawdownCell}
     </div>
-    <div class="sec-ladder" data-sec-ladder="${escapeHtml(row.id)}"><span class="scr-muted">${escapeHtml(t('sectors.index.ladder'))}</span>${ladder}</div>
+    <div class="sec-ladder" data-sec-ladder="${escapeHtml(row.id)}"><span class="scr-muted" title="${escapeHtml(t('sectors.index.ladder.tip'))}">${escapeHtml(t('sectors.index.ladder'))}</span>${ladder}</div>
   </article>`;
   }).join('');
   return `<section id="sec-indexes" class="sec-indexes">${cards}</section>`;
@@ -6170,22 +6216,22 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
 function sectorsLegendHtml(doc: SectorsDoc, model: PageModel): string {
   const items = [`<span data-sec-legend="now"><i class="sec-swatch"></i>${escapeHtml(model.anchorDate)}</span>`];
   const first = model.indexes[0];
-  if (first) first.marks.forEach(mark => items.push(`<span data-sec-legend="${escapeHtml(mark.key)}"><i class="sec-swatch ${secLbClass(doc, mark.key)}"></i>${escapeHtml(mark.label)}</span>`));
+  if (first) first.marks.forEach(mark => items.push(`<span data-sec-legend="${escapeHtml(mark.key)}"><i class="sec-swatch" style="background:${secColor(doc.config.lookbacks, mark.key)}"></i>${escapeHtml(mark.label)}</span>`));
   model.refs.forEach((ref, k) => items.push(`<span data-sec-legend="${escapeHtml(ref.id)}"><i class="sec-ref-key${k > 0 ? ' sec-ref-2' : ''}"></i>${escapeHtml(secName(doc, ref.id) + ' ' + secPe(ref.value))}</span>`));
   return `<div id="sec-legend" class="sec-legend">${items.join('')}</div>`;
 }
 
 // bars
-function sectorChipsHtml(doc: SectorsDoc, row: Row): string {
+function sectorChipsHtml(doc: SectorsDoc, row: Row, base: string): string {
   if (row.state === 'no-point' || !row.view || !row.anchor) return '';
   const chips: string[] = [];
   const chip = (kind: string, cls: string, text: string, title: string): void => {
     chips.push(`<span class="sec-chip ${cls}" data-sec-chip="${kind}" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`);
   };
   const min = doc.config.minPointsForPercentile;
-  const ix = doc.config.indexes[0];
+  const ix = doc.config.indexes.filter(g => g.id === base)[0] ?? doc.config.indexes[0];
   const index = pick(ix.name);
-  const rel = row.view.relative[ix.id];
+  const rel = row.id === ix.id ? undefined : row.view.relative[ix.id];
   const relP = rel ? rel.percentile : null;
   if (rel && relP && relP.status === 'ok' && relP.verdict && relP.value != null) {
     const p = relP;
@@ -6237,6 +6283,7 @@ function sectorRowHtml(doc: SectorsDoc, model: PageModel, row: Row): string {
     const p = barPct(ref.value, model.max);
     return p == null ? '' : `<i class="sec-ref${k > 0 ? ' sec-ref-2' : ''}" data-sec-ref="${escapeHtml(ref.id)}" data-pct="${p}" style="left:calc((100% - var(--sec-val-w)) * ${(p / 100).toFixed(4)})"></i>`;
   }).join('');
+  const grid = axisTicks(model.max).map(v => `<i class="sec-grid" style="left:calc((100% - var(--sec-val-w)) * ${((barPct(v, model.max) ?? 0) / 100).toFixed(4)})"></i>`).join('');
   const lines: string[] = [];
   const p = barPct(row.value, model.max);
   if (row.value != null && p != null && row.anchor) {
@@ -6250,10 +6297,10 @@ function sectorRowHtml(doc: SectorsDoc, model: PageModel, row: Row): string {
   }
   if (row.state !== 'no-point') {
     row.marks.forEach(mark => {
-      const cls = secLbClass(doc, mark.key);
+      const color = secColor(doc.config.lookbacks, mark.key);
       const mp = barPct(mark.value, model.max);
       if (mark.value != null && mp != null) {
-        lines.push(`<div class="sec-bar-line" data-sec-bar="${escapeHtml(mark.key)}" data-pct="${mp}" title="${escapeHtml(t('sectors.bar.mark.tip', { label: mark.label, value: secPe(mark.value), date: mark.date ?? '' }))}"><i class="sec-bar ${cls}" style="width:${mp}%"></i><span class="sec-val">${escapeHtml(mark.label + ' ' + secPe(mark.value) + (mark.exact ? '' : '~'))}</span></div>`);
+        lines.push(`<div class="sec-bar-line" data-sec-bar="${escapeHtml(mark.key)}" data-pct="${mp}" title="${escapeHtml(t('sectors.bar.mark.tip', { label: mark.label, value: secPe(mark.value), date: mark.date ?? '' }))}"><i class="sec-bar" style="width:${mp}%;background:${color}"></i><span class="sec-val">${escapeHtml(mark.label + ' ' + secPe(mark.value) + (mark.exact ? '' : '~'))}</span></div>`);
       } else {
         const text = row.compare && row.compare.mixed ? t('sectors.bar.mark.mixed', { label: mark.label }) : t('sectors.bar.mark.none', { label: mark.label });
         lines.push(`<div class="sec-bar-line is-empty" data-sec-bar="${escapeHtml(mark.key)}"><span class="sec-val">${escapeHtml(text)}</span></div>`);
@@ -6267,16 +6314,21 @@ function sectorRowHtml(doc: SectorsDoc, model: PageModel, row: Row): string {
         <span class="sec-title" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
         <button type="button" class="sec-icon" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">⤢</button>
       </div>
-      ${sectorChipsHtml(doc, row)}
+      ${sectorChipsHtml(doc, row, model.choices.base)}
     </div>
-    <div class="sec-track">${refs}<div class="sec-plot">${lines.join('')}</div></div>
+    <div class="sec-track">${grid}${refs}<div class="sec-plot">${lines.join('')}</div></div>
   </div>${sectorDetailHtml(doc, row)}`;
 }
 
 function sectorsChartHtml(doc: SectorsDoc, model: PageModel): string {
   const rows = model.indexes.concat(model.sectors).map(row => sectorRowHtml(doc, model, row)).join('');
-  const tick = (v: number): string => String(Math.round(v * 10) / 10);
-  return `<div id="sec-chart" class="sec-chart">${rows}</div><div class="sec-axis" id="sec-axis"><span>0</span><span>${tick(model.max / 2)}</span><span>${tick(model.max)}</span></div>`;
+  const refs = model.refs.map((ref, k) => {
+    const p = barPct(ref.value, model.max);
+    const name = secName(doc, ref.id);
+    return p == null ? '' : `<span class="sec-ref-label" data-sec-ref-label="${escapeHtml(ref.id)}" data-pct="${p}" style="left:calc((100% - var(--sec-val-w)) * ${(p / 100).toFixed(4)})" title="${escapeHtml(t('sectors.ref.tip', { name }))}"><i class="sec-ref-key${k > 0 ? ' sec-ref-2' : ''}"></i>${escapeHtml(name + ' ' + secPe(ref.value))}</span>`;
+  }).join('');
+  const ticks = axisTicks(model.max).map((v, k) => `<span data-sec-tick="${v}" style="left:${barPct(v, model.max)}%;transform:translateX(${k === 0 ? 0 : -50}%)">${v}</span>`).join('');
+  return `<div id="sec-chart" class="sec-chart"><div id="sec-refs-head" class="sec-refs-head"><div class="sec-refs-name"></div><div class="sec-refs-track">${refs}</div></div>${rows}</div><div class="sec-axis" id="sec-axis"><div class="sec-axis-name"></div><div class="sec-axis-track">${ticks}</div></div>`;
 }
 
 // table of numbers
@@ -6367,17 +6419,37 @@ function renderSectors(): void {
   const scroll = el.sectorsBody.scrollTop;
   const doc = sectorsView.status === 'ready' ? sectorsView.doc : null;
   const model = doc ? pageModel(doc, sectorsView.choices) : null;
-  const head = `${sectorsControlsHtml(model)}<p id="sec-status" class="scr-muted sec-status">${escapeHtml(sectorsStatusText(model))}</p>`;
+  const head = `${sectorsControlsHtml(model)}<p id="sec-status" class="scr-muted sec-status">${escapeHtml(sectorsStatusText(model))}</p>${model ? sectorsHelpHtml(model.choices) : ''}`;
   el.sectorsBody.innerHTML = doc && model
     ? head + sectorsIndexStripHtml(doc, model) + sectorsLegendHtml(doc, model) + sectorsChartHtml(doc, model) + sectorsTableHtml(doc, model) + sectorsNotesHtml(doc, model)
     : `${head}<p class="scr-muted" id="sec-message">${escapeHtml(sectorsMessage())}</p>`;
   el.sectorsBody.scrollTop = scroll;
+  layoutSectorsRefLabels();
+  placeSectorsColorPop();
+}
+
+/** Two line names closer than 7rem would overlap: the first one goes to the left of its line, the second stays on the right */
+function layoutSectorsRefLabels(): void {
+  const labels: any[] = Array.from(el.sectorsBody.querySelectorAll('.sec-ref-label'));
+  labels.forEach(label => label.classList.remove('is-left'));
+  if (labels.length < 2) return;
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  if (labels[1].getBoundingClientRect().left - labels[0].getBoundingClientRect().left < 7 * rem) labels[0].classList.add('is-left');
+}
+
+/** Keeps the open palette inside the page: shifts it left when it would stick out on the right */
+function placeSectorsColorPop(): void {
+  const pop: any = el.sectorsBody.querySelector('#sec-color-pop');
+  if (!pop) return;
+  const room = document.documentElement.clientWidth - 8;
+  const over = pop.getBoundingClientRect().right - room;
+  if (over > 0) pop.style.left = `${-over}px`;
 }
 
 function setSectorsOpen(open: boolean): void {
   if (open && signalsView.open) setSignalsOpen(false);
   sectorsView.open = open;
-  if (!open) { sectorsView.zoom = null; renderSectorsZoom(); }
+  if (!open) { sectorsView.zoom = null; sectorsView.colorPop = null; renderSectorsZoom(); }
   el.sectorsBtn.setAttribute('aria-expanded', String(open));
   renderSectors();
   if (open) { void loadSectors(); el.sectorsClose.focus(); } else el.sectorsBtn.focus();
@@ -6573,7 +6645,11 @@ function onSectorsClick(event: any): void {
   const hit = (selector: string): any => (target && typeof target.closest === 'function' ? target.closest(selector) : null);
   const doc = sectorsView.doc;
   let node: any;
-  if ((node = hit('[data-sec-lb]'))) {
+  if (sectorsView.colorPop && !hit('#sec-color-pop') && !hit('[data-sec-color]')) { sectorsView.colorPop = null; renderSectors(); }
+  if ((node = hit('[data-sec-pick]'))) { if (sectorsView.colorPop) pickSectorsColor(sectorsView.colorPop, node.dataset.secPick); }
+  else if ((node = hit('[data-sec-color]'))) setSectorsColorPop(node.dataset.secColor);
+  else if ((node = hit('[data-sec-base]'))) setSectorsChoices({ base: node.dataset.secBase }, `[data-sec-base="${node.dataset.secBase}"]`);
+  else if ((node = hit('[data-sec-lb]'))) {
     if (!doc) return;
     const period = node.dataset.secLb;
     setSectorsChoices({ lookbacks: toggleLookback(sectorsChoices().lookbacks, period, doc.config.lookbacks) }, `[data-sec-lb="${period}"]`);
@@ -6603,17 +6679,28 @@ function onSectorsChange(event: any): void {
   else if (target.id === 'sec-compare-to') setSectorsChoices({ compareTo: target.value }, '#sec-compare-to');
 }
 
+/** The help <details>: the toggle event does not bubble, so it is caught on the way down; only the choice is stored, nothing is redrawn */
+function onSectorsToggle(event: any): void {
+  const target = event.target;
+  if (!target || target.id !== 'sec-help' || sectorsView.choices.help === target.open) return;
+  sectorsView.choices = { ...sectorsView.choices, help: target.open };
+  persistSectors();
+}
+
 function bindSectorsEvents(): void {
   el.sectorsBtn.addEventListener('click', () => setSectorsOpen(!sectorsView.open));
   el.sectorsClose.addEventListener('click', () => setSectorsOpen(false));
   el.sectorsZoomClose.addEventListener('click', () => setSectorsZoom(null));
   el.sectorsPage.addEventListener('click', onSectorsClick);
   el.sectorsPage.addEventListener('change', onSectorsChange);
+  el.sectorsPage.addEventListener('toggle', onSectorsToggle, true);
+  window.addEventListener('resize', layoutSectorsRefLabels);
   el.sectorsZoom.addEventListener('click', onSectorsClick);
   // registered before the ticker page's handler: Esc closes the ticker page first, then the chart, then the page
   document.addEventListener('keydown', (event: any) => {
     if (event.key !== 'Escape' || guideOpen || tickerPage.ticker) return;
-    if (sectorsView.zoom) setSectorsZoom(null);
+    if (sectorsView.colorPop) setSectorsColorPop(null);
+    else if (sectorsView.zoom) setSectorsZoom(null);
     else if (sectorsView.open) setSectorsOpen(false);
   });
 }

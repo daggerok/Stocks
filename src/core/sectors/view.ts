@@ -16,8 +16,8 @@ export const SECTORS_FILE = 'sectors.json';
 export const SUPPORTED_SCHEMA = 1;
 export type Measure = 'trailing' | 'forward';
 export type SortKey = 'relative' | 'own' | 'change';
-export type Choices = { lookbacks: string[]; anchor: string; compare: boolean; compareTo: string; measure: Measure; sort: SortKey; zoomSeries: string; zoomPeriod: string };
-export const DEFAULT_CHOICES: Choices = { lookbacks: ['1Y'], anchor: '', compare: false, compareTo: '', measure: 'trailing', sort: 'relative', zoomSeries: 'pe', zoomPeriod: '10Y' };
+export type Choices = { lookbacks: string[]; anchor: string; compare: boolean; compareTo: string; measure: Measure; sort: SortKey; zoomSeries: string; zoomPeriod: string; base: string; help: boolean };
+export const DEFAULT_CHOICES: Choices = { lookbacks: ['1Y'], anchor: '', compare: false, compareTo: '', measure: 'trailing', sort: 'relative', zoomSeries: 'pe', zoomPeriod: '10Y', base: 'sp500', help: true };
 export const ZOOM_PERIODS = ['1Y', '5Y', '10Y', 'all'];
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -34,6 +34,8 @@ export function parseChoices(raw: unknown): Choices {
     sort: o.sort === 'own' || o.sort === 'change' ? o.sort : 'relative',
     zoomSeries: typeof o.zoomSeries === 'string' && /^(pe|yield|rel:[a-z0-9-]+)$/.test(o.zoomSeries) ? o.zoomSeries : 'pe',
     zoomPeriod: typeof o.zoomPeriod === 'string' && ZOOM_PERIODS.indexOf(o.zoomPeriod) >= 0 ? o.zoomPeriod : '10Y',
+    base: typeof o.base === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(o.base) ? o.base : DEFAULT_CHOICES.base,
+    help: o.help !== false,
   };
 }
 /** Adds or removes a period; the result keeps the order of `all` (the config) and drops periods the config no longer has */
@@ -68,7 +70,8 @@ export function effectiveChoices(choices: Choices, doc: SectorsDoc): Choices {
   const anchor = months.indexOf(choices.anchor) >= 0 ? choices.anchor : '';
   let compareTo = months.indexOf(choices.compareTo) >= 0 ? choices.compareTo : '';
   if (choices.compare && compareTo === anchor) compareTo = defaultCompareTo(months, anchor ? anchor : doc.asOf.slice(0, 7));
-  return { ...choices, anchor, compareTo, lookbacks: doc.config.lookbacks.filter((p) => choices.lookbacks.indexOf(p) >= 0), zoomSeries: choices.zoomSeries.indexOf('rel:') === 0 && !doc.indexes[choices.zoomSeries.slice(4)] ? 'pe' : choices.zoomSeries };
+  const base = doc.indexes[choices.base] ? choices.base : doc.config.indexes[0].id;
+  return { ...choices, anchor, compareTo, base, lookbacks: doc.config.lookbacks.filter((p) => choices.lookbacks.indexOf(p) >= 0), zoomSeries: choices.zoomSeries.indexOf('rel:') === 0 && !doc.indexes[choices.zoomSeries.slice(4)] ? 'pe' : choices.zoomSeries };
 }
 /** the stored month one year before `month`, else the nearest older stored month, else the oldest */
 export function defaultCompareTo(months: string[], month: string): string {
@@ -135,16 +138,16 @@ export function rowOf(doc: SectorsDoc, id: string, kind: 'index' | 'sector', c: 
   return { id, kind, state: isCovered(anchor, config) ? 'ok' : 'low-coverage', method: anchor.method, otherMethods: pool.filter((p) => p.method !== anchor.method && p.date < anchor.date).length, anchor, view, value: peOf(anchor, c.measure), marks, compare };
 }
 const num = (v: number | null | undefined): number | null => (v == null || !isFinite(v) ? null : v);
-export function sortValue(row: Row, sort: SortKey, doc: SectorsDoc): number | null {
+export function sortValue(row: Row, sort: SortKey, doc: SectorsDoc, base: string = doc.config.indexes[0].id): number | null {
   if (!row.view) return null;
   if (sort === 'own') return num(row.view.percentile.value);
   if (sort === 'change') { const s = row.compare ? row.compare.split : row.view.changes[doc.config.changePeriods[0]]; return s ? num(s.peChangePct) : null; }
-  const rel = row.view.relative[doc.config.indexes[0].id];
+  const rel = row.view.relative[base];
   return rel ? num(rel.percentile.value) : null;
 }
 /** Ascending by the sort value, rows without one last, ties in the given (config) order */
-export function sortRows(rows: Row[], sort: SortKey, doc: SectorsDoc): Row[] {
-  return rows.map((row, i) => ({ row, i, v: sortValue(row, sort, doc) })).sort((a, b) => (a.v == null ? (b.v == null ? a.i - b.i : 1) : b.v == null ? -1 : a.v - b.v || a.i - b.i)).map((x) => x.row);
+export function sortRows(rows: Row[], sort: SortKey, doc: SectorsDoc, base: string = doc.config.indexes[0].id): Row[] {
+  return rows.map((row, i) => ({ row, i, v: sortValue(row, sort, doc, base) })).sort((a, b) => (a.v == null ? (b.v == null ? a.i - b.i : 1) : b.v == null ? -1 : a.v - b.v || a.i - b.i)).map((x) => x.row);
 }
 /** Right end of the bar scale: the largest value plus 2%, rounded up to a step of 1, 5, 10, 50 or 100; 1 when nothing is positive */
 export function niceMax(values: Array<number | null>): number {
@@ -161,7 +164,7 @@ export function pageModel(doc: SectorsDoc, choices: Choices): PageModel {
   const c = effectiveChoices(choices, doc);
   const ids = groupIds(doc);
   const indexes = ids.indexes.map((id) => rowOf(doc, id, 'index', c));
-  const sectors = sortRows(ids.sectors.map((id) => rowOf(doc, id, 'sector', c)), c.sort, doc);
+  const sectors = sortRows(ids.sectors.map((id) => rowOf(doc, id, 'sector', c)), c.sort, doc, c.base);
   const all = indexes.concat(sectors);
   const values: Array<number | null> = [];
   all.forEach((r) => { values.push(r.value); r.marks.forEach((m) => values.push(m.value)); });
@@ -174,6 +177,33 @@ export function pageModel(doc: SectorsDoc, choices: Choices): PageModel {
 export type Rung = { pct: number; reached: boolean; deepest: boolean };
 /** Rungs of the buy ladder: reached = the index fell that far or further, deepest = the last one reached */
 export const ladderOf = (d: Drawdown | undefined | null): Rung[] => (d ? d.rungs.map((pct) => ({ pct, reached: d.reached != null && pct >= d.reached, deepest: pct === d.reached })) : []);
+/** Tick values of the axis under the bars: 0, step, 2 step ... up to max; the step is the smallest of 5, 10, 20, 25, 50, 100 that gives at most 8 ticks */
+export function axisTicks(max: number): number[] {
+  const step = [5, 10, 20, 25, 50, 100].find((s) => Math.floor(max / s) + 1 <= 8) ?? 100;
+  const out: number[] = [];
+  for (let v = 0; v <= max + 1e-9; v += step) out.push(v);
+  return out;
+}
+/** The next unreached step of the buy ladder: pct is the fall from the high (negative), price the index level there; null when all steps (3 by default) are reached */
+export function nextRung(d: { pct: number; high: number }, stepPct: number, steps = 3): { pct: number; price: number } | null {
+  const k = Math.floor(-d.pct / stepPct + 1e-9) + 1;
+  if (k > steps) return null;
+  const pct = -k * stepPct;
+  return { pct, price: Math.round(d.high * (1 + pct / 100) * 100) / 100 };
+}
+export const DEFAULT_LOOKBACK_COLORS: Record<string, string> = { '1Q': '#8b5cf6', '1Y': '#94a3b8', '2Y': '#06b6d4', '3Y': '#ec4899', '5Y': '#eab308', '10Y': '#6366f1' };
+export const LOOKBACK_PALETTE = ['#8b5cf6', '#94a3b8', '#06b6d4', '#ec4899', '#eab308', '#6366f1', '#f97316', '#0ea5e9', '#e2e8f0', '#475569'];
+/** The color of the other date in the two dates mode */
+export const COMPARE_COLOR = '#94a3b8';
+/** Stored lookback colors made safe: keys are periods, values #rrggbb */
+export function parseColors(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  Object.entries(raw as Record<string, unknown>).forEach(([k, v]) => { if (parsePeriod(k) && typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v; });
+  return out;
+}
+/** The color of a period: the stored one, else its default, else the palette by position */
+export const colorOf = (colors: Record<string, string>, period: string, position: number): string => colors[period] ?? DEFAULT_LOOKBACK_COLORS[period] ?? LOOKBACK_PALETTE[position % LOOKBACK_PALETTE.length];
 export type HistoryPoint = { date: string; value: number; basis: 'quarter' | 'annual' };
 /** Points of the zoomed chart up to the anchor: P/E (trailing or forward), earnings yield in percent, or P/E relative to an index; rows of the anchor method with enough coverage only */
 export function historySeries(doc: SectorsDoc, id: string, c: Choices): { points: HistoryPoint[]; from: string; to: string; hidden: number } {

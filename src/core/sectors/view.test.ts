@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import {
-  anchorMonths, barPct, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
+  anchorMonths, axisTicks, barPct, colorOf, COMPARE_COLOR, effectiveChoices, nextRung, parseColors, sortRows, sortValue, type Row, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
   parseMembersFilter, pickAnchor, presetHidden, SECTOR_PRESET_COLUMNS, toggleLookback,
   type Choices, type GroupDef, type GroupDoc, type PageModel, type SectorPoint, type SectorsDoc,
 } from '.';
@@ -44,9 +44,9 @@ const groupsOf = (d: SectorsDoc): GroupDoc[] => Object.keys(d.indexes).map((id) 
 
 describe('sectors page: choices', () => {
   test('stored choices are made safe', () => {
-    expect(parseChoices(null)).toEqual({ lookbacks: ['1Y'], anchor: '', compare: false, compareTo: '', measure: 'trailing', sort: 'relative', zoomSeries: 'pe', zoomPeriod: '10Y' });
+    expect(parseChoices(null)).toEqual({ lookbacks: ['1Y'], anchor: '', compare: false, compareTo: '', measure: 'trailing', sort: 'relative', zoomSeries: 'pe', zoomPeriod: '10Y', base: 'sp500', help: true });
     expect(parseChoices({ lookbacks: ['1Y', 'x', '1Y', '3M', 5], anchor: '2022-13', compare: 1, compareTo: '2021-06', measure: 'forward', sort: 'own', zoomSeries: 'rel:sp500', zoomPeriod: 'all' }))
-      .toEqual({ lookbacks: ['1Y', '3M'], anchor: '', compare: false, compareTo: '2021-06', measure: 'forward', sort: 'own', zoomSeries: 'rel:sp500', zoomPeriod: 'all' });
+      .toEqual({ lookbacks: ['1Y', '3M'], anchor: '', compare: false, compareTo: '2021-06', measure: 'forward', sort: 'own', zoomSeries: 'rel:sp500', zoomPeriod: 'all', base: 'sp500', help: true });
     expect(parseChoices({ lookbacks: [], sort: 'zzz', zoomSeries: 'rel:', zoomPeriod: '2Y', anchor: '2022-12' })).toMatchObject({ lookbacks: [], anchor: '2022-12', sort: 'relative', zoomSeries: 'pe', zoomPeriod: '10Y' });
   });
   test('a chip toggles its period, the config order is kept', () => {
@@ -202,5 +202,41 @@ describe('sectors page: bars, ladder, history, members filter', () => {
     expect(columnsAfterClose(['ps'], ['exchange', 'ps'], ['beta'])).toEqual(['ps']); // the owner changed the columns meanwhile: they stay
     expect(parseMembersFilter({ group: 'tech', colsBefore: ['a', 1] })).toEqual({ group: 'tech', colsBefore: ['a'] });
     expect([parseMembersFilter({ group: 'Tech' }), parseMembersFilter(null)]).toEqual([null, null]);
+  });
+});
+
+describe('sectors page: readability helpers', () => {
+  test('base is kept and falls back to the first index', () => {
+    expect(parseChoices({ base: 'nasdaq100', help: false })).toMatchObject({ base: 'nasdaq100', help: false });
+    expect(parseChoices({ base: 5 })).toMatchObject({ base: 'sp500', help: true });
+    expect(effectiveChoices({ ...D, base: 'nasdaq100' }, doc()).base).toBe('nasdaq100');
+    expect(effectiveChoices({ ...D, base: 'nope' }, doc()).base).toBe('sp500');
+  });
+  test('sorting follows the chosen base', () => {
+    const rel = (a: number, b: number) => ({ view: { percentile: { value: 50 }, changes: {}, relative: { sp500: { percentile: { value: a } }, nasdaq100: { percentile: { value: b } } } } });
+    const rows = [{ id: 'x', ...rel(10, 90) }, { id: 'y', ...rel(90, 10) }] as unknown as Row[];
+    const d = doc();
+    expect(sortRows(rows, 'relative', d).map((r) => r.id)).toEqual(['x', 'y']);
+    expect(sortRows(rows, 'relative', d, 'nasdaq100').map((r) => r.id)).toEqual(['y', 'x']);
+    expect(sortValue(rows[0], 'relative', d, 'nasdaq100')).toBe(90);
+    expect(model({ base: 'nasdaq100' }).choices.base).toBe('nasdaq100');
+  });
+  test('axis ticks', () => {
+    expect(axisTicks(60)).toEqual([0, 10, 20, 30, 40, 50, 60]);
+    expect(axisTicks(37)).toEqual([0, 5, 10, 15, 20, 25, 30, 35]);
+    expect(axisTicks(130)).toEqual([0, 20, 40, 60, 80, 100, 120]);
+  });
+  test('next rung of the buy ladder', () => {
+    expect(nextRung({ pct: -15.4, high: 500 }, 10)).toEqual({ pct: -20, price: 400 });
+    expect(nextRung({ pct: -31, high: 500 }, 10)).toBeNull();
+    expect(nextRung({ pct: -3, high: 500 }, 10)).toEqual({ pct: -10, price: 450 });
+  });
+  test('lookback colors', () => {
+    expect(parseColors({ '1Y': '#ABCDEF', '2Y': 'red', x: 1 })).toEqual({ '1Y': '#ABCDEF' });
+    expect(parseColors(null)).toEqual({});
+    expect(colorOf({}, '1Y', 1)).toBe('#94a3b8');
+    expect(colorOf({ '1Y': '#000000' }, '1Y', 1)).toBe('#000000');
+    expect(colorOf({}, '7Y', 2)).toBe('#06b6d4');
+    expect(COMPARE_COLOR).toBe('#94a3b8');
   });
 });
