@@ -6191,7 +6191,7 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
       drawdownCell = cell('drawdown', t('sectors.index.drawdown'), secSigned(drawdown.pct), t('sectors.index.drawdown.tip', { pct: Math.abs(drawdown.pct).toFixed(1), high: drawdown.high.toFixed(2), date: drawdown.highDate }));
       const next = nextRung(drawdown, doc.config.drawdownStepPct, drawdown.rungs.length);
       const noteArgs = { name, pct: Math.abs(drawdown.pct).toFixed(1), date: drawdown.highDate };
-      const note = next ? t('sectors.ladder.note.next', { ...noteArgs, next: Math.abs(next.pct), price: next.price.toFixed(2) }) : t('sectors.ladder.note.all', noteArgs);
+      const note = next ? t('sectors.ladder.note.next', { ...noteArgs, next: next.pct, price: next.price.toFixed(2) }) : t('sectors.ladder.note.all', noteArgs);
       ladder = ladderOf(drawdown).map(rung => `<span class="sec-rung${rung.reached ? ' is-reached' : ''}${rung.deepest ? ' is-deepest' : ''}" data-rung="${rung.pct}" title="${escapeHtml(rung.reached ? t('sectors.index.rung.reached', { pct: Math.abs(rung.pct) }) : t('sectors.index.rung.waiting'))}">${rung.reached ? '✓ ' : ''}${rung.pct}%</span>`).join('') + `<span class="sec-ladder-note scr-muted" data-sec-ladder-note>${escapeHtml(note)}</span>`;
     } else {
       const past = t('sectors.index.drawdown.past');
