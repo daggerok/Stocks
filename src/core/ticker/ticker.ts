@@ -229,6 +229,8 @@ export function peerTickers(x: string, groups: Record<string, string[]>, rows: J
 export const FUNDAMENTALS_URL = 'https://daggerok.github.io/fundamentals/';
 /** the tickers of the published cache, `{ files: ["AAPL", "BRK-B", ...] }`, the same dash spelling as Stocks */
 export const FUNDAMENTALS_INDEX = `${FUNDAMENTALS_URL}data/fundamentals/index.json`;
+/** the origin the embedded page's messages come from */
+export const FUNDAMENTALS_ORIGIN = new URL(FUNDAMENTALS_URL).origin;
 
 /** the published tickers out of the cache's index.json, upper case; anything else gives none */
 export function fundamentalsTickers(json: unknown): Set<string> {
@@ -247,12 +249,14 @@ export type StatementTab = (typeof STATEMENT_TABS)[number];
 export type FundamentalsMessage =
   | { kind: 'height'; ticker: string; height: number }
   | { kind: 'missing'; ticker: string }
-  | { kind: 'sections'; ticker: string; tops: Partial<Record<StatementTab, number>> };
+  | { kind: 'sections'; ticker: string; tops: Partial<Record<StatementTab, number>> }
+  | { kind: 'wheel'; ticker: string; deltaY: number }
+  | { kind: 'touch'; ticker: string; phase: 'start' | 'move' | 'end' | 'cancel'; y: number };
 
 /** a message of the embedded fundamentals page: its content height, where its sections start, or that it has no data */
 export function readFundamentalsMessage(data: unknown): FundamentalsMessage | null {
   if (!data || typeof data !== 'object') return null;
-  const m = data as { type?: unknown; ticker?: unknown; height?: unknown; tops?: unknown };
+  const m = data as { type?: unknown; ticker?: unknown; height?: unknown; tops?: unknown; deltaY?: unknown; phase?: unknown; y?: unknown };
   const ticker = typeof m.ticker === 'string' ? m.ticker.toUpperCase() : '';
   if (m.type === 'fundamentals:height' && typeof m.height === 'number' && Number.isFinite(m.height) && m.height > 0) return { kind: 'height', ticker, height: Math.ceil(m.height) };
   if (m.type === 'fundamentals:missing') return { kind: 'missing', ticker };
@@ -262,6 +266,8 @@ export function readFundamentalsMessage(data: unknown): FundamentalsMessage | nu
     STATEMENT_TABS.forEach(key => { const v = raw[key]; if (typeof v === 'number' && Number.isFinite(v) && v >= 0) tops[key] = Math.floor(v); });
     return Object.keys(tops).length ? { kind: 'sections', ticker, tops } : null;
   }
+  if (m.type === 'fundamentals:wheel' && typeof m.deltaY === 'number' && Number.isFinite(m.deltaY) && m.deltaY !== 0) return { kind: 'wheel', ticker, deltaY: m.deltaY };
+  if (m.type === 'fundamentals:touch' && typeof m.y === 'number' && Number.isFinite(m.y) && (m.phase === 'start' || m.phase === 'move' || m.phase === 'end' || m.phase === 'cancel')) return { kind: 'touch', ticker, phase: m.phase, y: m.y };
   return null;
 }
 

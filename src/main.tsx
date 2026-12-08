@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -5279,6 +5279,13 @@ window.addEventListener('message', event => {
   const message = readFundamentalsMessage(event.data);
   if (!message) return;
   if (message.ticker && message.ticker !== tickerPage.ticker) return; // a late word of the previous ticker
+  if (message.kind === 'wheel' || message.kind === 'touch') {
+    // the reader's wheel and touch over the frame never reach #tp-body: the same deliberate pull as the page's own
+    if (event.origin !== FUNDAMENTALS_ORIGIN || !framePull) return;
+    if (message.kind === 'wheel') framePull.wheel(message.deltaY, event.timeStamp);
+    else framePull.touch(message.phase, message.y);
+    return;
+  }
   if (message.kind === 'height') {
     // the panes below move with the frame: when the reader is below it, the view keeps its place (overflow-anchor is off
     // on #tp-body, so this is the only correction in every browser)
@@ -5566,6 +5573,9 @@ function onTickerPageChange(event: any): void {
   }
 }
 
+/** set by bindEdgePull: the wheel and the touch over the SEC charts frame (its messages) feed the same pull as the page's own */
+let framePull: { wheel: (deltaY: number, at: number) => void; touch: (phase: 'start' | 'move' | 'end' | 'cancel', y: number) => void } | null = null;
+
 /** a deliberate pull past the top (inside accounts only) or the end of the page; the bars grow with the pull */
 function bindEdgePull(): void {
   const body = el.tickerPageBody;
@@ -5577,16 +5587,19 @@ function bindEdgePull(): void {
   const atTop = () => CHART_HOST && body.scrollTop <= 0;
   const atBottom = () => body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
   let pull: EdgePull = EDGE_START;
+  const feedWheel = (deltaY: number, at: number) => {
+    const active: any = document.activeElement;
+    if (active && ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(active.tagName) >= 0) return;
+    const result = edgeWheel(pull, { deltaY, at, atTop: atTop(), atBottom: atBottom() });
+    pull = result.next;
+    setBar(result.next.edge, result.progress);
+    if (result.fire) wrapTickerPage(result.fire);
+  };
   body.addEventListener('wheel', (event: any) => {
     if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
     const target = event.target;
     if (target && typeof target.closest === 'function' && target.closest('textarea, select, .scr-table-wrap')) return;
-    const active: any = document.activeElement;
-    if (active && ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(active.tagName) >= 0) return;
-    const result = edgeWheel(pull, { deltaY: event.deltaY, at: event.timeStamp, atTop: atTop(), atBottom: atBottom() });
-    pull = result.next;
-    setBar(result.next.edge, result.progress);
-    if (result.fire) wrapTickerPage(result.fire);
+    feedWheel(event.deltaY, event.timeStamp);
   }, { passive: true });
   let start: { y: number; top: boolean; bottom: boolean } | null = null;
   body.addEventListener('touchstart', (event: any) => {
@@ -5606,6 +5619,18 @@ function bindEdgePull(): void {
     if (r.edge && r.progress >= 1) wrapTickerPage(r.edge);
   }, { passive: true });
   body.addEventListener('touchcancel', () => { start = null; setBar(null, 0); }, { passive: true });
+  framePull = {
+    wheel: feedWheel,
+    touch: (phase, y) => {
+      if (phase === 'start') { start = { y, top: atTop(), bottom: atBottom() }; return; }
+      if (phase === 'cancel') { start = null; setBar(null, 0); return; }
+      const r = start ? edgeTouch({ startAtTop: start.top, startAtBottom: start.bottom, atTop: atTop(), atBottom: atBottom(), dy: y - start.y }) : { edge: null, progress: 0 };
+      if (phase === 'move') { setBar(r.edge, r.progress); return; }
+      start = null;
+      setBar(null, 0);
+      if (r.edge && r.progress >= 1) wrapTickerPage(r.edge);
+    },
+  };
 }
 
 function bindTickerPageEvents(): void {
