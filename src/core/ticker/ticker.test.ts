@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { chartScale, fundamentalsEmbedUrl, fundamentalsPageUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, statementTable, yoyChange } from '.';
 
 // a SEC layer in the meta.json shape: arrays by field, newest first, plus TTM
 const META = {
@@ -69,14 +69,28 @@ describe('ticker', () => {
     expect(Array.from(fundamentalsTickers({ files: ['AAPL', 'brk-b', 3, ''] }))).toEqual(['AAPL', 'BRK-B']);
     expect(fundamentalsTickers(null).size).toBe(0);
     expect(fundamentalsTickers({ files: 'AAPL' }).size).toBe(0);
-    expect(fundamentalsEmbedUrl('BRK-B', true, 'ru')).toBe('https://daggerok.github.io/fundamentals/?t=BRK-B&embed=1&theme=dark&lang=ru');
-    expect(fundamentalsEmbedUrl('NFLX', false, 'de')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&embed=1&theme=light&lang=en');
-    expect(fundamentalsPageUrl('NFLX')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&p=Y&v=C');
+    expect(fundamentalsEmbedUrl('BRK-B', true, 'ru')).toBe('https://daggerok.github.io/fundamentals/?t=BRK-B&embed=1&head=0&theme=dark&lang=ru');
+    expect(fundamentalsEmbedUrl('NFLX', false, 'de')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&embed=1&head=0&theme=light&lang=en');
     expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'nflx', height: 1234.2 })).toEqual({ kind: 'height', ticker: 'NFLX', height: 1235 });
     expect(readFundamentalsMessage({ type: 'fundamentals:missing', ticker: 'SPY' })).toEqual({ kind: 'missing', ticker: 'SPY' });
     expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'NFLX', height: 0 })).toBeNull();
     expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'NFLX', height: '9' })).toBeNull();
     expect(readFundamentalsMessage('fundamentals:missing')).toBeNull();
     expect(readFundamentalsMessage({ type: 'other' })).toBeNull();
+    // where the sections start: known keys with whole px only
+    expect(readFundamentalsMessage({ type: 'fundamentals:sections', ticker: 'cost', tops: { income: 0, cash: 812.6, balance: -4, pershare: 'x', other: 9 } })).toEqual({ kind: 'sections', ticker: 'COST', tops: { income: 0, cash: 812 } });
+    expect(readFundamentalsMessage({ type: 'fundamentals:sections', ticker: 'COST', tops: {} })).toBeNull();
+    expect(readFundamentalsMessage({ type: 'fundamentals:sections', ticker: 'COST' })).toBeNull();
+  });
+
+  test('activeAnchor: the last section come up to the line, the last at the end, the first above them all', () => {
+    const anchors = [{ key: 'cash', top: 900 }, { key: 'income', top: 0 }, { key: 'overview', top: 3000 }, { key: 'balance', top: 1800 }];
+    expect(activeAnchor(anchors, 0, false)).toBe('income');
+    expect(activeAnchor(anchors, 899, false)).toBe('income');
+    expect(activeAnchor(anchors, 900, false)).toBe('cash');
+    expect(activeAnchor(anchors, 2999, false)).toBe('balance');
+    expect(activeAnchor(anchors, 1000, true)).toBe('overview');
+    expect(activeAnchor([{ key: 'overview', top: 40 }], 10, false)).toBe('overview');
+    expect(activeAnchor([], 10, false)).toBeNull();
   });
 });

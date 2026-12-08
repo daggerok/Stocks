@@ -431,9 +431,11 @@ html.embed #tp-close{display:none}
 .tp-section{margin-bottom:1rem}
 .tp-section h3{font-size:.95rem;font-weight:700;margin:0 .5rem 0 0}
 /* the SEC charts of the fundamentals app on the Overview tab: one frame as tall as its page says, invisible until then */
-#tp-fundamentals > h3{margin:.9rem 0 .4rem}
-.tp-fund-open{color:#2563eb;text-decoration:none}
-.tp-fund-open:hover{text-decoration:underline}
+/* one long scroll: the frame's sections, then each pane under its own title and a rule; the page keeps its place itself when the frame grows (main.tsx), so the browser's own anchoring is off */
+#tp-body{overflow-anchor:none}
+.tp-pane{border-top:1px solid #e2e8f0;padding-top:.75rem;margin-top:1rem}
+#tp-fundamentals[hidden] + #tp-content > .tp-pane:first-child{border-top:0;padding-top:0;margin-top:0}
+.tp-pane-title{font-size:1.05rem;font-weight:700;margin:0 0 .5rem}
 .tp-fund-frame{display:block;width:100%;height:24rem;border:0;background:transparent;transition:opacity .15s ease-in}
 .tp-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .6rem;margin-bottom:.4rem}
 .tp-custom{width:22rem}
@@ -565,6 +567,7 @@ html.embed #tp-close{display:none}
 .tp-link:hover{text-decoration:underline}
 .dark .tp-tabs button{background:#0f172a;border-color:#334155;color:#cbd5e1}
 .dark .tp-tabs button[aria-selected="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
+.dark .tp-pane{border-top-color:#334155}
 .dark .tp-sim{color:#34d399}
 .dark .tp-diff{color:#94a3b8}
 .dark .tp-link{color:#60a5fa}

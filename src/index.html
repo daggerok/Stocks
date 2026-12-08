@@ -222,7 +222,7 @@
         <div id="sectors-zoom-body" class="guide-body themed-scroll"></div>
       </div>
     </div>
-    <!-- Ticker page: overview, statements, charts, peers, similar, DCF, TAM, notes (rendered by main.tsx in the chosen language) -->
+    <!-- Ticker page: one long scroll, the SEC statement sections of the fundamentals frame first, then overview, statements, charts, peers, similar, DCF, TAM, notes; the tabs follow the scroll (rendered by main.tsx in the chosen language) -->
     <div id="ticker-page" class="guide-overlay" hidden>
       <div class="guide-card tp-card" role="dialog" aria-modal="true" aria-labelledby="tp-title">
         <div class="guide-head">
@@ -231,13 +231,12 @@
           <button type="button" id="tp-close" class="guide-close" title="Close" aria-label="Close" data-i18n-title="Close" data-i18n-aria="Close">✕</button>
         </div>
         <div id="tp-body" class="guide-body themed-scroll">
-          <div id="tp-content"></div>
-          <!-- the SEC charts of the fundamentals app on the Overview tab: outside #tp-content, so a redraw never reloads its frame -->
+          <!-- the SEC charts of the fundamentals app (Income Statement, Cash Flow, Balance Sheet, Per Share & Other): outside #tp-content, so a redraw never reloads its frame -->
           <section id="tp-fundamentals" class="tp-section" data-tp-section="fundamentals" hidden>
-            <h3><span id="tp-fundamentals-title">SEC fundamentals</span> <a id="tp-fundamentals-open" class="tp-fund-open" target="_blank" rel="noopener">↗</a></h3>
             <p id="tp-fundamentals-loading" class="scr-muted"></p>
-            <iframe id="tp-fundamentals-frame" class="tp-fund-frame" title="SEC fundamentals" loading="lazy"></iframe>
+            <iframe id="tp-fundamentals-frame" class="tp-fund-frame" title="SEC fundamentals"></iframe>
           </section>
+          <div id="tp-content"></div>
         </div>
       </div>
     </div>
