@@ -362,16 +362,28 @@ export const embedTabs = (ticker: string, name: string, tabs: EmbedTab[], active
   hosted,
 });
 
-export type HostMessage = { kind: 'head'; ticker: string; chain: boolean } | { kind: 'tab'; ticker: string; tab: string };
+/** the page's scroll for a host that draws the scrollbars itself (accounts): whole px, each 0..SCROLL_MAX */
+export const SCROLL_MAX = 10_000_000;
+export type EmbedScroll = { source: typeof EMBED_SOURCE; ticker: string; scroll: { top: number; height: number; clientHeight: number } };
+const wholePx = (v: number): number => Math.min(SCROLL_MAX, Math.max(0, Math.round(Number.isFinite(v) ? v : 0)));
+export const embedScroll = (ticker: string, top: number, height: number, clientHeight: number): EmbedScroll => ({
+  source: EMBED_SOURCE,
+  ticker: ticker.toUpperCase(),
+  scroll: { top: wholePx(top), height: wholePx(height), clientHeight: wholePx(clientHeight) },
+});
+
+export type HostMessage = { kind: 'head'; ticker: string; chain: boolean; bars: boolean } | { kind: 'tab'; ticker: string; tab: string } | { kind: 'scroll'; ticker: string; top: number };
 /** One word of the host to the frame: { head: 'tabs' } (I draw the head) or { tab } (show this section); anything else is null.
- * { head: 'tabs', top: 'scroll' } = the host draws the head and scrolls its own window, so the page lets the scroll chain out at its top and counts no top pull */
+ * { head: 'tabs', top: 'scroll' } = the host draws the head and scrolls its own window, so the page lets the scroll chain out at its top and counts no top pull
+ * { head: 'tabs', bars: 'host' } = the host draws the scrollbars: the page says its scroll and takes { scroll: top } */
 export function readHostMessage(data: unknown): HostMessage | null {
   if (!data || typeof data !== 'object') return null;
   const m = data as Record<string, unknown>;
   if (m.source !== HOST_SOURCE || typeof m.ticker !== 'string' || !m.ticker) return null;
   const ticker = m.ticker.toUpperCase();
-  if (m.head === 'tabs') return { kind: 'head', ticker, chain: m.top === 'scroll' };
+  if (m.head === 'tabs') return { kind: 'head', ticker, chain: m.top === 'scroll', bars: m.bars === 'host' };
   if (typeof m.tab === 'string' && /^[a-z]{1,20}$/.test(m.tab)) return { kind: 'tab', ticker, tab: m.tab };
+  if (typeof m.scroll === 'number' && Number.isFinite(m.scroll) && m.scroll >= 0) return { kind: 'scroll', ticker, top: Math.min(SCROLL_MAX, Math.round(m.scroll)) };
   return null;
 }
 

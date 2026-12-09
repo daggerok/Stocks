@@ -821,6 +821,9 @@ html:not(.embed) .tp-busy{display:none}
 /* ui-std switch: end */
 #tp-body{overscroll-behavior:contain}
 html.tp-chain #tp-body{overscroll-behavior:auto}
+/* a host that draws the scrollbars in its own gutters (accounts, bars: 'host'): no second bar inside the frame */
+html.tp-bars #tp-body{scrollbar-width:none}
+html.tp-bars #tp-body::-webkit-scrollbar{display:none}
 .tp-pull-bar{display:block;height:2px;width:calc(var(--tp-pull,0) * 100%);background:#2563eb;border-radius:1px;transition:width .12s linear}
 .tp-card .guide-head{position:relative}
 .tp-top-bar{position:absolute;left:0;bottom:-1px}
