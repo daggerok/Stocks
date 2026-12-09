@@ -259,14 +259,6 @@
       "conditions": [{ "metric": "fcfToNi", "op": "<=", "value": 0.5, "scope": "absolute", "missing": "fail" }]
     },
     {
-      "id": "revenue-below-market",
-      "title": { "en": "Revenue grows slower than its market", "ru": "Выручка растёт медленнее рынка" },
-      "appliesTo": ["stock"],
-      "match": "all",
-      "enabled": false,
-      "conditions": [{ "metric": "revenueGrowthVsTam", "op": "<", "value": 0, "scope": "absolute", "missing": "fail" }]
-    },
-    {
       "id": "irregular-dividend",
       "title": { "en": "Irregular dividend", "ru": "Нерегулярный дивиденд" },
       "appliesTo": ["stock"],
