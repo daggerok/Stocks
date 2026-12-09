@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, embedTabs, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, embedScroll, embedTabs, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -186,9 +186,17 @@ test('host messages', () => {
   const none = embedTabs('cboe', '', [], 'income', false);
   expect(none.tabs).toEqual([]);
   expect(none.active).toBe('');
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE', chain: false });
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll' })).toEqual({ kind: 'head', ticker: 'COST', chain: true });
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'x' })).toEqual({ kind: 'head', ticker: 'COST', chain: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE', chain: false, bars: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll' })).toEqual({ kind: 'head', ticker: 'COST', chain: true, bars: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'x' })).toEqual({ kind: 'head', ticker: 'COST', chain: false, bars: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll', bars: 'host' })).toEqual({ kind: 'head', ticker: 'COST', chain: true, bars: true });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', bars: 'yes' })).toEqual({ kind: 'head', ticker: 'COST', chain: false, bars: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', scroll: 1200.6 })).toEqual({ kind: 'scroll', ticker: 'CBOE', top: 1201 });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', scroll: 0 })).toEqual({ kind: 'scroll', ticker: 'CBOE', top: 0 });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', scroll: 1e12 })).toEqual({ kind: 'scroll', ticker: 'CBOE', top: 10_000_000 });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', tab: 'dcf', scroll: 5 })?.kind).toBe('tab');
+  expect(embedScroll('brk-b', 12.6, 4000, 800)).toEqual({ source: 'stocks-embed', ticker: 'BRK-B', scroll: { top: 13, height: 4000, clientHeight: 800 } });
+  expect(embedScroll('x', -3, NaN, 800.4).scroll).toEqual({ top: 0, height: 0, clientHeight: 800 });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', tab: 'dcf' })).toEqual({ kind: 'tab', ticker: 'CBOE', tab: 'dcf' });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', head: 'tabs', tab: 'dcf' })?.kind).toBe('head');
   const bad: unknown[] = [
@@ -198,6 +206,9 @@ test('host messages', () => {
     { source: 'stocks-host', ticker: 'CBOE', tab: 'Bad Tab' },
     { source: 'stocks-host', ticker: 'CBOE', tab: 7 },
     { source: 'stocks-host', ticker: 'CBOE', head: 'all' },
+    { source: 'stocks-host', ticker: 'CBOE', scroll: -1 },
+    { source: 'stocks-host', ticker: 'CBOE', scroll: '5' },
+    { source: 'stocks-host', ticker: 'CBOE', scroll: NaN },
     null,
     'stocks-host',
   ];

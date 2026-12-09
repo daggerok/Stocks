@@ -13,7 +13,7 @@ import {
 import {
   indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -5316,7 +5316,13 @@ window.addEventListener('message', event => {
   if (!CHART_HOST || event.source !== window.parent || !hostAllowed(event.origin, location.origin)) return;
   const message = readHostMessage(event.data);
   if (!message || message.ticker !== String(tickerPage.ticker || '').toUpperCase()) return;
-  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin, chain: message.chain }; reportTabs(); return; }
+  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin, chain: message.chain, bars: message.bars }; scrollPosted = ''; reportTabs(); return; }
+  if (message.kind === 'scroll') {
+    if (!barsNow()) return;
+    tickerSpy.jump = '';
+    el.tickerPageBody.scrollTop = message.top; // the browser keeps it inside the page
+    return;
+  }
   if (!hostedNow() || tickerPageTabs().indexOf(message.tab) < 0) return;
   tickerSpy.jump = message.tab; markTickerTab(message.tab); jumpTickerPage(message.tab, true);
 });
@@ -5360,7 +5366,7 @@ function postToParent(message: unknown, target = '*'): void {
 // the window around the frame (accounts) may draw the title and the tab strip: the frame announces its tabs, the host
 // answers { source: 'stocks-host', ticker, head: 'tabs' }, the frame hides its own head (html.tp-hosted) and confirms
 // with hosted: true; a { tab } word of the host jumps to that section
-let host: { ticker: string; origin: string; chain: boolean } | null = null;
+let host: { ticker: string; origin: string; chain: boolean; bars: boolean } | null = null;
 let tabsPosted = '';
 
 function hostedNow(): boolean {
@@ -5372,6 +5378,33 @@ function chainNow(): boolean {
   return hostedNow() && !!host && host.chain;
 }
 
+/** the host draws the scrollbars (bars: 'host'): the page says its scroll, hides its own bar and takes scroll words */
+function barsNow(): boolean {
+  return hostedNow() && !!host && host.bars;
+}
+
+/** the last scroll said to the host, read by the browser test (kept out of embedLog: one per frame would push the rest out) */
+let embedScrollLast: unknown = null;
+let scrollPosted = '';
+let scrollQueued = 0;
+
+function reportScroll(): void {
+  scrollQueued = 0;
+  const ticker = String(tickerPage.ticker || '').toUpperCase();
+  if (!barsNow() || !host || !ticker) return;
+  const body = el.tickerPageBody;
+  const message = embedScroll(ticker, body.scrollTop, body.scrollHeight, body.clientHeight);
+  const key = JSON.stringify(message);
+  if (key === scrollPosted) return;
+  scrollPosted = key;
+  embedScrollLast = message;
+  if (window.parent !== window) window.parent.postMessage(message, host.origin); // three numbers and the ticker, to the host's origin only
+}
+
+function queueScroll(): void {
+  if (!scrollQueued) scrollQueued = requestAnimationFrame(reportScroll);
+}
+
 function reportTabs(): void {
   const ticker = String(tickerPage.ticker || '').toUpperCase();
   if (!CHART_HOST || !ticker) return;
@@ -5381,6 +5414,13 @@ function reportTabs(): void {
     queueTickerSpy(true);
   }
   document.documentElement.classList.toggle('tp-chain', chainNow());
+  const bars = barsNow();
+  if (document.documentElement.classList.contains('tp-bars') !== bars) {
+    document.documentElement.classList.toggle('tp-bars', bars);
+    scrollPosted = '';
+    if (!bars) embedScrollLast = null;
+  }
+  if (bars) queueScroll();
   const s = store;
   const index = s ? s.keyIndex.get(ticker) : undefined;
   const known = !!s && index !== undefined;
@@ -5678,7 +5718,12 @@ function bindTickerPageEvents(): void {
   el.tickerPage.addEventListener('change', onTickerPageChange);
   el.tickerPageClose.addEventListener('click', closeTickerPage);
   watchFundamentalsLoad();
-  el.tickerPageBody.addEventListener('scroll', () => queueTickerSpy(false), { passive: true });
+  el.tickerPageBody.addEventListener('scroll', () => { queueTickerSpy(false); queueScroll(); }, { passive: true });
+  // the page grows as its sections load and with the window: the host's bar follows
+  if (typeof ResizeObserver === 'function') {
+    const sized = new ResizeObserver(queueScroll);
+    [el.tickerPageBody, document.getElementById('tp-fundamentals'), document.getElementById('tp-content'), document.getElementById('tp-end')].forEach(node => { if (node) sized.observe(node); });
+  }
   bindEdgePull();
   const own = () => { tickerSpy.jump = ''; };
   ['wheel', 'touchstart', 'pointerdown'].forEach(type => el.tickerPageBody.addEventListener(type, own, { passive: true }));
