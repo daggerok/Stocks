@@ -187,7 +187,7 @@ export type ForwardDividend = { rate: number; paymentsPerYear: number | null; pa
  *   earlier within half a period; an annual payer that adds an interim payment is no cut), while every
  *   later payment stays that much below its own year-ago payment (a small supplemental payment is not a cut), counts every older
  *   payment of the window at most at the cut amount (FLO 0.248 -> 0.125 -> 0.03: 4 x 0.03)
- * - irregular, too young to tell or no recent payment: the regular payments in the exclusive 12 calendar months up to asOf
+ * - irregular, too young to tell or no recent payment: the regular payments after the start of the exclusive 12 calendar months
  * paymentsPerYear counts the regular payments summed; null without any
  */
 export function forwardDividend(events: readonly DividendEvent[], asOf: string, firstDay: string | null, tolerance = CUT_TOLERANCE): ForwardDividend {
@@ -226,6 +226,6 @@ export function forwardDividend(events: readonly DividendEvent[], asOf: string, 
     return { rate, paymentsPerYear: regular.length - first, payFrequency: frequency };
   }
   const start = minusMonths(asOf, 12);
-  const window = regular.filter((e) => e.date > start && e.date <= asOf);
+  const window = regular.filter((e) => e.date > start); // no upper bound, like the 365.25-day window before
   return { rate: window.reduce((sum, e) => sum + e.amount, 0), paymentsPerYear: window.length || null, payFrequency: frequency };
 }
