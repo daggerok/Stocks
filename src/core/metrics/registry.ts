@@ -1689,16 +1689,6 @@ const SCORE_INPUTS: MetricDef[] = [
       ru: 'Имя поля SEC строки баланса с самым большим изменением за год: cash, receivables, currentAssets, assets, currentLiabilities, liabilities, debt или equity. Текст флага крупного изменения баланса показывает его, например «debt +100% за год»',
     },
   }),
-  def({
-    id: 'revenueGrowthVsTam', name: { en: 'Revenue growth vs market (TAM)', ru: 'Рост выручки против рынка (TAM)' }, formula: 'revenueGrowth3y - yearly growth of the total addressable market from user-data/tam/<T>.json, percentage points',
-    unit: 'pp', basis: 'fy', source: 'planned', direction: 'higher-is-better',
-    nullWhen: { en: 'no TAM file for the ticker (not computed yet)', ru: 'нет файла TAM для тикера (пока не считается)' },
-    short: { en: 'Does revenue outgrow its market', ru: 'Растёт ли выручка быстрее своего рынка' },
-    guide: {
-      en: 'Planned: revenue growth over 3 years minus the yearly growth of the market the company sells into, taken from the owner\'s TAM file user-data/tam/<T>.json. Below 0 the company loses share, which is the flag "revenue grows slower than the market". The flag is in the config but switched off until TAM files exist',
-      ru: 'Запланировано: рост выручки за 3 года минус годовой рост рынка, на котором продаёт компания, из файла TAM владельца user-data/tam/<T>.json. Ниже 0 компания теряет долю - это флаг «выручка растёт медленнее рынка». Флаг есть в конфиге, но выключен, пока нет файлов TAM',
-    },
-  }),
 ];
 
 // ---------------------------------------------------------------------------
