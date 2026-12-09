@@ -5317,7 +5317,7 @@ window.addEventListener('message', event => {
   if (!CHART_HOST || event.source !== window.parent || !hostAllowed(event.origin, location.origin)) return;
   const message = readHostMessage(event.data);
   if (!message || message.ticker !== String(tickerPage.ticker || '').toUpperCase()) return;
-  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin }; reportTabs(); return; }
+  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin, chain: message.chain }; reportTabs(); return; }
   if (!hostedNow() || tickerPageTabs().indexOf(message.tab) < 0) return;
   tickerSpy.jump = message.tab; markTickerTab(message.tab); jumpTickerPage(message.tab, true);
 });
@@ -5361,11 +5361,16 @@ function postToParent(message: unknown, target = '*'): void {
 // the window around the frame (accounts) may draw the title and the tab strip: the frame announces its tabs, the host
 // answers { source: 'stocks-host', ticker, head: 'tabs' }, the frame hides its own head (html.tp-hosted) and confirms
 // with hosted: true; a { tab } word of the host jumps to that section
-let host: { ticker: string; origin: string } | null = null;
+let host: { ticker: string; origin: string; chain: boolean } | null = null;
 let tabsPosted = '';
 
 function hostedNow(): boolean {
   return CHART_HOST && !!host && host.ticker === String(tickerPage.ticker || '').toUpperCase();
+}
+
+/** the host scrolls its own window (top: 'scroll'): the page lets the scroll chain out at its top and counts no top pull */
+function chainNow(): boolean {
+  return hostedNow() && !!host && host.chain;
 }
 
 function reportTabs(): void {
@@ -5376,6 +5381,7 @@ function reportTabs(): void {
     document.documentElement.classList.toggle('tp-hosted', hosted);
     queueTickerSpy(true);
   }
+  document.documentElement.classList.toggle('tp-chain', chainNow());
   const s = store;
   const index = s ? s.keyIndex.get(ticker) : undefined;
   const known = !!s && index !== undefined;
@@ -5626,7 +5632,7 @@ function bindEdgePull(): void {
     bars.top.style.setProperty('--tp-pull', String(edge === 'top' ? progress : 0));
     bars.bottom.style.setProperty('--tp-pull', String(edge === 'bottom' ? progress : 0));
   };
-  const atTop = () => CHART_HOST && body.scrollTop <= 0;
+  const atTop = () => CHART_HOST && !chainNow() && body.scrollTop <= 0;
   const atBottom = () => body.scrollTop + body.clientHeight >= body.scrollHeight - 2;
   let pull: EdgePull = EDGE_START;
   const feedWheel = (deltaY: number, at: number) => {

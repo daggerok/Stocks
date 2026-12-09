@@ -362,14 +362,15 @@ export const embedTabs = (ticker: string, name: string, tabs: EmbedTab[], active
   hosted,
 });
 
-export type HostMessage = { kind: 'head'; ticker: string } | { kind: 'tab'; ticker: string; tab: string };
-/** One word of the host to the frame: { head: 'tabs' } (I draw the head) or { tab } (show this section); anything else is null */
+export type HostMessage = { kind: 'head'; ticker: string; chain: boolean } | { kind: 'tab'; ticker: string; tab: string };
+/** One word of the host to the frame: { head: 'tabs' } (I draw the head) or { tab } (show this section); anything else is null.
+ * { head: 'tabs', top: 'scroll' } = the host draws the head and scrolls its own window, so the page lets the scroll chain out at its top and counts no top pull */
 export function readHostMessage(data: unknown): HostMessage | null {
   if (!data || typeof data !== 'object') return null;
   const m = data as Record<string, unknown>;
   if (m.source !== HOST_SOURCE || typeof m.ticker !== 'string' || !m.ticker) return null;
   const ticker = m.ticker.toUpperCase();
-  if (m.head === 'tabs') return { kind: 'head', ticker };
+  if (m.head === 'tabs') return { kind: 'head', ticker, chain: m.top === 'scroll' };
   if (typeof m.tab === 'string' && /^[a-z]{1,20}$/.test(m.tab)) return { kind: 'tab', ticker, tab: m.tab };
   return null;
 }
