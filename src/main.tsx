@@ -13,7 +13,7 @@ import {
 import {
   indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -5343,9 +5343,16 @@ function tickerPageEmbedState(ticker: string): EmbedState {
   return embedState({ feed: state.loading ? 'loading' : feedFailed ? 'failed' : 'loaded', inFeed, charts, firstPane: paneReady(ticker, PANE_TABS[0]) });
 }
 
+let tickerPosted = '';
+
 function reportEmbed(): void {
   const ticker = tickerPage.ticker;
   if (!EMBED || !ticker) return;
+  // the host window follows a company opened from inside the page: the ticker, and its name once the feed has it
+  const known = store ? store.keyIndex.get(ticker) : undefined;
+  const said = embedTicker(ticker, store && known !== undefined ? String(store.name[known] ?? '') : '');
+  const saidKey = JSON.stringify(said);
+  if (saidKey !== tickerPosted) { tickerPosted = saidKey; postToParent(said); }
   const now = tickerPageEmbedState(ticker);
   el.tickerPageBusy.hidden = now !== 'loading';
   el.tickerPageBusyLabel.textContent = t('tp.loading', { ticker });
