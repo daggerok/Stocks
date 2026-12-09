@@ -14,7 +14,7 @@ import {
   emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
   PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -5179,6 +5179,7 @@ function tickerAnchors(): Array<{ key: string; top: number }> {
 
 /** Marks the tab of the section in view, without a redraw, and keeps it visible in the scrolling tab strip */
 function markTickerTab(key: string): void {
+  const was = tickerPage.tab;
   tickerPage.tab = key;
   const strip = el.tickerPageTabs;
   let button: any = null;
@@ -5187,6 +5188,7 @@ function markTickerTab(key: string): void {
     if (b.getAttribute('aria-selected') !== String(on)) b.setAttribute('aria-selected', String(on));
     if (on) button = b;
   });
+  if (was !== key) reportTabs();
   if (!button || strip.scrollWidth <= strip.clientWidth) return;
   const s = strip.getBoundingClientRect();
   const b = button.getBoundingClientRect();
@@ -5310,6 +5312,16 @@ window.addEventListener('message', event => {
   queueTickerSpy(true);
 });
 
+// the host's words (accounts): "I draw the head" and "show this section"; only from the parent window, own or local origin
+window.addEventListener('message', event => {
+  if (!CHART_HOST || event.source !== window.parent || !hostAllowed(event.origin, location.origin)) return;
+  const message = readHostMessage(event.data);
+  if (!message || message.ticker !== String(tickerPage.ticker || '').toUpperCase()) return;
+  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin }; reportTabs(); return; }
+  if (!hostedNow() || tickerPageTabs().indexOf(message.tab) < 0) return;
+  tickerSpy.jump = message.tab; markTickerTab(message.tab); jumpTickerPage(message.tab, true);
+});
+
 // ---- embed mode: how the loading goes, for the window around the frame and on the page itself ----
 // owner 2026-12-08: "it would be nice to show a spinner ... now it can appears and we dont know if it was loading or there
 // are no data". Each change goes to the parent as { source: 'stocks-embed', ticker, state } (core/ticker embedMessage) and
@@ -5340,10 +5352,38 @@ function reportEmbed(): void {
 
 /** the last messages posted to the parent, read by the browser test */
 const embedLog: unknown[] = [];
-function postToParent(message: unknown): void {
+function postToParent(message: unknown, target = '*'): void {
   embedLog.push(message);
   if (embedLog.length > 20) embedLog.shift();
-  if (window.parent !== window) window.parent.postMessage(message, '*');
+  if (window.parent !== window) window.parent.postMessage(message, target);
+}
+
+// the window around the frame (accounts) may draw the title and the tab strip: the frame announces its tabs, the host
+// answers { source: 'stocks-host', ticker, head: 'tabs' }, the frame hides its own head (html.tp-hosted) and confirms
+// with hosted: true; a { tab } word of the host jumps to that section
+let host: { ticker: string; origin: string } | null = null;
+let tabsPosted = '';
+
+function hostedNow(): boolean {
+  return CHART_HOST && !!host && host.ticker === String(tickerPage.ticker || '').toUpperCase();
+}
+
+function reportTabs(): void {
+  const ticker = String(tickerPage.ticker || '').toUpperCase();
+  if (!CHART_HOST || !ticker) return;
+  const hosted = hostedNow();
+  if (document.documentElement.classList.contains('tp-hosted') !== hosted) {
+    document.documentElement.classList.toggle('tp-hosted', hosted);
+    queueTickerSpy(true);
+  }
+  const s = store;
+  const index = s ? s.keyIndex.get(ticker) : undefined;
+  const known = !!s && index !== undefined;
+  const message = embedTabs(ticker, known ? String(s.name[index] ?? '') : '', known ? tickerPageTabs().map(id => ({ id, label: t(`tp.tab.${id}`) })) : [], tickerPage.tab, hosted);
+  const key = JSON.stringify(message);
+  if (key === tabsPosted) return;
+  tabsPosted = key;
+  postToParent(message, host ? host.origin : '*');
 }
 
 /** the end of the page starts over: inside accounts the parent shows its Chart, on the Stocks site the page scrolls to its top */
@@ -5452,6 +5492,7 @@ function renderTickerPage(): void {
     el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t(state.loading ? 'tp.loading' : 'tp.noStock', { ticker }))}</p>`;
     renderFundamentalsEmbed(false);
     reportEmbed();
+    reportTabs();
     return;
   }
   renderFundamentalsEmbed(true);
@@ -5488,6 +5529,7 @@ function renderTickerPage(): void {
   if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && typeof again.focus === 'function') again.focus(); }
   queueTickerSpy(true);
   reportEmbed();
+  reportTabs();
 }
 
 /** Adds X and the picked hits to the chosen group, or to a new group named in the input */
