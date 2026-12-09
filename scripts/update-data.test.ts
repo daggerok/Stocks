@@ -10,7 +10,7 @@ import {
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
-  coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
+  coverageMarkdown, metaText, scaleCheck, bookRatio, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween,
 } from './update-data.ts';
@@ -241,6 +241,16 @@ describe('parsing', () => {
     expect(scaleCheck(416e6, 400e9)).toMatchObject({ ok: false, scaleError: true }); // values in thousands
     expect([scaleCheck(500, 100)?.scaleError, scaleCheck(501, 100)?.scaleError, scaleCheck(20, 100)?.scaleError, scaleCheck(19.9, 100)?.scaleError]).toEqual([false, true, false, true]); // SCALE_ERROR_RATIO 5
     expect([scaleCheck(null, 1), scaleCheck(-1, 1), scaleCheck(1, 0)]).toEqual([null, null, null]);
+    expect(bookRatio(3022569000, 1844989184, 0.68)).toBe(1.11); // WAFD
+    expect(bookRatio(7654000000, 6949886464, 0.94)).toBe(1.04); // WAL
+    expect([bookRatio(null, 1, 1), bookRatio(-5, 1, 1), bookRatio(1, null, 1), bookRatio(1, 1, null), bookRatio(1, 1, 0)]).toEqual([null, null, null, null, null]);
+    // a bank tags only its fee income as revenue: 96% below Yahoo, book equity agrees, not a scale error
+    expect(scaleCheck(31633000, 770e6, 20, 1.11)).toEqual({ ok: false, diffPct: 95.89, scaleError: false, bookRatio: 1.11 });
+    // far above Yahoo stays a scale error whatever the book says, without the key
+    expect(scaleCheck(416e12, 400e9, 20, 1)).toEqual({ ok: false, diffPct: 103900, scaleError: true });
+    expect(scaleCheck(416e6, 400e9, 20, 0)).toMatchObject({ scaleError: true, bookRatio: 0 });
+    expect(scaleCheck(178, 100, 20, 1000)).toEqual({ ok: false, diffPct: 78, scaleError: false }); // revenue within 5x: the witness is not read
+    expect([scaleCheck(10, 100, 20, 5)?.scaleError, scaleCheck(10, 100, 20, 5.01)?.scaleError, scaleCheck(10, 100, 20, 0.2)?.scaleError, scaleCheck(10, 100, 20, 0.19)?.scaleError]).toEqual([false, true, false, true]);
     const text = metaText({ a: 1, list: [1, null, 'x'], rows: [{ b: [] }], skip: undefined, empty: {} });
     expect(text).toBe('{\n  "a": 1,\n  "list": [1,null,"x"],\n  "rows": [\n    {\n      "b": []\n    }\n  ],\n  "empty": {}\n}\n');
     expect(JSON.parse(text)).toEqual({ a: 1, list: [1, null, 'x'], rows: [{ b: [] }], empty: {} });
@@ -445,6 +455,7 @@ describe('pipeline', () => {
   let retrySkip: number | null = null; // the same for a request with an explicit period1 (null: as trimmed as the max answer)
   const chartUrls: string[] = [];
   let yahooRevenue = 0; // financialData.totalRevenue of the snapshot (0: not reported)
+  let yahooPb = 0; // defaultKeyStatistics.priceToBook of the snapshot (0: not reported)
   let secScale = 1; // a tagging error that multiplies every SEC value
   let foreignBbb = false; // BBB as a German 20-F filer in EUR (plan 1.3)
 
@@ -470,6 +481,7 @@ describe('pipeline', () => {
       const body = summary(url.includes('/CCC') ? 'ETF' : 'EQUITY');
       if (url.includes('/EEE')) delete (body.quoteSummary.result[0].price as any).marketCap; // a warrant has no market cap
       if (yahooRevenue) (body.quoteSummary.result[0].financialData as any).totalRevenue = { raw: yahooRevenue };
+      if (yahooPb) (body.quoteSummary.result[0].defaultKeyStatistics as any).priceToBook = { raw: yahooPb };
       if (foreignBbb && url.includes('/BBB?')) {
         (body.quoteSummary.result[0].financialData as any).financialCurrency = 'EUR';
         (body.quoteSummary.result[0].assetProfile as any).country = 'Germany';
@@ -503,6 +515,7 @@ describe('pipeline', () => {
     retrySkip = null;
     chartUrls.length = 0;
     yahooRevenue = 0;
+    yahooPb = 0;
     secScale = 1;
     foreignBbb = false;
   });
@@ -767,6 +780,20 @@ describe('pipeline', () => {
     secScale = 1;
     expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1 });
     expect(JSON.parse(await readText('companies/AAA/meta.json')).fundamentals.checks.scale).toEqual({ ok: true, diffPct: 0.03, scaleError: false }); // SEC stores whole dollars: 161
+    // a partial revenue (a bank's fee income): SEC is 1/20 of Yahoo's revenue while book equity agrees - published, only reported
+    secScale = 2;
+    yahooRevenue = 161.051 * 40;
+    yahooPb = 2e9 / 240; // market cap 2e9 over SEC equity 120 × 2
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, failed: 0 });
+    const partial = JSON.parse(await readText('companies/AAA/meta.json'));
+    expect(partial.fundamentals.checks.scale).toEqual({ ok: false, diffPct: 95, scaleError: false, bookRatio: 1 });
+    expect(partial.fundamentals.sec.fy.revenue[0]).toBe(322);
+    // the same company with equity 1000 times too small (book witness off): the published values stay
+    yahooPb = 2e9 / 240 * 1000;
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, failed: 0 });
+    const off = JSON.parse(await readText('companies/AAA/meta.json'));
+    expect(off.fundamentals.checks.scale).toMatchObject({ scaleError: true });
+    expect(off.fundamentals.sec).toEqual(partial.fundamentals.sec);
   });
 
   test('a foreign issuer: ifrs-full 20-F in EUR, growth in EUR, P/E over market cap in USD, isAdr and country', async () => {
