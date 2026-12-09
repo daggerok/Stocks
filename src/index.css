@@ -429,6 +429,7 @@ html.embed #tp-close{display:none}
 html.tp-hosted .tp-card .guide-head{display:block;height:0;padding:0;border-bottom:0}
 html.tp-hosted #tp-title,html.tp-hosted #tp-tabs{display:none}
 html.tp-hosted .tp-top-bar{top:0;bottom:auto;z-index:1}
+html.tp-hosted #tp-body{padding:0}
 /* the embed's own spinner (owner 2026-12-08: "we dont know if it was loading or there are no data"): over the whole card, opaque, never outside embed mode */
 html.embed .tp-card{position:relative}
 .tp-busy{background:#fff;font-size:.875rem}
@@ -439,6 +440,11 @@ html:not(.embed) .tp-busy{display:none}
 .tp-pill{font-size:.8125rem;font-weight:500;padding:.3rem .65rem;border-radius:9999px;border:1px solid #e2e8f0;background:#fff;color:#475569;cursor:pointer;white-space:nowrap}
 .tp-pill[aria-selected="true"],.tp-pill[aria-pressed="true"]{background:#2563eb;border-color:#2563eb;color:#fff}
 .tp-pills{display:flex;flex-wrap:wrap;gap:.25rem}
+/* the period and view switches of the SEC sections (the fundamentals frame says them, main.tsx drawFundSwitches) */
+.tp-switches{display:flex;align-items:center;gap:.5rem;min-width:0}
+.tp-switches[hidden]{display:none}
+.sec-seg button[aria-disabled="true"]{opacity:.45;cursor:default}
+html.tp-hosted #tp-switches{display:none}
 .tp-section{margin-bottom:1rem}
 .tp-section h3{font-size:.95rem;font-weight:700;margin:0 .5rem 0 0}
 /* the SEC charts of the fundamentals app on the Overview tab: one frame as tall as its page says, invisible until then */
@@ -448,6 +454,7 @@ html:not(.embed) .tp-busy{display:none}
 #tp-fundamentals[hidden] + #tp-content > .tp-pane:first-child{border-top:0;padding-top:0;margin-top:0}
 .tp-pane-title{font-size:1.05rem;font-weight:700;margin:0 0 .5rem}
 .tp-fund-frame{display:block;width:100%;height:24rem;border:0;background:transparent;transition:opacity .15s ease-in}
+#tp-fundamentals{margin-bottom:0}
 .tp-row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .6rem;margin-bottom:.4rem}
 .tp-custom{width:22rem}
 .tp-table-wrap{max-height:none}
@@ -716,9 +723,10 @@ html:not(.embed) .tp-busy{display:none}
 /* phone: the count chip, language, Signals, Guide and theme do not fit one row of the top panel; they wrap to the right instead of poking out */
 @media (max-width:639.98px){#top-actions{flex-wrap:wrap;justify-content:flex-end;flex-shrink:1;min-width:0;max-width:100%;row-gap:.5rem}}
 /* ticker page head: the title and the close button on the first row, the section tabs in one scrolling row under them, so the head keeps one height in EN and RU and on a phone */
-.tp-card .guide-head{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:.6rem}
+.tp-card .guide-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;row-gap:.6rem}
 .tp-card .guide-head h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tp-card .guide-head .guide-close{grid-column:2;grid-row:1}
+.tp-card .guide-head .tp-switches{grid-column:2;grid-row:1}
+.tp-card .guide-head .guide-close{grid-column:3;grid-row:1}
 .tp-card .tp-tabs{grid-column:1/-1;grid-row:2;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:.15rem}
 
 /* Actions menu (☰ at the right end of the toolbar, owner 2026-11-15, see setupActionsMenu in main.tsx): the action buttons as menu items, each with its old color as an accent bar.

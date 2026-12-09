@@ -238,15 +238,58 @@ export function fundamentalsTickers(json: unknown): Set<string> {
   return new Set(Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && f.length > 0).map(f => f.toUpperCase()) : []);
 }
 
-/** the embed mode of the fundamentals app for one ticker: annual charts, no company header, this page's theme and language */
+/** the embed mode of the fundamentals app for one ticker: annual charts, no company header, this page's theme and language, flat on the card colour of this page */
 export const fundamentalsEmbedUrl = (ticker: string, dark: boolean, lang: string): string =>
-  `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&embed=1&head=0&theme=${dark ? 'dark' : 'light'}&lang=${lang === 'ru' ? 'ru' : 'en'}`;
+  `${FUNDAMENTALS_URL}?t=${encodeURIComponent(ticker)}&embed=1&head=0&theme=${dark ? 'dark' : 'light'}&lang=${lang === 'ru' ? 'ru' : 'en'}&surface=flat`;
 
 /** the statement tabs of the ticker page, one per section of the fundamentals app (its section keys), in its order */
 export const STATEMENT_TABS = ['income', 'cash', 'balance', 'pershare'] as const;
 export type StatementTab = (typeof STATEMENT_TABS)[number];
 
+export type FundPeriod = 'Y' | 'Q' | 'TTM';
+export type FundView = 'C' | 'T';
+export type FundSwitches = {
+  period: FundPeriod; view: FundView;
+  periods: Array<{ id: FundPeriod; label: string; short: string; name: string; off: string | null }>;
+  views: Array<{ id: FundView; label: string; name: string }>;
+  labels: { period: string; view: string };
+  hosted: boolean;
+};
+const FUND_PERIODS: readonly FundPeriod[] = ['Y', 'Q', 'TTM'];
+const FUND_VIEWS: readonly FundView[] = ['C', 'T'];
+const cut = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/** the switches of a 'fundamentals:switches' message, cleaned, or null */
+export function readFundSwitches(m: Record<string, unknown>): FundSwitches | null {
+  if (!FUND_PERIODS.includes(m.period as FundPeriod) || !FUND_VIEWS.includes(m.view as FundView)) return null;
+  if (!Array.isArray(m.periods) || !Array.isArray(m.views)) return null;
+  const items = (list: unknown[], ids: readonly string[]): Array<Record<string, unknown>> | null => {
+    const found = ids.map(id => list.find(x => !!x && typeof x === 'object' && (x as { id?: unknown }).id === id) as Record<string, unknown> | undefined);
+    if (found.some(x => !x)) return null;
+    if (list.filter(x => !!x && typeof x === 'object' && ids.includes((x as { id?: unknown }).id as string)).length !== ids.length) return null;
+    return found as Array<Record<string, unknown>>;
+  };
+  const ps = items(m.periods, FUND_PERIODS);
+  const vs = items(m.views, FUND_VIEWS);
+  if (!ps || !vs) return null;
+  const periods: FundSwitches['periods'] = [];
+  for (const p of ps) {
+    const label = cut(p.label, 40);
+    if (!label) return null;
+    const off = cut(p.off, 200);
+    periods.push({ id: p.id as FundPeriod, label, short: cut(p.short, 40) || label, name: cut(p.name, 200) || label, off: off || null });
+  }
+  const views: FundSwitches['views'] = [];
+  for (const v of vs) {
+    const label = cut(v.label, 40);
+    if (!label) return null;
+    views.push({ id: v.id as FundView, label, name: cut(v.name, 200) || label });
+  }
+  const labels = m.labels && typeof m.labels === 'object' ? (m.labels as Record<string, unknown>) : {};
+  return { period: m.period as FundPeriod, view: m.view as FundView, periods, views, labels: { period: cut(labels.period, 40), view: cut(labels.view, 40) }, hosted: m.hosted === true };
+}
+
 export type FundamentalsMessage =
+  | { kind: 'switches'; ticker: string; switches: FundSwitches }
   | { kind: 'height'; ticker: string; height: number }
   | { kind: 'missing'; ticker: string }
   | { kind: 'sections'; ticker: string; tops: Partial<Record<StatementTab, number>> }
@@ -259,6 +302,7 @@ export function readFundamentalsMessage(data: unknown): FundamentalsMessage | nu
   const m = data as { type?: unknown; ticker?: unknown; height?: unknown; tops?: unknown; deltaY?: unknown; phase?: unknown; y?: unknown };
   const ticker = typeof m.ticker === 'string' ? m.ticker.toUpperCase() : '';
   if (m.type === 'fundamentals:height' && typeof m.height === 'number' && Number.isFinite(m.height) && m.height > 0) return { kind: 'height', ticker, height: Math.ceil(m.height) };
+  if (m.type === 'fundamentals:switches') { const sw = readFundSwitches(m as Record<string, unknown>); return sw ? { kind: 'switches', ticker, switches: sw } : null; }
   if (m.type === 'fundamentals:missing') return { kind: 'missing', ticker };
   if (m.type === 'fundamentals:sections' && m.tops && typeof m.tops === 'object') {
     const raw = m.tops as Record<string, unknown>;
@@ -269,6 +313,20 @@ export function readFundamentalsMessage(data: unknown): FundamentalsMessage | nu
   if (m.type === 'fundamentals:wheel' && typeof m.deltaY === 'number' && Number.isFinite(m.deltaY) && m.deltaY !== 0) return { kind: 'wheel', ticker, deltaY: m.deltaY };
   if (m.type === 'fundamentals:touch' && typeof m.y === 'number' && Number.isFinite(m.y) && (m.phase === 'start' || m.phase === 'move' || m.phase === 'end' || m.phase === 'cancel')) return { kind: 'touch', ticker, phase: m.phase, y: m.y };
   return null;
+}
+
+/** words to the fundamentals frame: who draws its period and view switches, and a click on them */
+export const fundHost = (ticker: string, on: boolean) => ({ type: 'fundamentals:host' as const, ticker: ticker.toUpperCase(), switches: on ? ('host' as const) : ('own' as const) });
+export type FundSet = { period?: FundPeriod; view?: FundView };
+export const fundSet = (ticker: string, set: FundSet) => ({ type: 'fundamentals:set' as const, ticker: ticker.toUpperCase(), ...set });
+/** a set out of anything: the known ids only, null when neither is there */
+export function readFundSet(v: unknown): FundSet | null {
+  if (!v || typeof v !== 'object') return null;
+  const m = v as { period?: unknown; view?: unknown };
+  const out: FundSet = {};
+  if (FUND_PERIODS.includes(m.period as FundPeriod)) out.period = m.period as FundPeriod;
+  if (FUND_VIEWS.includes(m.view as FundView)) out.view = m.view as FundView;
+  return out.period || out.view ? out : null;
 }
 
 /**
@@ -380,7 +438,18 @@ export const embedScroll = (ticker: string, top: number, height: number, clientH
   scroll: { top: wholePx(top), height: wholePx(height), clientHeight: wholePx(clientHeight) },
 });
 
-export type HostMessage = { kind: 'head'; ticker: string; chain: boolean; bars: boolean } | { kind: 'tab'; ticker: string; tab: string } | { kind: 'scroll'; ticker: string; top: number };
+/** the switches of the SEC sections for the host's head (accounts), with whether the frame is busy with another company; null: no SEC sections for this ticker */
+export type EmbedSwitches = { source: typeof EMBED_SOURCE; ticker: string; switches: (FundSwitches & { busy: boolean }) | null };
+export const embedSwitches = (ticker: string, s: FundSwitches | null, busy: boolean): EmbedSwitches => ({ source: EMBED_SOURCE, ticker: ticker.toUpperCase(), switches: s ? { ...s, busy } : null });
+
+/** who draws the switches of the SEC sections: the host that claimed them, this page in its own head, or the frame itself */
+export function switchesBy(p: { shown: boolean; known: boolean; hosted: boolean; hostDraws: boolean; wide: boolean }): 'host' | 'self' | 'frame' {
+  if (!p.shown || !p.known) return 'frame';
+  if (p.hosted) return p.hostDraws ? 'host' : 'frame';
+  return p.wide ? 'self' : 'frame';
+}
+
+export type HostMessage = { kind: 'head'; ticker: string; chain: boolean; bars: boolean; switches: boolean } | { kind: 'set'; ticker: string; set: FundSet } | { kind: 'tab'; ticker: string; tab: string } | { kind: 'scroll'; ticker: string; top: number };
 /** One word of the host to the frame: { head: 'tabs' } (I draw the head) or { tab } (show this section); anything else is null.
  * { head: 'tabs', top: 'scroll' } = the host draws the head and scrolls its own window, so the page lets the scroll chain out at its top and counts no top pull
  * { head: 'tabs', bars: 'host' } = the host draws the scrollbars: the page says its scroll and takes { scroll: top } */
@@ -389,7 +458,9 @@ export function readHostMessage(data: unknown): HostMessage | null {
   const m = data as Record<string, unknown>;
   if (m.source !== HOST_SOURCE || typeof m.ticker !== 'string' || !m.ticker) return null;
   const ticker = m.ticker.toUpperCase();
-  if (m.head === 'tabs') return { kind: 'head', ticker, chain: m.top === 'scroll', bars: m.bars === 'host' };
+  if (m.head === 'tabs') return { kind: 'head', ticker, chain: m.top === 'scroll', bars: m.bars === 'host', switches: m.switches === 'host' };
+  const set = readFundSet(m.set);
+  if (set) return { kind: 'set', ticker, set };
   if (typeof m.tab === 'string' && /^[a-z]{1,20}$/.test(m.tab)) return { kind: 'tab', ticker, tab: m.tab };
   if (typeof m.scroll === 'number' && Number.isFinite(m.scroll) && m.scroll >= 0) return { kind: 'scroll', ticker, top: Math.min(SCROLL_MAX, Math.round(m.scroll)) };
   return null;

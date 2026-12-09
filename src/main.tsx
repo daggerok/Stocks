@@ -13,7 +13,7 @@ import {
 import {
   indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
+import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedSwitches, fundHost, fundSet, FundSet, FundSwitches, switchesBy, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -395,6 +395,7 @@ const el = {
   tickerPageFundamentals: byId('tp-fundamentals'),
   tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
   tickerPageFundamentalsFrame: byId('tp-fundamentals-frame'),
+  tickerPageSwitches: byId('tp-switches'),
   tickerPageBusy: byId('tp-busy'),
   tickerPageBusyLabel: byId('tp-busy-label'),
 };
@@ -5235,6 +5236,11 @@ function queueTickerSpy(relayout: boolean): void {
 // the page head above already names it
 const fundamentalsEmbed: { tickers: Set<string> | null; asked: boolean; missing: Record<string, boolean>; gaveUp: Record<string, boolean>; src: string } = { tickers: null, asked: false, missing: {}, gaveUp: {}, src: '' };
 
+// the period and view switches the SEC frame said last; busy while it loads another company; `claimed`: the last word sent to it
+const fundSwitches: { now: FundSwitches | null; busy: boolean; claimed: string } = { now: null, busy: false, claimed: '' };
+const wideHead = typeof matchMedia === 'function' ? matchMedia('(min-width:640px)') : null;
+let switchesPosted = '';
+
 function askFundamentalsTickers(): void {
   if (fundamentalsEmbed.asked) return;
   fundamentalsEmbed.asked = true;
@@ -5254,6 +5260,10 @@ function fundamentalsShown(): boolean {
 }
 
 function renderFundamentalsEmbed(on: boolean): void {
+  try { renderFundamentalsEmbedNow(on); } finally { syncFundSwitches(); }
+}
+
+function renderFundamentalsEmbedNow(on: boolean): void {
   const ticker = tickerPage.ticker;
   if (on) askFundamentalsTickers();
   const shown = on && fundamentalsShown();
@@ -5263,6 +5273,8 @@ function renderFundamentalsEmbed(on: boolean): void {
   const src = fundamentalsEmbedUrl(ticker, dark, getLocale());
   if (src === fundamentalsEmbed.src) return;
   fundamentalsEmbed.src = src;
+  fundSwitches.busy = !!fundSwitches.now;
+  fundSwitches.claimed = '';
   const frame = el.tickerPageFundamentalsFrame;
   frame.style.opacity = '0';
   frame.style.height = '';
@@ -5287,6 +5299,13 @@ window.addEventListener('message', event => {
     else framePull.touch(message.phase, message.y);
     return;
   }
+  if (message.kind === 'switches') {
+    if (event.origin !== FUNDAMENTALS_ORIGIN) return;
+    fundSwitches.now = message.switches;
+    fundSwitches.busy = false;
+    syncFundSwitches();
+    return;
+  }
   if (message.kind === 'height') {
     // the panes below move with the frame: when the reader is below it, the view keeps its place (overflow-anchor is off
     // on #tp-body, so this is the only correction in every browser)
@@ -5303,6 +5322,7 @@ window.addEventListener('message', event => {
   } else {
     fundamentalsEmbed.missing[message.ticker || String(tickerPage.ticker)] = true;
     el.tickerPageFundamentals.hidden = true;
+    fundSwitches.now = null; fundSwitches.busy = false; fundSwitches.claimed = '';
     if (STATEMENT_TABS.some(key => key === tickerPage.tab)) tickerPage.tab = PANE_TABS[0];
     if (STATEMENT_TABS.some(key => key === tickerSpy.jump)) tickerSpy.jump = '';
     renderTickerPage();
@@ -5316,7 +5336,8 @@ window.addEventListener('message', event => {
   if (!CHART_HOST || event.source !== window.parent || !hostAllowed(event.origin, location.origin)) return;
   const message = readHostMessage(event.data);
   if (!message || message.ticker !== String(tickerPage.ticker || '').toUpperCase()) return;
-  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin, chain: message.chain, bars: message.bars }; scrollPosted = ''; reportTabs(); return; }
+  if (message.kind === 'head') { host = { ticker: message.ticker, origin: event.origin, chain: message.chain, bars: message.bars, switches: message.switches }; scrollPosted = ''; reportTabs(); switchesPosted = ''; syncFundSwitches(); return; }
+  if (message.kind === 'set') { if (hostedNow() && host && host.switches) setFundSwitch(message.set); return; }
   if (message.kind === 'scroll') {
     if (!barsNow()) return;
     tickerSpy.jump = '';
@@ -5373,7 +5394,7 @@ function postToParent(message: unknown, target = '*'): void {
 // the window around the frame (accounts) may draw the title and the tab strip: the frame announces its tabs, the host
 // answers { source: 'stocks-host', ticker, head: 'tabs' }, the frame hides its own head (html.tp-hosted) and confirms
 // with hosted: true; a { tab } word of the host jumps to that section
-let host: { ticker: string; origin: string; chain: boolean; bars: boolean } | null = null;
+let host: { ticker: string; origin: string; chain: boolean; bars: boolean; switches: boolean } | null = null;
 let tabsPosted = '';
 
 function hostedNow(): boolean {
@@ -5410,6 +5431,45 @@ function reportScroll(): void {
 
 function queueScroll(): void {
   if (!scrollQueued) scrollQueued = requestAnimationFrame(reportScroll);
+}
+
+function fundSwitchesBy(): 'host' | 'self' | 'frame' {
+  return switchesBy({ shown: fundamentalsShown(), known: !!fundSwitches.now, hosted: hostedNow(), hostDraws: !!host && host.switches, wide: !wideHead || wideHead.matches });
+}
+
+/** tells the SEC frame who draws, draws this page's own group, tells the host */
+function syncFundSwitches(): void {
+  const ticker = String(tickerPage.ticker || '').toUpperCase();
+  const by = fundSwitchesBy();
+  const s = fundSwitches.now;
+  const frame = el.tickerPageFundamentalsFrame.contentWindow;
+  // the frame hides its own row only when someone else draws it
+  if (s && frame && ticker && !fundSwitches.busy) {
+    const key = `${ticker} ${by !== 'frame'}`;
+    if (key !== fundSwitches.claimed || s.hosted !== (by !== 'frame')) { fundSwitches.claimed = key; frame.postMessage(fundHost(ticker, by !== 'frame'), FUNDAMENTALS_ORIGIN); }
+  }
+  drawFundSwitches(by === 'self' && !!s && s.hosted ? s : null);
+  if (hostedNow() && host) {
+    const message = embedSwitches(ticker, fundamentalsShown() ? s : null, fundSwitches.busy);
+    const key = JSON.stringify(message);
+    if (key !== switchesPosted) { switchesPosted = key; postToParent(message, host.origin); }
+  }
+}
+
+function drawFundSwitches(s: FundSwitches | null): void {
+  const box = el.tickerPageSwitches;
+  box.hidden = !s;
+  if (!s) { box.innerHTML = ''; return; }
+  const off = (text: string | null) => (fundSwitches.busy || text ? ' aria-disabled="true"' : '');
+  const periods = s.periods.map(p => `<button type="button" data-tp-period="${p.id}" aria-pressed="${p.id === s.period}" title="${escapeHtml(p.off ? `${p.name}: ${p.off}` : p.name)}"${off(p.off)}>${escapeHtml(p.label)}</button>`).join('');
+  const views = s.views.map(v => `<button type="button" data-tp-view="${v.id}" aria-pressed="${v.id === s.view}" title="${escapeHtml(v.name)}"${off(null)}>${escapeHtml(v.label)}</button>`).join('');
+  box.innerHTML = `<span class="scr-seg sec-seg" role="group" aria-label="${escapeHtml(s.labels.period)}">${periods}</span><span class="scr-seg sec-seg" role="group" aria-label="${escapeHtml(s.labels.view)}">${views}</span>`;
+}
+
+function setFundSwitch(set: FundSet): void {
+  const ticker = String(tickerPage.ticker || '').toUpperCase();
+  const frame = el.tickerPageFundamentalsFrame.contentWindow;
+  if (frame && ticker && !fundSwitches.busy) frame.postMessage(fundSet(ticker, set), FUNDAMENTALS_ORIGIN);
 }
 
 function reportTabs(): void {
@@ -5623,6 +5683,8 @@ function onTickerPageClick(event: any): void {
   if (!target || typeof target.closest !== 'function') return;
   if (target === el.tickerPage) { closeTickerPage(); return; }
   if (target.closest('[data-tp-go]')) { wrapTickerPage('tab'); return; }
+  const sw = target.closest('[data-tp-period],[data-tp-view]');
+  if (sw) { if (sw.getAttribute('aria-disabled') !== 'true') setFundSwitch(sw.dataset.tpPeriod ? { period: sw.dataset.tpPeriod } : { view: sw.dataset.tpView }); return; }
   const tab = target.closest('[data-tp-tab]');
   if (tab) { tickerSpy.jump = tab.dataset.tpTab; markTickerTab(tickerSpy.jump); jumpTickerPage(tickerSpy.jump, true); return; }
   const open = target.closest('[data-tp-open]');
@@ -5722,6 +5784,7 @@ function bindEdgePull(): void {
 
 function bindTickerPageEvents(): void {
   el.tickerPage.addEventListener('click', onTickerPageClick);
+  if (wideHead) wideHead.addEventListener('change', syncFundSwitches);
   el.tickerPage.addEventListener('change', onTickerPageChange);
   el.tickerPageClose.addEventListener('click', closeTickerPage);
   watchFundamentalsLoad();
