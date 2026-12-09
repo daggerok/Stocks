@@ -97,7 +97,7 @@ function completeFacts(): any {
 
 const SNAPSHOT: Snapshot = {
   quoteType: 'EQUITY', name: 'X', sector: 'Tech', industry: 'Software', currency: 'USD', financialCurrency: 'USD', marketCap: 1e12, enterpriseValue: 1e12, sharesOutstanding: 1, beta: 1,
-  pe: 20, forwardPe: 18, ps: 5, forwardRevenue: 2e11, evEbitda: 10, pb: 3, freeCashflow: 1e11, ebitda: 2e11, week52High: 1, week52Low: 1,
+  pe: 20, forwardPe: 18, ps: 5, forwardRevenue: 2e11, evEbitda: 10, pb: 3, freeCashflow: 1e11, ebitda: 2e11,
 };
 
 const read = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
@@ -227,6 +227,20 @@ describe('parsing', () => {
     expect(() => parseChart({})).toThrow('no result');
   });
 
+  test('Yahoo chart: a close of 0 or below is dropped, an adjusted close of 0 or below is missing, the price is of the last bar\'s day', () => {
+    // 2025-12-03, 2025-12-04 and 2026-12-04 at 14:30 UTC; ACHV-like meta: a regularMarketPrice of another day than the last bar
+    const stamps = [1764772200, 1764858600, 1796394600];
+    const payload = (meta: Record<string, unknown>, close: unknown[], adjclose: unknown[]) => ({ chart: { result: [{ meta, timestamp: stamps, indicators: { quote: [{ close, volume: [1, 2, 3] }], adjclose: [{ adjclose }] } }] } });
+    const avzo = parseChart(payload({ firstTradeDate: 1764772200 }, [0, 4.4, 5.87], [-1.2, -0.5, 5.87]));
+    expect(avzo.days).toEqual([{ date: '2025-12-04', close: 4.4, adjClose: null, volume: 2 }, { date: '2026-12-04', close: 5.87, adjClose: 5.87, volume: 3 }]);
+    expect(avzo.firstTradeDate).toBe('2025-12-03');
+    expect(priceReturns(avzo.days)).toMatchObject({ perf1y: 33.41, tr1y: null }); // the price return stands, the total return has no base
+    // N3: 6.78 with a regularMarketTime of 2026-12-08 next to a last bar of 2026-12-04 -> the last close; the same day -> Yahoo's price
+    const achv = (time: number) => parseChart(payload({ regularMarketPrice: 6.78, regularMarketTime: time }, [4, 4.5, 5.869999885559082], [4, 4.5, 5.869999885559082])).price;
+    expect([achv(1796760000), achv(1796418000), achv(Number.NaN)]).toEqual([5.87, 6.78, 5.87]);
+    expect(parseChart(payload({}, [null, null, null], [null, null, null]))).toMatchObject({ days: [], price: null, firstTradeDate: null });
+  });
+
   test('SEC layer inputs: split events, Yahoo TTM revenue for the scale check, meta.json with one-line value arrays', () => {
     const chart = parseChart({ chart: { result: [{ meta: {}, timestamp: [1598880600], indicators: { quote: [{ close: [129] }] }, events: { splits: { 1598880600: { numerator: 4, denominator: 1 }, 1: { numerator: 0, denominator: 1 } } } }] } });
     expect(chart.splits).toEqual([{ date: '2020-08-31', ratio: 4 }]);
@@ -343,6 +357,19 @@ describe('metrics', () => {
     expect(priceReturns([]).tr1y).toBeNull();
   });
 
+  test('1Y to 10Y anchor on the same calendar date (ST10); a base or end of 0 or below gives no return (ST1)', () => {
+    // close = 100 on the anchor candidates, 125 on the last day: the anchor shows in the return
+    const day = (date: string, close: number, adjClose: number | null = close): ChartDay => ({ date, close, adjClose, volume: 1 });
+    const days = [day('2016-12-02', 50), day('2016-12-05', 40), day('2023-12-04', 80), day('2025-12-03', 90), day('2025-12-04', 100), day('2026-12-04', 125)];
+    // a 365.25-day year anchored on 2025-12-03 (90 -> 38.89); the calendar year on 2025-12-04; 10Y: 2016-12-04 is a Sunday -> Friday 12-02
+    expect(priceReturns(days)).toMatchObject({ perf1y: 25, tr1y: 25, perf3y: 56.25, perf10y: 150, tr10y: 150, cagr3y: 16.04 });
+    // Feb 29: one year back is Feb 28
+    expect(priceReturns([day('2027-02-26', 90), day('2027-02-28', 100), day('2028-02-29', 110)]).perf1y).toBe(10);
+    // AVZO: a negative adjusted close at the anchor or at the end -> null, never -263.96; the price returns stay
+    expect(priceReturns([day('2025-12-04', 10, null), day('2026-12-04', 12)])).toMatchObject({ perf1y: 20, tr1y: null, ytd: null });
+    expect(priceReturns([day('2025-12-04', 10), day('2026-12-04', 12, null)])).toMatchObject({ perf1y: 20, tr1y: null, ytd: null });
+  });
+
   test('short horizons: D counts daily candles, 1W and 2W are 5 and 10 candles, 1M and 1Q are the closest candle 1 and 3 months back, WTD, MTD and QTD start before the current calendar period, 4M to 52W are calendar windows', () => {
     // weekdays only, 2026-07-03 is a holiday, the last candle is Thursday 2026-08-27; close = position + 1, so a return points back to its anchor candle
     const all: ChartDay[] = [];
@@ -453,6 +480,7 @@ describe('pipeline', () => {
   let chartLength = 400;
   let chartSkip = 0; // candles missing at the start: a truncated Yahoo answer
   let retrySkip: number | null = null; // the same for a request with an explicit period1 (null: as trimmed as the max answer)
+  let firstTradeDaysBefore: number | null = null; // meta.firstTradeDate this many days before the first candle (null: not sent)
   const chartUrls: string[] = [];
   let yahooRevenue = 0; // financialData.totalRevenue of the snapshot (0: not reported)
   let yahooPb = 0; // defaultKeyStatistics.priceToBook of the snapshot (0: not reported)
@@ -465,9 +493,11 @@ describe('pipeline', () => {
     const start = Date.parse('2020-01-02T00:00:00Z') / 1000;
     const timestamp = Array.from({ length: chartLength - skip }, (_, i) => start + (i + skip) * 86_400 * 3);
     const close = timestamp.map((_, i) => 50 + (i + skip) * 0.05);
-    return { chart: { result: [{ meta: { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NasdaqGS' }, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] }, events: { dividends: skip <= 300 ? { [String(timestamp[300 - skip])]: { amount: 0.5 } } : {} } }] } };
+    const meta: Record<string, unknown> = { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NasdaqGS' };
+    if (firstTradeDaysBefore !== null) meta.firstTradeDate = timestamp[0] - firstTradeDaysBefore * 86_400;
+    return { chart: { result: [{ meta, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] }, events: { dividends: skip <= 300 ? { [String(timestamp[300 - skip])]: { amount: 0.5 } } : {} } }] } };
   };
-  const summary = (type: string) => ({ quoteSummary: { result: [{ price: { quoteType: type, longName: 'Mock Corp', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: { forwardPE: { raw: 12 } }, financialData: { financialCurrency: 'USD', freeCashflow: { raw: 1e8 }, ebitda: { raw: 4e8 } }, earningsTrend: { trend: [{ period: '+1y', revenueEstimate: { avg: { raw: 1e9 } } }] }, assetProfile: { sector: 'Tech', industry: 'Software' } }] } });
+  const summary = (type: string) => ({ quoteSummary: { result: [{ price: { quoteType: type, longName: 'Mock Corp', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 }, fiftyTwoWeekHigh: { raw: 99 }, fiftyTwoWeekLow: { raw: 1 } }, defaultKeyStatistics: { forwardPE: { raw: 12 } }, financialData: { financialCurrency: 'USD', freeCashflow: { raw: 1e8 }, ebitda: { raw: 4e8 } }, earningsTrend: { trend: [{ period: '+1y', revenueEstimate: { avg: { raw: 1e9 } } }] }, assetProfile: { sector: 'Tech', industry: 'Software' } }] } });
 
   const mockFetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -513,6 +543,7 @@ describe('pipeline', () => {
     chartLength = 400;
     chartSkip = 0;
     retrySkip = null;
+    firstTradeDaysBefore = null;
     chartUrls.length = 0;
     yahooRevenue = 0;
     yahooPb = 0;
@@ -545,9 +576,10 @@ describe('pipeline', () => {
     const metrics = index.companies[0].metrics;
     for (const key of ['marketCap', 'pe', 'forwardPe', 'ps', 'forwardPs', 'pFcf', 'evEbitda', 'fcfToEbitda', 'dividendYield', 'roic', 'revenueGrowth', 'tr1y', 'perf1y']) expect(metrics).toHaveProperty(key);
     expect(metrics.forwardPs).toBe(2);
-    // swing metrics from the full daily series: closes 50 + 0.05 i (i = 0..399), price 70; the last 60 closes are 67..69.95
-    expect([metrics.athPrice, metrics.athDate, metrics.athBasis, metrics.pctFromAth]).toEqual([69.95, '2023-04-13', 'daily closes since 2020-01-02', 0.07]);
-    expect([metrics.high60d, metrics.low60d, metrics.sigmaFromMean60d]).toEqual([69.95, 67, 1.75]);
+    // swing metrics from the full daily series: closes 50 + 0.05 i (i = 0..399); the price is the last close 69.95, Yahoo's regularMarketPrice 70 has no
+    // regularMarketTime of that day (N3); the last 60 closes are 67..69.95
+    expect([metrics.athPrice, metrics.athDate, metrics.athBasis, metrics.pctFromAth]).toEqual([69.95, '2023-04-13', 'daily closes since 2020-01-02', 0]);
+    expect([metrics.high60d, metrics.low60d, metrics.sigmaFromMean60d]).toEqual([69.95, 67, 1.69]);
     expect(metrics.volatility1y).toBeGreaterThan(0);
     expect(metrics.performanceAsOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect([...(await readdir(join(dir, 'companies', 'AAA', 'history')))].sort()).toEqual(['001.json']);
@@ -859,7 +891,19 @@ describe('pipeline', () => {
     expect((await history())[0].Date).toBe('2020-01-29');
   });
 
-  test('a failed quoteSummary keeps the 52-week range from the closes; a failed SEC download keeps the fundamentals basis', async () => {
+  test('a first publish from a max chart that starts more than 31 days after its firstTradeDate fails (M10); published stocks splice as before', async () => {
+    firstTradeDaysBefore = 40; // ACHV: Yahoo served bars from 2026-11-11 only
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 0, failed: 1 });
+    expect(await readdir(dir).then((names) => names.includes('companies'))).toBe(false); // nothing published, no history behind
+    firstTradeDaysBefore = 31; // a listing day off by up to a month (the first bar of a weekend or holiday listing) is a full chart
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, failed: 0 });
+    expect((await readIndex()).companies.map((c: any) => c.ticker)).toEqual(['AAA']);
+    // once published, the guard is the published history (joinTruncatedChart), not firstTradeDate
+    firstTradeDaysBefore = 400;
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, failed: 0 });
+  });
+
+  test('the 52-week range comes from the closes, with or without a quoteSummary; a failed SEC download keeps the fundamentals basis', async () => {
     await run(controls());
     const meta = JSON.parse(await readText('companies/AAA/meta.json'));
     meta.fundamentalsBasis = 'Yahoo fundamentals-timeseries annual statements (no usable SEC history); valuation multiples from the Yahoo quoteSummary TTM snapshot';
@@ -874,8 +918,8 @@ describe('pipeline', () => {
     expect(after.fundamentals.annual).toEqual(meta.fundamentals.annual);
     const bbb = JSON.parse(await readText('companies/BBB/meta.json'));
     expect(bbb.fundamentalsBasis).toMatch(/^SEC EDGAR/); // the stock whose sources answered is not touched
-    expect([bbb.metrics.week52Low, bbb.metrics.week52High]).toEqual([null, null]); // an honest null from a working quoteSummary stays null
-    expect([bbb.metrics.pctFrom52wHigh, after.metrics.pctFrom52wHigh]).toEqual([null, 0.07]); // 70 / 69.95 (the closes) - 1
+    expect([bbb.metrics.week52Low, bbb.metrics.week52High]).toEqual([63.9, 69.95]); // never Yahoo's intraday fiftyTwoWeekLow 1 and High 99 (ST11)
+    expect([bbb.metrics.pctFrom52wHigh, after.metrics.pctFrom52wHigh]).toEqual([0, 0]); // the price is the last close, the top of the closes
     // SKIP_YAHOO: the swing metrics travel with the published market data, nothing is recomputed or lost
     const swingKeys = ['athPrice', 'athDate', 'athBasis', 'pctFromAth', 'volatility1y', 'sigmaFromMean60d', 'high60d', 'low60d', 'pctFrom52wHigh'];
     const pick = (m: any) => swingKeys.map((k) => m[k]);

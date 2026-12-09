@@ -193,7 +193,7 @@ function buildColumns(): Col[] {
   });
   add('enterpriseValue', 'EV', 'Market', 'money', 'Enterprise Value - market cap plus debt minus cash (Yahoo Finance).');
   add('beta', 'Beta', 'Market', 'x', 'Beta - sensitivity to the market (Yahoo Finance, 5-year monthly).');
-  add('range52w', '52W Range', 'Market', 'pct', '52W Range - where the price sits between the 52-week low (0%) and high (100%); sorts by that position. The range is the intraday 52-week low and high (Yahoo), the price the last close.');
+  add('range52w', '52W Range', 'Market', 'pct', '52W Range - where the price sits between the 52-week low (0%) and high (100%); sorts by that position. The range is the lowest and highest daily close of 52 weeks, the price the last close.');
   add('week52High', '52W High', 'Market', 'price', '52-week high price.');
   add('week52Low', '52W Low', 'Market', 'price', '52-week low price.');
   // price and swing metrics (scripts/metrics/swing.ts): split-adjusted, not dividend-adjusted daily closes
@@ -3221,9 +3221,9 @@ function cellHtml(col: Col, id: number): string {
     return `<td class="py-2.5 px-4 font-mono ${stale ? 'text-amber-600 dark:text-amber-400' : 'text-slate-600 dark:text-slate-400'}"${tip}>${escapeHtml(text || DASH)}</td>`;
   }
   if (col.key === 'range52w') {
-    // the shared 52-week range cell (bar and tooltip); a stock's range is Yahoo's intraday low and high, measured on the last close
+    // the shared 52-week range cell (bar and tooltip); a stock's range is the lowest and highest daily close, measured on the price
     const m = s.raw[id].metrics || {};
-    return range52wCellHtml({ range52w: m.range52w, week52Low: m.week52Low, week52High: m.week52High, range52wClose: m.price, range52wAsOf: m.performanceAsOf || s.raw[id].asOfDate, range52wBasis: 'High and Low' }, numCls);
+    return range52wCellHtml({ range52w: m.range52w, week52Low: m.week52Low, week52High: m.week52High, range52wClose: m.price, range52wAsOf: m.performanceAsOf || s.raw[id].asOfDate, range52wBasis: 'Close' }, numCls);
   }
   if (col.key === 'statusScore') { const tip = scoringTexts().tips.statusScore[id] || ''; return `<td class="${numCls}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${scoreBadgeHtml(s.num[col.key][id])}</td>`; }
   if (SCORE_COLUMN_KEYS.includes(col.key)) return `<td class="${numCls}">${scoreBadgeHtml(s.num[col.key][id])}</td>`;
