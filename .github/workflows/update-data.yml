@@ -174,6 +174,9 @@ jobs:
     # the only write: --publish pushes dist to the gh-pages branch
     permissions:
       contents: write
+    outputs:
+      health: ${{ steps.update.outputs.health }}
+      health_line: ${{ steps.update.outputs.health_line }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -225,6 +228,7 @@ jobs:
       - name: Download the published api/stocks when it is newer than the cache
         run: bun ./scripts/update-data.ts --restore-from https://daggerok.github.io/Stocks/api/stocks/ --if-newer
       - name: Generate api/stocks static data
+        id: update
         env:
           SEC_UA: ${{ secrets.SEC_UA }}
         run: bun ./scripts/update-data.ts --signals
@@ -299,3 +303,19 @@ jobs:
           recent=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 30 --json title,createdAt --jq '[.[] | select((.title | startswith("Signals for ")) and ((.createdAt | fromdateiso8601) > (now - 259200)))] | .[0].title // ""')
           if [ -n "$recent" ]; then echo "signals issue '$recent' was opened in the last 3 days: no second issue"; exit 0; fi
           gh issue create --repo "$GITHUB_REPOSITORY" --title "$(cat "$RUNNER_TEMP/signals-issue/title.txt")" --body-file "$RUNNER_TEMP/signals-issue/body.md" --assignee daggerok
+
+  run-health:
+    # publish first, then turn red (owner answer Q33 a): the update job published what it could; more than 20% failed or
+    # degraded stocks (sources quoteSummary, Yahoo fundamentals, SEC; counts and the failed list in its step summary) fail the run
+    needs: update-data
+    if: needs.update-data.outputs.health == 'red'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Turn the run red when too many stocks failed or were degraded
+        env:
+          HEALTH_LINE: ${{ needs.update-data.outputs.health_line }}
+        run: |
+          echo "::error::Stocks data run health $HEALTH_LINE"
+          exit 1

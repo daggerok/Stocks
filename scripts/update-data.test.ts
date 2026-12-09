@@ -12,6 +12,7 @@ import {
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
+  runHealth, staleTickers, weekdaysBetween,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -437,15 +438,19 @@ describe('pipeline', () => {
   let failSecFor = '';
   let chartLength = 400;
   let chartSkip = 0; // candles missing at the start: a truncated Yahoo answer
+  let retrySkip: number | null = null; // the same for a request with an explicit period1 (null: as trimmed as the max answer)
+  const chartUrls: string[] = [];
   let yahooRevenue = 0; // financialData.totalRevenue of the snapshot (0: not reported)
   let secScale = 1; // a tagging error that multiplies every SEC value
   let foreignBbb = false; // BBB as a German 20-F filer in EUR (plan 1.3)
 
-  const chartPayload = () => {
+  // one series (close 50 + 0.05 i at candle i, every 3 days from 2020-01-02); a trimmed answer drops its first `skip` candles
+  const chartPayload = (url = '') => {
+    const skip = retrySkip !== null && !/[?&]period1=0&/.test(url) ? retrySkip : chartSkip;
     const start = Date.parse('2020-01-02T00:00:00Z') / 1000;
-    const timestamp = Array.from({ length: chartLength - chartSkip }, (_, i) => start + (i + chartSkip) * 86_400 * 3);
-    const close = timestamp.map((_, i) => 50 + i * 0.05);
-    return { chart: { result: [{ meta: { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NasdaqGS' }, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] }, events: { dividends: { [String(timestamp[300 - chartSkip])]: { amount: 0.5 } } } }] } };
+    const timestamp = Array.from({ length: chartLength - skip }, (_, i) => start + (i + skip) * 86_400 * 3);
+    const close = timestamp.map((_, i) => 50 + (i + skip) * 0.05);
+    return { chart: { result: [{ meta: { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NasdaqGS' }, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] }, events: { dividends: skip <= 300 ? { [String(timestamp[300 - skip])]: { amount: 0.5 } } : {} } }] } };
   };
   const summary = (type: string) => ({ quoteSummary: { result: [{ price: { quoteType: type, longName: 'Mock Corp', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: { forwardPE: { raw: 12 } }, financialData: { financialCurrency: 'USD', freeCashflow: { raw: 1e8 }, ebitda: { raw: 4e8 } }, earningsTrend: { trend: [{ period: '+1y', revenueEstimate: { avg: { raw: 1e9 } } }] }, assetProfile: { sector: 'Tech', industry: 'Software' } }] } });
 
@@ -472,7 +477,7 @@ describe('pipeline', () => {
       const timestamp = Array.from({ length: 3300 }, (_, i) => from + i * 86_400);
       return json({ chart: { result: [{ meta: { currency: 'USD' }, timestamp, indicators: { quote: [{ close: timestamp.map(() => 1.1) }] } }] } });
     }
-    if (url.includes('/v8/finance/chart/')) return failChartFor && url.includes(`/${failChartFor}?`) ? new Response('boom', { status: 500 }) : json(chartPayload());
+    if (url.includes('/v8/finance/chart/')) { chartUrls.push(url); return failChartFor && url.includes(`/${failChartFor}?`) ? new Response('boom', { status: 500 }) : json(chartPayload(url)); }
     if (url.includes('fundamentals-timeseries')) return json({ timeseries: { result: [] } });
     if (url.includes('companyfacts') && failSecFor && url.includes(failSecFor)) return new Response('boom', { status: 500 });
     if (url.includes('companyfacts') && foreignBbb && url.includes('CIK0000000002')) return json(ifrsFacts());
@@ -491,6 +496,8 @@ describe('pipeline', () => {
     failSecFor = '';
     chartLength = 400;
     chartSkip = 0;
+    retrySkip = null;
+    chartUrls.length = 0;
     yahooRevenue = 0;
     secScale = 1;
     foreignBbb = false;
@@ -782,12 +789,43 @@ describe('pipeline', () => {
     expect((await readIndex()).companies[0]).toEqual(before.row);
     expect(await readText('ranges.json')).toBe(before.ranges); // AAA keeps its published price ranges
     expect(await readText('candles.json')).toBe(before.candles); // and its candles
-    // a truncated `max` answer (the first 300 days missing) counts as a failed source too: the history is never shrunk
+    // a truncated `max` answer that cannot join the published history (5 candles, fewer than 20 common days) counts as a
+    // failed source too: the history is never shrunk, and the run with every stock failed turns red
     failChartFor = '';
-    chartSkip = 100;
-    expect(await run(controls())).toMatchObject({ updated: 0 }); // every published stock gets the short answer and fails
+    chartSkip = 395;
+    const red = await run(controls());
+    expect(red).toMatchObject({ updated: 0, failed: 2, health: { red: true, processed: 2, failed: 2 } });
     expect(await readText('companies/AAA/meta.json')).toBe(before.meta);
     expect((await readIndex()).companies[0]).toEqual(before.row);
+  });
+
+  test('a trimmed Yahoo chart is asked again from the published start, then spliced onto the published rows and updated', async () => {
+    await run(controls());
+    const history = async () => JSON.parse(await readText('companies/AAA/history/001.json')).rows as Array<Record<string, string>>;
+    const published = await history();
+    // Yahoo dropped the first 100 candles (300 days) of its max answer for good, also when asked from the published start
+    chartSkip = 100;
+    chartLength = 401; // and a new candle
+    chartUrls.length = 0;
+    const spliced = await run(controls({ TICKERS: 'AAA' }));
+    expect(spliced).toMatchObject({ updated: 1, failed: 0, spliced: ['AAA'], health: { red: false } });
+    expect(chartUrls.filter((u) => u.includes('/AAA?')).map((u) => /period1=(\d+)/.exec(u)?.[1])).toEqual(['0', String(Date.parse(`${published[0].Date}T00:00:00Z`) / 1000 - 7 * 86_400)]);
+    expect(published[0].Date).toBe('2020-01-29'); // the last candle of January 2020
+    const rows = await history();
+    expect(rows[0]).toEqual(published[0]); // the published rows before the fresh start are kept as they were (ratio 1)
+    expect(rows.slice(0, 9)).toEqual(published.slice(0, 9)); // 2020-01 .. 2020-09: before the first fresh candle 2020-10-28
+    expect(rows[rows.length - 1].Date).toBe('2023-04-16'); // the new candle
+    const meta = JSON.parse(await readText('companies/AAA/meta.json'));
+    expect([meta.metrics.athBasis, meta.asOfDate]).toEqual(['daily closes since 2020-01-29', '2023-04-16']);
+    expect(meta.metrics.volatility1y).toBeGreaterThan(0); // from the fresh daily candles only
+    // a rerun on the same answer writes nothing
+    const before = await readText('companies/AAA/meta.json');
+    await run(controls({ TICKERS: 'AAA' }));
+    expect(await readText('companies/AAA/meta.json')).toBe(before);
+    // when the request from the published start answers in full, no splice is needed
+    retrySkip = 0;
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, failed: 0 });
+    expect((await history())[0].Date).toBe('2020-01-29');
   });
 
   test('a failed quoteSummary keeps the 52-week range from the closes; a failed SEC download keeps the fundamentals basis', async () => {
@@ -1229,6 +1267,16 @@ describe('pipeline 2', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  test('run health: red above 20% failed or degraded stocks; stale stocks lag the newest bar by more than 5 weekdays', () => {
+    expect(runHealth({ updated: 80, failed: 10, degraded: 8 })).toMatchObject({ red: false, processed: 90, share: 0.2 });
+    expect(runHealth({ updated: 80, failed: 10, degraded: 9 })).toMatchObject({ red: true, line: 'RED: 10 failed and 9 degraded of 90 processed stocks = 21.1% (red above 20%)' });
+    expect(runHealth({ updated: 0, failed: 0, degraded: 0 })).toMatchObject({ red: false, share: 0 });
+    expect([weekdaysBetween('2026-12-04', '2026-12-07'), weekdaysBetween('2026-12-01', '2026-12-08'), weekdaysBetween('2026-12-08', '2026-12-08')]).toEqual([1, 5, 0]);
+    const rows = [{ ticker: 'NEW', asOfDate: '2026-12-08' }, { ticker: 'OK', asOfDate: '2026-12-01' }, { ticker: 'OLD', asOfDate: '2026-11-30' }, { ticker: 'OLDER', asOfDate: '2026-10-01' }, { ticker: 'NONE', asOfDate: null }];
+    expect(staleTickers(rows)).toEqual({ asOf: '2026-12-08', tickers: ['OLDER', 'OLD'] });
+    expect(staleTickers([])).toEqual({ asOf: null, tickers: [] });
   });
 
   test('a round builds and publishes only when its feed differs from the published one', () => {
