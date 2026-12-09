@@ -213,22 +213,22 @@ const dividendBoth = (spec: Omit<Spec, 'appliesTo'>): MetricDef => def({
 
 const DIVIDENDS: MetricDef[] = [
   def({
-    id: 'dividendYield', name: { en: 'Dividend yield', ru: 'Дивидендная доходность' }, formula: 'stocks: dividends with ex-dates in the last 12 months / last close × 100; ETFs: the issuer\'s headline yield (definition in dividendYieldBasis)',
+    id: 'dividendYield', name: { en: 'Dividend yield', ru: 'Дивидендная доходность' }, formula: 'stocks: dividendRate (the last N regular payments, specials out) / last close × 100; ETFs: the issuer\'s headline yield (definition in dividendYieldBasis)',
     unit: 'percent', basis: 'ttm', source: 'yahoo-chart', direction: 'higher-is-better', appliesTo: BOTH, thresholds: { good: 2 },
     nullWhen: { en: 'there is no price (stocks) or the issuer publishes no yield (ETFs); a stock without payments in 12 months honestly shows 0', ru: 'нет цены (акции) или эмитент не публикует доходность (ETF); акция без выплат за 12 месяцев честно показывает 0' },
     short: { en: 'Yearly cash payout as a percent of the price', ru: 'Годовые выплаты в процентах от цены' },
     guide: {
-      en: 'For a stock: the dividends with ex-dates in the last 12 months divided by the last close, from the Yahoo chart; 0 means no payment in a year. For an ETF: the issuer\'s headline yield, whose definition (trailing 12 months, distribution rate, indicated) is in dividendYieldBasis. 2-4% is typical for stable payers; a yield far above the sector often means the market expects a cut',
-      ru: 'У акции: дивиденды с экс-датой за последние 12 месяцев, делённые на последнее закрытие, по графику Yahoo; 0 - выплат за год не было. У ETF: основная доходность эмитента, её определение (за 12 месяцев, ставка распределения, расчётная) записано в dividendYieldBasis. Для стабильных плательщиков типично 2-4%; доходность намного выше сектора часто значит, что рынок ждёт сокращения выплат',
+      en: 'For a stock: dividendRate (the last 4 quarterly or 12 monthly regular payments, specials left out, a cut at its new level) divided by the last close, from the Yahoo chart; 0 means no payment in a year. For an ETF: the issuer\'s headline yield, whose definition (trailing 12 months, distribution rate, indicated) is in dividendYieldBasis. 2-4% is typical for stable payers; a yield far above the sector often means the market expects a cut',
+      ru: 'У акции: dividendRate (последние 4 квартальные или 12 ежемесячных регулярных выплат, без спецдивидендов, сокращение - по новому уровню), делённый на последнее закрытие, по графику Yahoo; 0 - выплат за год не было. У ETF: основная доходность эмитента, её определение (за 12 месяцев, ставка распределения, расчётная) записано в dividendYieldBasis. Для стабильных плательщиков типично 2-4%; доходность намного выше сектора часто значит, что рынок ждёт сокращения выплат',
     },
   }),
   dividendBoth({
-    id: 'dividendRate', name: { en: 'Dividend per share (12M)', ru: 'Дивиденд на акцию (12 мес.)' }, formula: 'sum of dividends per share with ex-dates in the last 12 months (Yahoo chart)',
+    id: 'dividendRate', name: { en: 'Dividend per share (12M)', ru: 'Дивиденд на акцию (12 мес.)' }, formula: 'sum of the last N regular payments (N 52, 12, 4, 2, 1 by payFrequency) while the newest is within 1.5 periods of the last close, else of the regular payments in the 12 calendar months; specials (above 3x the median of the 8 regular payments before) left out, a cut at its new level (Yahoo chart)',
     unit: 'usd', basis: 'ttm', source: 'yahoo-chart', direction: 'neutral', nullWhen: { en: 'no payment in the last 12 months', ru: 'выплат за последние 12 месяцев не было' },
     short: { en: 'Dollars paid per share over the last year', ru: 'Сколько долларов выплачено на акцию за год' },
     guide: {
-      en: 'The sum of the dividends per share with ex-dates in the last 12 months, split adjusted, in the price currency. It is the numerator of the dividend yield. A special dividend inflates it for one year, so check the Dividends tab before trusting a jump',
-      ru: 'Сумма дивидендов на акцию с экс-датой за последние 12 месяцев с поправкой на сплиты, в валюте цены. Это числитель дивидендной доходности. Специальный дивиденд раздувает её на один год, поэтому перед выводами о скачке смотрят вкладку Dividends',
+      en: 'The yearly dividend per share from the last regular payments: 4 for a quarterly payer, 12 for a monthly one, counted back from the newest payment, so a fifth payment that falls just inside 365 days no longer inflates it. A special dividend (more than 3 times the usual payment) is left out, and a cut counts at its new level. Irregular and young payers use the 12 calendar months. Split adjusted, in the price currency; the numerator of the dividend yield',
+      ru: 'Годовой дивиденд на акцию по последним регулярным выплатам: 4 у квартального плательщика, 12 у ежемесячного, считая назад от последней выплаты, поэтому пятая выплата, попавшая в 365 дней, больше его не раздувает. Специальный дивиденд (больше 3 обычных выплат) не учитывается, сокращение считается по новому уровню. Нерегулярные и молодые плательщики берут 12 календарных месяцев. С поправкой на сплиты, в валюте цены; числитель дивидендной доходности',
     },
   }),
   ...([[1, '', '1 year', '1 год', 'the last complete calendar year over the year before'], [3, '3y', '3 years', '3 года', 'CAGR of the last complete calendar year over 3 years earlier'], [5, '5y', '5 years', '5 лет', 'CAGR of the last complete calendar year over 5 years earlier']] as Array<[number, string, string, string, string]>).map(([n, suffix, en, ru, formula]) => dividendBoth({
@@ -1814,13 +1814,13 @@ const BENCHMARK_METRICS: MetricDef[] = [
     },
   }),
   def({
-    id: 'paymentsPerYear', name: { en: 'Payments in 12 months', ru: 'Выплат за 12 месяцев' }, formula: 'number of dividend events with dates after the dividendRate cutoff (last close minus 365.25 days), Yahoo chart',
+    id: 'paymentsPerYear', name: { en: 'Payments in 12 months', ru: 'Выплат за 12 месяцев' }, formula: 'number of regular payments summed in dividendRate (specials left out), Yahoo chart',
     unit: 'count', basis: 'ttm', source: 'yahoo-chart', direction: 'neutral', appliesTo: BOTH,
     nullWhen: { en: 'no payment in the last 12 months', ru: 'выплат за последние 12 месяцев не было' },
     short: { en: 'How many dividends were paid in the last year', ru: 'Сколько дивидендов выплачено за последний год' },
     guide: {
-      en: 'The number of dividend events in the same 12-month window as dividendRate: 4 for a quarterly payer, 12 for a monthly one, 52 or so for a weekly option-income fund. A supplemental or special payment adds one, which is why payFrequency counts months instead. Stocks from the Stocks updater (scripts/metrics/dividends.ts), ETFs from the shared dividends block of the brand updaters',
-      ru: 'Число дивидендных событий в том же 12-месячном окне, что и у dividendRate: 4 у квартального плательщика, 12 у ежемесячного, около 52 у еженедельного опционного фонда. Дополнительная или специальная выплата прибавляет одну, поэтому payFrequency считает месяцы. Акции - из апдейтера Stocks (scripts/metrics/dividends.ts), ETF - из общего блока dividends брендовых апдейтеров',
+      en: 'The number of regular payments summed in dividendRate: 4 for a quarterly payer, 12 for a monthly one, 52 or so for a weekly option-income fund. A supplemental payment adds one (a special one does not), which is why payFrequency counts months instead. Stocks from the Stocks updater (scripts/metrics/dividends.ts), ETFs from the shared dividends block of the brand updaters',
+      ru: 'Число регулярных выплат, сложенных в dividendRate: 4 у квартального плательщика, 12 у ежемесячного, около 52 у еженедельного опционного фонда. Дополнительная выплата прибавляет одну (специальная - нет), поэтому payFrequency считает месяцы. Акции - из апдейтера Stocks (scripts/metrics/dividends.ts), ETF - из общего блока dividends брендовых апдейтеров',
     },
   }),
   def({

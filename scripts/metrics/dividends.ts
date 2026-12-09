@@ -12,6 +12,8 @@
  * A year with no payment after a paying year is a cut (suspension). Years before the first payment in the data are unknown
  */
 
+import { minusMonths } from './ranges';
+
 type Num = number | null;
 export type AnnualDps = { year: number; dps: number };
 export type DividendHistory = { dividendStreak: Num; dividendCut10y: boolean | null };
@@ -95,13 +97,13 @@ export function dividendIrregular(annual: AnnualDps[], lastDate: string): boolea
   return years.some((y, i) => i > 0 && y - years[i - 1] > 1);
 }
 
-/** Payments in 12 months and the payment frequency (benchmark plan 3.2), the same rule as the shared dividends block of the 29 ETF updaters */
+/** Payments in 12 months and the payment frequency (benchmark plan 3.2), the same rule as the shared dividends block of the 29 ETF updaters; the published paymentsPerYear comes from forwardDividend */
 export const DIVIDEND_FREQUENCY_KEYS = ['paymentsPerYear', 'payFrequency'];
 export type DividendEvent = { date: string; amount: number };
 const monthIndex = (date: string): number => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1;
 
 /**
- * Events in the dividendRate window (`date > asOf - 365.25 days`) and the frequency, first rule that matches: no event -> null;
+ * Events in the 365.25 days up to asOf and the frequency (forwardDividend passes the regular payments), first rule that matches: no event -> null;
  * 40 events or more -> weekly; 11 calendar months or more, or the last 4 events of the whole history in 4 consecutive months with
  * the newest in the window -> monthly; history under 365 days -> null (too young); 3-5 months with 6 events or fewer -> quarterly;
  * 2 months -> semiannual; 1 month -> annual; else irregular. Counting months keeps MAIN (16 events in 12 months) monthly
@@ -125,4 +127,105 @@ export function payFrequency(events: readonly DividendEvent[], asOf: string, fir
   else if (months === 1) frequency = 'annual';
   else frequency = 'irregular';
   return { paymentsPerYear: window.length, payFrequency: frequency };
+}
+
+/** A payment above this factor times the median of the regular payments before it is a special dividend (COST 30.00 next to 1.47) */
+export const SPECIAL_FACTOR = 3;
+/** The special test looks at up to this many regular payments before the event and needs at least SPECIAL_MIN_BASE of them */
+export const SPECIAL_LOOKBACK = 8;
+export const SPECIAL_MIN_BASE = 3;
+/** Regular payments a year by frequency: the forward rate sums the payments of this many periods */
+export const PAYMENTS_BY_FREQUENCY: Record<string, number> = { weekly: 52, monthly: 12, quarterly: 4, semiannual: 2, annual: 1 };
+const DAY = 86400000;
+const dayMs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
+
+export type SpecialDividend = DividendEvent & { usual: number };
+
+/**
+ * The payments split into regular ones and specials, both sorted by date. A special is above SPECIAL_FACTOR times `usual`, the
+ * median of the up to SPECIAL_LOOKBACK regular payments before it, and above SPECIAL_FACTOR times the last regular payment (a
+ * growing payer's large final dividend after a small interim one stays regular), while neither neighbour event is above the
+ * first line too: two such payments in a row are a new level (a big raise, a switch to fewer and larger payments), not
+ * specials. Under SPECIAL_MIN_BASE regular payments before it nothing is special
+ */
+export function splitDividends(events: readonly DividendEvent[]): { regular: DividendEvent[]; specials: SpecialDividend[] } {
+  const list = events.filter((e) => e && typeof e.date === 'string' && Number.isFinite(e.amount) && e.amount > 0).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const regular: DividendEvent[] = [];
+  const specials: SpecialDividend[] = [];
+  list.forEach((event, i) => {
+    const base = regular.slice(-SPECIAL_LOOKBACK).map((e) => e.amount).sort((a, b) => a - b);
+    if (base.length >= SPECIAL_MIN_BASE) {
+      const mid = Math.floor(base.length / 2);
+      const usual = base.length % 2 ? base[mid] : (base[mid - 1] + base[mid]) / 2;
+      const above = (e: DividendEvent | undefined): boolean => !!e && e.amount > SPECIAL_FACTOR * usual;
+      const last = regular[regular.length - 1].amount;
+      if (above(event) && event.amount > SPECIAL_FACTOR * last && !above(list[i - 1]) && !above(list[i + 1])) { specials.push({ date: event.date, amount: event.amount, usual }); return; }
+    }
+    regular.push(event);
+  });
+  return { regular, specials };
+}
+
+/** The regular payments of splitDividends */
+export function regularDividends(events: readonly DividendEvent[]): DividendEvent[] {
+  return splitDividends(events).regular;
+}
+
+export type ForwardDividend = { rate: number; paymentsPerYear: number | null; payFrequency: string | null };
+
+/**
+ * The yearly dividend per share behind dividendRate and dividendYield (Q34 a, 2026-12-09), from the regular payments (specials out):
+ * - frequency: payFrequency of all payments (calendar months, a special in its own month does not break quarterly), unchanged;
+ *   N = PAYMENTS_BY_FREQUENCY (52, 12, 4, 2, 1)
+ * - a special with no regular payment within half a period of it was paid in place of one (Yahoo merges a regular and a special
+ *   payment on one ex-date: CME every first quarter, a closed-end fund's December): it counts as a regular payment of `usual` (never a cut)
+ * - the newest regular payment within 1.5 periods (365.25 / N days) of asOf: the payments of the last N periods counted back from
+ *   it (dates after newest - (N - 0.5) periods, never before the 12 calendar months below), so a 5th quarterly payment 363 days
+ *   back no longer counts, supplemental payments inside those periods do (MAIN)
+ * - a cut, quarterly and slower only (monthly and weekly amounts move every month): the newest payment of that window that is more
+ *   than `tolerance` below both the payment before it and the one N payments before it (the same season a year ago, dated a year
+ *   earlier within half a period; an annual payer that adds an interim payment is no cut), while every
+ *   later payment stays that much below its own year-ago payment (a small supplemental payment is not a cut), counts every older
+ *   payment of the window at most at the cut amount (FLO 0.248 -> 0.125 -> 0.03: 4 x 0.03)
+ * - irregular, too young to tell or no recent payment: the regular payments in the exclusive 12 calendar months up to asOf
+ * paymentsPerYear counts the regular payments summed; null without any
+ */
+export function forwardDividend(events: readonly DividendEvent[], asOf: string, firstDay: string | null, tolerance = CUT_TOLERANCE): ForwardDividend {
+  const split = splitDividends(events);
+  const frequency = payFrequency(events, asOf, firstDay).payFrequency;
+  const n = frequency ? PAYMENTS_BY_FREQUENCY[frequency] ?? 0 : 0;
+  const period = n ? (365.25 / n) * DAY : 0;
+  const regular = split.regular.slice();
+  const filled: Record<string, boolean> = {};
+  if (n) {
+    split.specials.forEach((special) => {
+      const near = split.regular.some((e) => Math.abs(dayMs(e.date) - dayMs(special.date)) <= period / 2);
+      if (!near) { regular.push({ date: special.date, amount: special.usual }); filled[special.date] = true; }
+    });
+    regular.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+  const newest = regular[regular.length - 1];
+  if (n && newest && dayMs(asOf) - dayMs(newest.date) <= 1.5 * period) {
+    const start = Math.max(dayMs(newest.date) - (n - 0.5) * period, dayMs(minusMonths(asOf, 12)));
+    let first = regular.length - 1;
+    while (first > 0 && dayMs(regular[first - 1].date) > start) first -= 1;
+    let cut = -1;
+    if (n <= 4) {
+      // the payment N back must be about a year earlier (within half a period), else the cadence changed and nothing compares
+      // below means more than `tolerance` below, with a margin for float noise (0.9 * 0.8 is 0.7200000000000001)
+      const below = (amount: number, base: number): boolean => amount < (1 - tolerance) * base - 1e-9;
+      const lower = (i: number): boolean => i - n >= 0 && Math.abs(dayMs(regular[i].date) - dayMs(regular[i - n].date) - 365.25 * DAY) <= period / 2 && below(regular[i].amount, regular[i - n].amount);
+      for (let i = regular.length - 1; i >= first && i >= 1; i -= 1) {
+        if (filled[regular[i].date]) continue; // a special counted at the usual amount says nothing about a cut
+        if (!lower(i)) break; // every payment after the cut is still below its year-ago payment
+        if (below(regular[i].amount, regular[i - 1].amount)) { cut = i; break; }
+      }
+    }
+    let rate = 0;
+    for (let i = first; i < regular.length; i += 1) rate += i < cut ? Math.min(regular[i].amount, regular[cut].amount) : regular[i].amount;
+    return { rate, paymentsPerYear: regular.length - first, payFrequency: frequency };
+  }
+  const start = minusMonths(asOf, 12);
+  const window = regular.filter((e) => e.date > start && e.date <= asOf);
+  return { rate: window.reduce((sum, e) => sum + e.amount, 0), paymentsPerYear: window.length || null, payFrequency: frequency };
 }

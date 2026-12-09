@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { type AnnualDps, DIVIDEND_FREQUENCY_KEYS, dividendHistory, dividendIrregular, payFrequency } from './dividends';
+import { type AnnualDps, DIVIDEND_FREQUENCY_KEYS, dividendHistory, dividendIrregular, forwardDividend, payFrequency, regularDividends } from './dividends';
 
 /** Calendar-year sums from a list starting at `from`, newest first like market.annualDps; the current partial year 2026 is added */
 const years = (from: number, values: number[], partial = 0.5): AnnualDps[] =>
@@ -74,5 +74,72 @@ describe('payment frequency', () => {
     expect(payFrequency([], AS_OF, OLD)).toEqual({ paymentsPerYear: null, payFrequency: null });
     expect(payFrequency(ev(['2020-06-15']), AS_OF, OLD)).toEqual({ paymentsPerYear: null, payFrequency: null });
     expect(DIVIDEND_FREQUENCY_KEYS).toEqual(['paymentsPerYear', 'payFrequency']);
+  });
+});
+
+describe('forward dividend (Q34 a: the last N regular payments)', () => {
+  const AS_OF = '2026-12-08', OLD = '2000-01-03';
+  const at = (pairs: Array<[string, number]>) => pairs.map(([date, amount]) => ({ date, amount }));
+  const fwd = (pairs: Array<[string, number]>, asOf = AS_OF, first: string | null = OLD) => {
+    const r = forwardDividend(at(pairs), asOf, first);
+    return [Math.round(r.rate * 10000) / 10000, r.paymentsPerYear, r.payFrequency];
+  };
+
+  test('a 5th quarterly payment 363 days back and a 13th monthly one no longer count', () => {
+    expect(fwd([['2025-12-10', 0.25], ['2026-03-11', 0.25], ['2026-06-10', 0.25], ['2026-09-10', 0.25], ['2026-12-02', 0.25]])).toEqual([1, 4, 'quarterly']);
+    const monthly = Array.from({ length: 12 }, (_x, i): [string, number] => [`${2025 + Math.floor((i + 11) / 12)}-${String(((i + 11) % 12) + 1).padStart(2, '0')}-10`, 0.1]);
+    expect(monthly[0][0]).toBe('2025-12-10');
+    expect(fwd(monthly.concat([['2026-12-03', 0.1]]))).toEqual([1.2, 12, 'monthly']);
+    // NVDA in the feed: 0.01 for years, then 0.25 three times; a new level, not specials
+    expect(fwd([['2024-03-05', 0.004], ['2024-06-11', 0.01], ['2024-09-12', 0.01], ['2024-12-05', 0.01], ['2025-03-12', 0.01], ['2025-06-11', 0.01], ['2025-09-11', 0.01], ['2025-12-04', 0.01], ['2026-03-11', 0.01], ['2026-06-04', 0.25], ['2026-09-10', 0.25], ['2026-12-02', 0.25]])).toEqual([0.76, 4, 'quarterly']);
+  });
+
+  test('a special is left out (COST 30.00 next to 1.47), two big payments in a row are a new level', () => {
+    const cost: Array<[string, number]> = [['2024-04-25', 1.16], ['2024-07-26', 1.16], ['2024-11-01', 1.16], ['2025-02-07', 1.16], ['2025-05-02', 1.3], ['2025-08-01', 1.3], ['2025-10-31', 1.3], ['2026-01-30', 1.3], ['2026-05-01', 1.47], ['2026-07-24', 1.47], ['2026-10-30', 1.47], ['2026-11-24', 30]];
+    expect(fwd(cost)).toEqual([5.71, 4, 'quarterly']);
+    expect(regularDividends(at(cost)).length).toBe(11);
+    // a switch from quarterly 0.25 to yearly 1.20: the first big payment is followed by another, both are regular
+    const switched = at([['2022-03-15', 0.25], ['2022-06-15', 0.25], ['2022-09-15', 0.25], ['2022-12-15', 0.25], ['2023-12-15', 1.2], ['2024-12-15', 1.2]]);
+    expect(regularDividends(switched).length).toBe(6);
+    // CME: the first-quarter regular payment and the yearly variable one share one ex-date; it counts at the usual amount
+    const cme: Array<[string, number]> = [['2024-12-09', 1.15], ['2024-12-27', 5.8], ['2025-03-07', 1.25], ['2025-06-09', 1.25], ['2025-09-09', 1.25], ['2025-12-12', 1.25], ['2026-03-10', 7.45], ['2026-06-09', 1.3], ['2026-09-09', 1.3]];
+    expect(fwd(cme)).toEqual([5.1, 4, 'quarterly']);
+    // a monthly fund's December capital gain on the regular ex-date: the 12th payment at the usual 0.062
+    const months = ['2026-01-20', '2026-02-13', '2026-03-13', '2026-04-15', '2026-05-15', '2026-06-15', '2026-07-15', '2026-08-14', '2026-09-15', '2026-10-15', '2026-11-13'];
+    expect(fwd(months.map((date): [string, number] => [date, 0.062]).concat([['2026-12-04', 1.221]]))).toEqual([0.744, 12, 'monthly']);
+    // fewer than three regular payments before it: nothing is special yet
+    expect(regularDividends(at([['2026-01-15', 0.1], ['2026-04-15', 5]])).length).toBe(2);
+  });
+
+  test('a cut counts at its new level, a seasonal small payment is not a cut', () => {
+    const half: Array<[string, number]> = [['2024-12-15', 0.5], ['2025-03-15', 0.5], ['2025-06-15', 0.5], ['2025-09-15', 0.5], ['2025-12-15', 0.5], ['2026-03-15', 0.5], ['2026-06-15', 0.5], ['2026-09-15', 0.5], ['2026-12-01', 0.25]];
+    expect(fwd(half)).toEqual([1, 4, 'quarterly']);
+    expect(fwd(half.concat([['2027-03-01', 0.25]]), '2027-03-05')).toEqual([1, 4, 'quarterly']);
+    // interim 0.5 and final 1.0 every year: the interim is smaller than the final before it but not than last year's interim
+    expect(fwd([['2024-05-15', 1], ['2024-11-15', 0.5], ['2025-05-15', 1], ['2025-11-15', 0.5], ['2026-05-15', 1], ['2026-11-15', 0.5]])).toEqual([1.5, 2, 'semiannual']);
+    // FLO: two cuts in a row, 0.248 -> 0.125 -> 0.03; FSK 0.70 -> 0.48, 0.42, 0.44 -> 0.20: four payments at the newest level
+    expect(fwd([['2025-02-28', 0.24], ['2025-06-05', 0.248], ['2025-09-05', 0.248], ['2025-11-28', 0.248], ['2026-03-06', 0.248], ['2026-06-12', 0.125], ['2026-09-11', 0.125], ['2026-12-04', 0.03]])).toEqual([0.12, 4, 'quarterly']);
+    expect(fwd([['2025-03-19', 0.7], ['2025-06-18', 0.7], ['2025-09-17', 0.7], ['2025-12-03', 0.7], ['2026-03-18', 0.48], ['2026-06-17', 0.42], ['2026-09-16', 0.44], ['2026-12-01', 0.2]])).toEqual([0.8, 4, 'quarterly']);
+    // AU: exactly 10% below a year ago (0.9 * 0.8 is 0.7200000000000001 in floats) is not a cut
+    expect(fwd([['2025-03-15', 1], ['2025-06-15', 1], ['2025-09-15', 0.8], ['2025-12-15', 1], ['2026-03-15', 1.2], ['2026-06-15', 1.2], ['2026-09-15', 0.72]])).toEqual([4.12, 4, 'quarterly']);
+    // BCSF: a small supplemental payment between two regular ones is not a cut
+    expect(fwd([['2024-12-31', 0.45], ['2025-03-17', 0.45], ['2025-06-16', 0.45], ['2025-09-16', 0.45], ['2025-12-16', 0.45], ['2025-12-31', 0.15], ['2026-03-16', 0.42], ['2026-06-15', 0.42], ['2026-09-15', 0.42]])).toEqual([1.86, 5, 'quarterly']);
+    // BBVA: a growing semiannual payer, the final dividend twice the interim one and above 3x the old median, stays regular
+    const bbva: Array<[string, number]> = [['2021-04-27', 0.071], ['2021-10-08', 0.093], ['2022-04-06', 0.261], ['2022-10-07', 0.117], ['2023-04-03', 0.333], ['2023-10-06', 0.169], ['2024-04-08', 0.425], ['2024-10-09', 0.324], ['2025-04-09', 0.458], ['2025-11-06', 0.369], ['2026-04-09', 0.708], ['2026-10-14', 0.417]];
+    expect([regularDividends(at(bbva)).length, ...fwd(bbva)]).toEqual([12, 1.125, 2, 'semiannual']);
+    // BUD: a yearly payer adds an interim payment; the payment two back is 18 months earlier, so no cut
+    expect(fwd([['2023-05-03', 0.824], ['2024-05-03', 0.872], ['2025-05-07', 1.128], ['2026-05-08', 1.174], ['2026-11-20', 0.446]])).toEqual([1.62, 2, 'semiannual']);
+    // a raise is not a cut: the sum of the last four
+    expect(fwd([['2025-03-15', 0.5], ['2025-06-15', 0.5], ['2025-09-15', 0.5], ['2025-12-15', 0.5], ['2026-03-15', 0.6], ['2026-06-15', 0.6], ['2026-09-15', 0.6], ['2026-11-15', 0.6]])).toEqual([2.4, 4, 'quarterly']);
+  });
+
+  test('irregular, too young or stopped: the regular payments in the exclusive 12 calendar months', () => {
+    // 2025-12-08 is the start day of the window and stays out
+    expect(fwd([['2025-12-08', 0.4], ['2026-01-15', 0.1], ['2026-02-15', 0.1], ['2026-04-15', 0.1], ['2026-05-15', 0.1], ['2026-07-15', 0.1], ['2026-08-15', 0.1], ['2026-10-15', 0.1]])).toEqual([0.7, 7, 'irregular']);
+    expect(fwd([['2026-03-15', 0.2], ['2026-09-15', 0.2]], AS_OF, '2026-01-02')).toEqual([0.4, 2, null]);
+    // the last quarterly payment 268 days ago: the window never reaches before the 12 calendar months
+    expect(fwd([['2025-03-15', 0.5], ['2025-06-15', 0.5], ['2025-09-15', 0.5], ['2025-12-15', 0.5], ['2026-03-15', 0.5]])).toEqual([1, 2, 'semiannual']);
+    expect(fwd([['2024-06-15', 0.5]])).toEqual([0, null, null]);
+    expect(fwd([])).toEqual([0, null, null]);
   });
 });
