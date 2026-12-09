@@ -349,6 +349,36 @@ export function edgeTouch(p: { startAtTop: boolean; startAtBottom: boolean; atTo
 export type EmbedGo = { source: typeof EMBED_SOURCE; ticker: string; go: 'chart'; from: 'tab' | 'top' | 'bottom' };
 export const embedGo = (ticker: string, from: EmbedGo['from']): EmbedGo => ({ source: EMBED_SOURCE, ticker: ticker.toUpperCase(), go: 'chart', from });
 
+/** the window around the frame (accounts) may draw the title and the tab strip itself: the frame announces its tabs, the host answers, the frame hides its own head */
+export const HOST_SOURCE = 'stocks-host';
+export type EmbedTab = { id: string; label: string };
+export type EmbedTabs = { source: typeof EMBED_SOURCE; ticker: string; name: string; tabs: EmbedTab[]; active: string; hosted: boolean };
+export const embedTabs = (ticker: string, name: string, tabs: EmbedTab[], active: string, hosted: boolean): EmbedTabs => ({
+  source: EMBED_SOURCE,
+  ticker: ticker.toUpperCase(),
+  name,
+  tabs,
+  active: tabs.some(tab => tab.id === active) ? active : '',
+  hosted,
+});
+
+export type HostMessage = { kind: 'head'; ticker: string } | { kind: 'tab'; ticker: string; tab: string };
+/** One word of the host to the frame: { head: 'tabs' } (I draw the head) or { tab } (show this section); anything else is null */
+export function readHostMessage(data: unknown): HostMessage | null {
+  if (!data || typeof data !== 'object') return null;
+  const m = data as Record<string, unknown>;
+  if (m.source !== HOST_SOURCE || typeof m.ticker !== 'string' || !m.ticker) return null;
+  const ticker = m.ticker.toUpperCase();
+  if (m.head === 'tabs') return { kind: 'head', ticker };
+  if (typeof m.tab === 'string' && /^[a-z]{1,20}$/.test(m.tab)) return { kind: 'tab', ticker, tab: m.tab };
+  return null;
+}
+
+/** The host may be the site itself or a local dev server on any port */
+export function hostAllowed(origin: string, own: string): boolean {
+  return origin === own || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+}
+
 /** The unit after the last ', ' of a field label ('FCF (TTM), $B' -> name 'FCF (TTM)', unit '$B'); no comma or a tail over 10 chars -> no unit */
 export function splitUnit(label: string): { name: string; unit: string } {
   const at = label.lastIndexOf(', ');

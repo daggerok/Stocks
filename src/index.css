@@ -425,6 +425,10 @@ html.embed main,html.embed footer{display:none}
 html.embed #ticker-page{padding:0;background:transparent}
 html.embed .tp-card{width:100%;border:0;border-radius:0;box-shadow:none}
 html.embed #tp-close{display:none}
+/* hosted (the window around the frame draws the title and the tab strip, main.tsx reportTabs): the head keeps only the top pull bar */
+html.tp-hosted .tp-card .guide-head{display:block;height:0;padding:0;border-bottom:0}
+html.tp-hosted #tp-title,html.tp-hosted #tp-tabs{display:none}
+html.tp-hosted .tp-top-bar{top:0;bottom:auto;z-index:1}
 /* the embed's own spinner (owner 2026-12-08: "we dont know if it was loading or there are no data"): over the whole card, opaque, never outside embed mode */
 html.embed .tp-card{position:relative}
 .tp-busy{background:#fff;font-size:.875rem}

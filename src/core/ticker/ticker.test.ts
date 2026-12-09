@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, splitUnit, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, embedTabs, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -177,6 +177,33 @@ describe('edge pull (the end of the page starts over)', () => {
   test('embedGo upper-cases the ticker', () => {
     expect(embedGo('brk-b', 'bottom')).toEqual({ source: 'stocks-embed', ticker: 'BRK-B', go: 'chart', from: 'bottom' });
   });
+});
+
+test('host messages', () => {
+  const two = [{ id: 'income', label: 'Income Statement' }, { id: 'dcf', label: 'DCF' }];
+  expect(embedTabs('cboe', 'Made Up, Inc.', two, 'dcf', false)).toEqual({ source: 'stocks-embed', ticker: 'CBOE', name: 'Made Up, Inc.', tabs: two, active: 'dcf', hosted: false });
+  expect(embedTabs('cboe', 'Made Up, Inc.', two, 'chart', false).active).toBe('');
+  const none = embedTabs('cboe', '', [], 'income', false);
+  expect(none.tabs).toEqual([]);
+  expect(none.active).toBe('');
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE' });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', tab: 'dcf' })).toEqual({ kind: 'tab', ticker: 'CBOE', tab: 'dcf' });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', head: 'tabs', tab: 'dcf' })?.kind).toBe('head');
+  const bad: unknown[] = [
+    { source: 'stocks-embed', ticker: 'CBOE', head: 'tabs' },
+    { source: 'stocks-host', ticker: '', head: 'tabs' },
+    { source: 'stocks-host', ticker: 5, head: 'tabs' },
+    { source: 'stocks-host', ticker: 'CBOE', tab: 'Bad Tab' },
+    { source: 'stocks-host', ticker: 'CBOE', tab: 7 },
+    { source: 'stocks-host', ticker: 'CBOE', head: 'all' },
+    null,
+    'stocks-host',
+  ];
+  for (const message of bad) expect(readHostMessage(message)).toBeNull();
+  expect(hostAllowed('https://daggerok.github.io', 'https://daggerok.github.io')).toBe(true);
+  expect(hostAllowed('http://localhost:1237', 'https://daggerok.github.io')).toBe(true);
+  expect(hostAllowed('http://127.0.0.1:5123', 'https://daggerok.github.io')).toBe(true);
+  for (const origin of ['https://evil.example', 'https://localhost.evil.example', 'http://localhost:1237.evil.example', '']) expect(hostAllowed(origin, 'https://daggerok.github.io')).toBe(false);
 });
 
 test('splitUnit: the unit after the last comma', () => {
