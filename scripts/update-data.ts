@@ -11,7 +11,7 @@ import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type 
 import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
 import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
-import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, payFrequency } from './metrics/dividends';
+import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
@@ -726,8 +726,9 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
     if (a === null || b === null || b <= 0) return null;
     return rounded((back === 1 ? a / b - 1 : (a / b) ** (1 / back) - 1) * 100);
   };
-  const cutoff = new Date(Date.parse(`${lastDate}T00:00:00Z`) - YEAR_MS).toISOString().slice(0, 10);
-  const ttm = dividends.filter((d) => d.date > cutoff).reduce((sum, d) => sum + d.amount, 0);
+  // the last N regular payments, specials out, a cut at its new level (scripts/metrics/dividends.ts forwardDividend, Q34 a)
+  const forward = forwardDividend(dividends, lastDate, firstDate);
+  const ttm = forward.rate;
   // 30 complete calendar years and the current partial one (owner answer N20): the streak can reach 29
   const annual = Array.from(byYear.entries()).sort((a, b) => b[0] - a[0]).filter(([year]) => year > complete - ANNUAL_DPS_YEARS).map(([year, v]) => ({ year, dps: round(v, 4) }));
   return {
@@ -737,7 +738,7 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
       dividendGrowth: growth(1), dividendGrowth3y: growth(3), dividendGrowth5y: growth(5),
       ...dividendHistory(annual, lastDate), // streak of yearly increases and the 10-year cut flag (scripts/metrics/dividends.ts)
       dividendIrregular: dividendIrregular(annual, lastDate), // a year without payments between paying years in the last 6 calendar years
-      ...payFrequency(dividends, lastDate, firstDate), // payments in 12 months and weekly, monthly, quarterly ... (benchmark plan 3.2)
+      paymentsPerYear: forward.paymentsPerYear, payFrequency: forward.payFrequency, // the regular payments summed and weekly, monthly, quarterly ... (benchmark plan 3.2)
     },
     annual,
   };

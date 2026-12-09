@@ -373,6 +373,10 @@ describe('metrics', () => {
     expect(r.metrics.dividendGrowth3y).toBeCloseTo(9.14, 1);
     expect(r.metrics.dividendGrowth5y).toBeNull();
     expect(dividendMetrics([], 100, '2025-03-01').metrics.dividendYield).toBe(0);
+    // Q34 a: the last four regular payments, the special left out (COST 2026-12-08: was 35.71 and 3.29% with five events)
+    const cost = [['2025-05-02', 1.3], ['2025-08-01', 1.3], ['2025-10-31', 1.3], ['2026-01-30', 1.3], ['2026-05-01', 1.47], ['2026-07-24', 1.47], ['2026-10-30', 1.47], ['2026-11-24', 30]] as const;
+    const fwd = dividendMetrics(cost.map(([date, amount]) => ({ date, amount })), 1085.86, '2026-12-08', '1986-07-09').metrics;
+    expect([fwd.dividendRate, fwd.dividendYield, fwd.paymentsPerYear, fwd.payFrequency]).toEqual([5.71, 0.53, 4, 'quarterly']);
     // N20: 30 complete calendar years and the current one are kept, so 35 years of raises give a streak of 29
     const long = Array.from({ length: 36 }, (_x, i) => ({ date: `${1990 + i}-06-15`, amount: 1 + i * 0.1 }));
     const kept = dividendMetrics(long, 100, '2025-07-01');
