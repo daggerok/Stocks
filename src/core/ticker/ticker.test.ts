@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedTabs, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedSwitches, embedTabs, FUNDAMENTALS_ORIGIN, fundHost, fundSet, readFundSet, switchesBy, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -71,8 +71,8 @@ describe('ticker', () => {
     expect(Array.from(fundamentalsTickers({ files: ['AAPL', 'brk-b', 3, ''] }))).toEqual(['AAPL', 'BRK-B']);
     expect(fundamentalsTickers(null).size).toBe(0);
     expect(fundamentalsTickers({ files: 'AAPL' }).size).toBe(0);
-    expect(fundamentalsEmbedUrl('BRK-B', true, 'ru')).toBe('https://daggerok.github.io/fundamentals/?t=BRK-B&embed=1&head=0&theme=dark&lang=ru');
-    expect(fundamentalsEmbedUrl('NFLX', false, 'de')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&embed=1&head=0&theme=light&lang=en');
+    expect(fundamentalsEmbedUrl('BRK-B', true, 'ru')).toBe('https://daggerok.github.io/fundamentals/?t=BRK-B&embed=1&head=0&theme=dark&lang=ru&surface=flat');
+    expect(fundamentalsEmbedUrl('NFLX', false, 'de')).toBe('https://daggerok.github.io/fundamentals/?t=NFLX&embed=1&head=0&theme=light&lang=en&surface=flat');
     expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'nflx', height: 1234.2 })).toEqual({ kind: 'height', ticker: 'NFLX', height: 1235 });
     expect(readFundamentalsMessage({ type: 'fundamentals:missing', ticker: 'SPY' })).toEqual({ kind: 'missing', ticker: 'SPY' });
     expect(readFundamentalsMessage({ type: 'fundamentals:height', ticker: 'NFLX', height: 0 })).toBeNull();
@@ -188,11 +188,11 @@ test('host messages', () => {
   const none = embedTabs('cboe', '', [], 'income', false);
   expect(none.tabs).toEqual([]);
   expect(none.active).toBe('');
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE', chain: false, bars: false });
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll' })).toEqual({ kind: 'head', ticker: 'COST', chain: true, bars: false });
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'x' })).toEqual({ kind: 'head', ticker: 'COST', chain: false, bars: false });
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll', bars: 'host' })).toEqual({ kind: 'head', ticker: 'COST', chain: true, bars: true });
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', bars: 'yes' })).toEqual({ kind: 'head', ticker: 'COST', chain: false, bars: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE', chain: false, bars: false, switches: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll' })).toEqual({ kind: 'head', ticker: 'COST', chain: true, bars: false, switches: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'x' })).toEqual({ kind: 'head', ticker: 'COST', chain: false, bars: false, switches: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll', bars: 'host' })).toEqual({ kind: 'head', ticker: 'COST', chain: true, bars: true, switches: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', bars: 'yes' })).toEqual({ kind: 'head', ticker: 'COST', chain: false, bars: false, switches: false });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', scroll: 1200.6 })).toEqual({ kind: 'scroll', ticker: 'CBOE', top: 1201 });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', scroll: 0 })).toEqual({ kind: 'scroll', ticker: 'CBOE', top: 0 });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', scroll: 1e12 })).toEqual({ kind: 'scroll', ticker: 'CBOE', top: 10_000_000 });
@@ -231,3 +231,51 @@ test('splitUnit: the unit after the last comma', () => {
   const keys = ['dcf.g1', 'dcf.g2', 'dcf.wacc', 'dcf.tg', 'dcf.fcfBase', 'dcf.epsBase', 'dcf.epsOperatingBase', 'dcf.netDebt', 'dcf.claims', 'dcf.shares'];
   for (const dict of [en, ru] as Array<Record<string, string>>) for (const key of keys) expect(splitUnit(dict[key]).unit, key).not.toBe('');
 });
+
+const SW_MESSAGE = {
+  type: 'fundamentals:switches', ticker: 'AMGN', period: 'Y', view: 'C',
+  periods: [
+    { id: 'Y', label: 'Annual', short: 'Y', name: 'Annual: each fiscal year (10-K)', off: null },
+    { id: 'Q', label: 'Quarters', short: 'Q', name: 'Quarters: each quarter on its own', off: null },
+    { id: 'TTM', label: 'TTM', short: 'TTM', name: 'TTM: the last 4 quarters at each quarter', off: null },
+  ],
+  views: [{ id: 'C', label: 'Charts', name: 'Show charts' }, { id: 'T', label: 'Table', name: 'Show the table' }],
+  labels: { period: 'Period', view: 'Charts / table' }, hosted: false,
+};
+
+describe('period and view switches of the SEC sections', () => {
+  test('the message of the frame is cleaned', () => {
+    const m = readFundamentalsMessage(SW_MESSAGE);
+    expect(m).toMatchObject({ kind: 'switches', ticker: 'AMGN' });
+    if (m?.kind !== 'switches') throw new Error('no switches');
+    expect(m.switches.period).toBe('Y');
+    expect(m.switches.periods.length).toBe(3);
+    expect(m.switches.views.length).toBe(2);
+    expect(m.switches.hosted).toBe(false);
+    expect(readFundamentalsMessage({ ...SW_MESSAGE, periods: SW_MESSAGE.periods.slice(0, 2) })).toBeNull();
+    expect(readFundamentalsMessage({ ...SW_MESSAGE, period: 'W' })).toBeNull();
+    const long = readFundamentalsMessage({ ...SW_MESSAGE, periods: [{ ...SW_MESSAGE.periods[0], name: 'x'.repeat(300) }, ...SW_MESSAGE.periods.slice(1)] });
+    expect(long?.kind === 'switches' && long.switches.periods[0].name.length).toBe(200);
+    const flipped = readFundamentalsMessage({ ...SW_MESSAGE, periods: SW_MESSAGE.periods.slice().reverse() });
+    expect(flipped?.kind === 'switches' && flipped.switches.periods.map(p => p.id)).toEqual(['Y', 'Q', 'TTM']);
+  })
+  test('words to the frame and from the host', () => {
+    expect(fundHost('amgn', true)).toEqual({ type: 'fundamentals:host', ticker: 'AMGN', switches: 'host' });
+    expect(fundHost('amgn', false)).toEqual({ type: 'fundamentals:host', ticker: 'AMGN', switches: 'own' });
+    expect(fundSet('amgn', { view: 'T' })).toEqual({ type: 'fundamentals:set', ticker: 'AMGN', view: 'T' });
+    expect(readFundSet({ period: 'Q', view: 'X' })).toEqual({ period: 'Q' });
+    expect(readFundSet({ period: 'W' })).toBeNull();
+    expect(readFundSet(null)).toBeNull();
+    expect(readHostMessage({ source: 'stocks-host', ticker: 'amgn', head: 'tabs', top: 'scroll', bars: 'host', switches: 'host' })).toEqual({ kind: 'head', ticker: 'AMGN', chain: true, bars: true, switches: true });
+    expect(readHostMessage({ source: 'stocks-host', ticker: 'AMGN', set: { period: 'TTM' } })).toEqual({ kind: 'set', ticker: 'AMGN', set: { period: 'TTM' } });
+    expect(embedSwitches('amgn', null, false)).toEqual({ source: 'stocks-embed', ticker: 'AMGN', switches: null });
+  })
+  test('who draws them', () => {
+    const base = { shown: true, known: true, hosted: false, hostDraws: false, wide: false };
+    expect(switchesBy({ ...base, shown: false })).toBe('frame');
+    expect(switchesBy({ ...base, hosted: true, hostDraws: true })).toBe('host');
+    expect(switchesBy({ ...base, hosted: true })).toBe('frame');
+    expect(switchesBy({ ...base, wide: true })).toBe('self');
+    expect(switchesBy(base)).toBe('frame');
+  })
+})
