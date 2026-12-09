@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, embedScroll, embedTabs, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedTabs, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -107,6 +107,8 @@ describe('ticker', () => {
   test('embed: the message for the parent window and the state of the page, ready once the first section shows its data', () => {
     expect(embedMessage('brk-b', 'loading')).toEqual({ source: 'stocks-embed', ticker: 'BRK-B', state: 'loading' });
     expect(embedMessage('ZZZ', 'empty')).toEqual({ source: 'stocks-embed', ticker: 'ZZZ', state: 'empty' });
+    expect(embedTicker('bx', 'Made Up Inc.')).toEqual({ type: 'stocks:ticker', ticker: 'BX', name: 'Made Up Inc.' });
+    expect(embedTicker('brk-b', '')).toEqual({ type: 'stocks:ticker', ticker: 'BRK-B', name: '' });
     // not in the feed: loading while it loads, empty once it is in, error when it failed
     expect(embedState({ feed: 'loading', inFeed: false, charts: 'unknown', firstPane: false })).toBe('loading');
     expect(embedState({ feed: 'loaded', inFeed: false, charts: 'unknown', firstPane: true })).toBe('empty');

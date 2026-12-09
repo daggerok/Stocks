@@ -301,6 +301,14 @@ export type EmbedMessage = { source: typeof EMBED_SOURCE; ticker: string; state:
 export const embedMessage = (ticker: string, state: EmbedState): EmbedMessage => ({ source: EMBED_SOURCE, ticker: ticker.toUpperCase(), state });
 
 /**
+ * The ticker the page shows now, for the host window to follow a company opened from inside the page (a peer, a similar
+ * one, the search, back; owner 2026-12-09: "it should open new ticker if I click on new ticker"). `name` is empty until
+ * the feed has it. Also sent for the ticker the host asked for: the host ignores an equal ticker and takes the name
+ */
+export type EmbedTickerMessage = { type: 'stocks:ticker'; ticker: string; name: string };
+export const embedTicker = (ticker: string, name: string): EmbedTickerMessage => ({ type: 'stocks:ticker', ticker: ticker.toUpperCase(), name });
+
+/**
  * Where the ticker page is: `feed` the stock feed (a cached copy counts as in), `inFeed` the feed lists the ticker,
  * `charts` the SEC charts frame of the first sections ('unknown' while the list of published tickers is asked, 'none'
  * when the page has no such frame or gave up on it), `firstPane` the first pane under the frame can draw. Ready means
