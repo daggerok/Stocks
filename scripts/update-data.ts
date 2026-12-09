@@ -50,7 +50,23 @@ const YAHOO_CHART_URL = 'https://query1.finance.yahoo.com/v8/finance/chart';
 const YAHOO_SUMMARY_URL = 'https://query1.finance.yahoo.com/v10/finance/quoteSummary';
 const YAHOO_COOKIE_URL = 'https://fc.yahoo.com';
 const YAHOO_CRUMB_URL = 'https://query1.finance.yahoo.com/v1/test/getcrumb';
-const DEFAULT_SEC_UA = 'daggerok ETF feed daggerok@gmail.com';
+/** SEC fair access: automated tools declare a contact. Never in a repo file: env SEC_UA > ~/.config/daggerok/sec-ua > blank (README, Update controls) */
+export const SEC_UA_MISSING = 'SEC_UA is blank: set SEC_UA (see README): one line in ~/.config/daggerok/sec-ua or export SEC_UA=\'<your name> <your email>\' locally, the repository secret SEC_UA in CI';
+/** ~/.config/daggerok/sec-ua: the owner's SEC contact, one line, outside every repo (investments/scripts/update-data.sh asks for it once) */
+export function secContactFile(): string | null { const home = process.env.HOME ?? ''; return home ? join(home, '.config', 'daggerok', 'sec-ua') : null; } // only $HOME: a bare test child reads no file
+/**
+ * The default of SEC_UA when the environment has none: the file trimmed, '' when it is missing (the same rule as etf-std
+ * sec-contact.block.ts of the ETF brands). Never read under bun test (NODE_ENV=test): tests pass a path. A second line or a NUL
+ * is an error, like the CR/LF/NUL check of every control
+ */
+export function secContactFromFile(path: string | null = process.env.NODE_ENV === 'test' ? null : secContactFile()): string {
+  if (!path) return '';
+  let text = '';
+  try { text = readFileSync(path, 'utf8'); } catch { return ''; }
+  const value = text.trim();
+  if (/[\r\n\0]/.test(value)) throw new Error(`${path}: one line expected (the SEC contact: your name and email)`);
+  return value;
+}
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const FETCH_TIMEOUT_MS = 45_000;
 const SOFT_DEADLINE_MS = 25 * 60_000;
@@ -194,7 +210,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     historyRange: parseHistoryRange(env.HISTORY_RANGE ?? 'max'),
     historyPageSize: int('HISTORY_PAGE_SIZE', 1000, 1),
     skipYahoo: bool(env.SKIP_YAHOO),
-    secUa: (env.SEC_UA ?? '').trim() || DEFAULT_SEC_UA,
+    secUa: (env.SEC_UA ?? '').trim() || secContactFromFile(),
     verbose: bool(env.VERBOSE),
   };
 }
@@ -237,7 +253,7 @@ export function resolveControls(
 // ---------------------------------------------------------------------------
 // HTTP: per-worker request lanes, timeouts, retries
 
-let secUa = DEFAULT_SEC_UA;
+let secUa = '';
 let requestSleepSeconds = 1;
 let verboseOutput = false;
 const note = (message: string) => { if (verboseOutput) console.warn(message); };
@@ -289,12 +305,13 @@ export function useRetryBackoff(scale: number): number { const previous = retryB
 const retryable = (error: unknown) => (error instanceof HttpError ? [403, 408, 425, 429].includes(error.status) || error.status >= 500 : true);
 
 async function fetchText(url: string, label: string, config: UpdaterConfig, headers: Record<string, string> = {}): Promise<string> {
+  if (!secUa && isSecUrl(url)) throw new Error(`${label}: ${SEC_UA_MISSING}`); // never an SEC request without a declared contact
   let lastError: unknown = new Error('no request attempted');
   for (let attempt = 0; attempt <= config.maxRetries; attempt += 1) {
     try {
       await paceRequests(url);
       const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS); // covers headers and body
-      const response = await fetch(url, { headers: { 'User-Agent': secUa, Accept: '*/*', ...headers }, redirect: 'follow', signal });
+      const response = await fetch(url, { headers: { ...(secUa ? { 'User-Agent': secUa } : {}), Accept: '*/*', ...headers }, redirect: 'follow', signal });
       if (!response.ok) throw new HttpError(response.status, `${response.status} ${response.statusText}`, parseRetryAfter(response.headers.get('retry-after')));
       return await response.text();
     } catch (error) {
@@ -1934,6 +1951,7 @@ function progressLine(n: number, total: number, ticker: string, status: 'updated
 
 export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; now?: Date } = {}): Promise<{ updated: number; skipped: number; failed: number; rows: number; signals: number | null }> {
   const config = readConfig(controls);
+  if (!config.secUa) throw new Error(SEC_UA_MISSING); // fail fast: every data run reads the SEC ticker table first
   secUa = config.secUa;
   requestSleepSeconds = config.requestSleep;
   pacing = newPacing(config.concurrency);
@@ -2136,7 +2154,9 @@ AND logic):
   HISTORY_RANGE=max   Yahoo history range (max, 10y, 5y, ...)
   HISTORY_PAGE_SIZE=1000
   SKIP_YAHOO=false    keep the published market data, refresh SEC fundamentals only
-  SEC_UA=             SEC User-Agent override (declare a contact); blank uses the built-in default (daggerok ETF feed daggerok@gmail.com)
+  SEC_UA=             SEC User-Agent with your contact, required for a data run; default: the one line of
+                      ~/.config/daggerok/sec-ua (investments/scripts/update-data.sh asks for it once), never a repo file;
+                      the repository secret SEC_UA in CI
   VERBOSE=false
   USE_SYSTEM_CA=auto  TLS trust store: auto restarts once with --use-system-ca on an untrusted-certificate error | true | false
 
