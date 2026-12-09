@@ -186,7 +186,9 @@ test('host messages', () => {
   const none = embedTabs('cboe', '', [], 'income', false);
   expect(none.tabs).toEqual([]);
   expect(none.active).toBe('');
-  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE' });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cboe', head: 'tabs' })).toEqual({ kind: 'head', ticker: 'CBOE', chain: false });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'scroll' })).toEqual({ kind: 'head', ticker: 'COST', chain: true });
+  expect(readHostMessage({ source: 'stocks-host', ticker: 'cost', head: 'tabs', top: 'x' })).toEqual({ kind: 'head', ticker: 'COST', chain: false });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', tab: 'dcf' })).toEqual({ kind: 'tab', ticker: 'CBOE', tab: 'dcf' });
   expect(readHostMessage({ source: 'stocks-host', ticker: 'CBOE', head: 'tabs', tab: 'dcf' })?.kind).toBe('head');
   const bad: unknown[] = [
