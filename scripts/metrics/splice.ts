@@ -15,14 +15,15 @@
  *   every day, and a ratio within SPLICE_RATIO_SNAP of 1 is 1: a rerun on the same data changes nothing
  */
 
-export type SpliceDay = { date: string; close: number; adjClose: number; volume: number };
+/** adjClose null: an adjusted close of 0 or below in the fresh chart (parseChart), never a published row */
+export type SpliceDay = { date: string; close: number; adjClose: number | null; volume: number };
 export type Splice = { days: SpliceDay[]; kept: number; common: number; closeRatio: number; adjRatio: number };
 
 export const SPLICE_MIN_COMMON = 20;
 export const SPLICE_RATIO_TOLERANCE = 0.01;
 export const SPLICE_RATIO_SNAP = 1e-4;
 
-const positive = (value: number): boolean => Number.isFinite(value) && value > 0;
+const positive = (value: number | null): value is number => value !== null && Number.isFinite(value) && value > 0;
 /** the rounding of the published history pages (Close and Adj Close with 4 decimals) */
 const published4 = (value: number): number => Math.round(value * 10_000) / 10_000;
 
@@ -65,7 +66,7 @@ export function spliceHistory(published: SpliceDay[], fresh: SpliceDay[]): Splic
   const closeRatio = commonRatio(closeRatios);
   const adjRatio = commonRatio(adjRatios);
   if (closeRatio === null || adjRatio === null) return null;
-  const kept = head.map((d) => ({ date: d.date, close: d.close * closeRatio, adjClose: d.adjClose * adjRatio, volume: d.volume }));
+  const kept = head.map((d) => ({ date: d.date, close: d.close * closeRatio, adjClose: d.adjClose === null ? null : d.adjClose * adjRatio, volume: d.volume }));
   return { days: kept.concat(fresh), kept: kept.length, common: closeRatios.length, closeRatio, adjRatio };
 }
 

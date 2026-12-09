@@ -69,17 +69,17 @@ const MARKET: MetricDef[] = [
     },
   }),
   def({
-    id: 'week52High', name: { en: '52-week high', ru: 'Максимум за 52 недели' }, formula: 'stocks: Yahoo fiftyTwoWeekHigh (intraday), else the highest close of 52 weeks; ETFs: highest published close of 52 weeks',
-    unit: 'usd', basis: 'price', source: 'yahoo-summary', direction: 'neutral', appliesTo: BOTH,
+    id: 'week52High', name: { en: '52-week high', ru: 'Максимум за 52 недели' }, formula: 'highest daily close of the last 52 weeks (stocks: the Yahoo chart; ETFs: the published history)',
+    unit: 'usd', basis: 'price', source: 'computed', direction: 'neutral', appliesTo: BOTH,
     short: { en: 'Highest price of the last 52 weeks', ru: 'Самая высокая цена за 52 недели' },
     guide: {
-      en: 'The top of the one-year range. Stocks take the intraday high from the Yahoo snapshot and fall back to the highest close of the chart when the snapshot fails; ETFs use the highest close of their published history (a fund younger than a year uses its history since launch, see range52wSince). A price near the high is strength or an exit zone for a swing trader',
-      ru: 'Верх годового диапазона. У акций - внутридневной максимум из снимка Yahoo, при сбое снимка - самое высокое закрытие графика; у ETF - самое высокое закрытие опубликованной истории (у фонда моложе года - с даты запуска, см. range52wSince). Цена у максимума - сила тренда или зона продажи для свинга',
+      en: 'The top of the one-year range: the highest daily close, never an intraday high, so it is never above the all-time high close. Stocks take the closes of the Yahoo chart (a stock younger than a year: its closes since listing); ETFs the closes of their published history (a fund younger than a year uses its history since launch, see range52wSince). A price near the high is strength or an exit zone for a swing trader',
+      ru: 'Верх годового диапазона: самое высокое дневное закрытие, а не внутридневной максимум, поэтому он никогда не выше исторического максимума закрытия. У акций - закрытия графика Yahoo (у акции моложе года - с начала торгов); у ETF - закрытия опубликованной истории (у фонда моложе года - с даты запуска, см. range52wSince). Цена у максимума - сила тренда или зона продажи для свинга',
     },
   }),
   def({
-    id: 'week52Low', name: { en: '52-week low', ru: 'Минимум за 52 недели' }, formula: 'stocks: Yahoo fiftyTwoWeekLow (intraday), else the lowest close of 52 weeks; ETFs: lowest published close of 52 weeks',
-    unit: 'usd', basis: 'price', source: 'yahoo-summary', direction: 'neutral', appliesTo: BOTH,
+    id: 'week52Low', name: { en: '52-week low', ru: 'Минимум за 52 недели' }, formula: 'lowest daily close of the last 52 weeks (stocks: the Yahoo chart; ETFs: the published history)',
+    unit: 'usd', basis: 'price', source: 'computed', direction: 'neutral', appliesTo: BOTH,
     short: { en: 'Lowest price of the last 52 weeks', ru: 'Самая низкая цена за 52 недели' },
     guide: {
       en: 'The bottom of the one-year range, from the same sources as the 52-week high. A price near the low can be a buying zone for a stock with intact fundamentals or a warning for one whose business is deteriorating, so pair it with quality metrics',
@@ -92,8 +92,8 @@ const MARKET: MetricDef[] = [
     nullWhen: { en: 'a value is missing or the high is not above the low', ru: 'нет одного из значений или максимум не выше минимума' },
     short: { en: 'Where the price sits in its 1-year range: 0 at the low, 100 at the high', ru: 'Где цена в годовом диапазоне: 0 у минимума, 100 у максимума' },
     guide: {
-      en: 'Position of the last close between the 52-week low and high: 0 means at the low, 100 at the high, two decimals. Buy-low investors look below 25, profit takers above 85. Stocks use Yahoo intraday extremes, so a close slightly outside is clamped; ETFs use closes only. A flat window gives an empty value, never a made-up 50',
-      ru: 'Положение последнего закрытия между минимумом и максимумом за 52 недели: 0 - у минимума, 100 - у максимума, два знака. Кто добирает ниже, смотрит значения до 25, кто фиксирует прибыль - выше 85. У акций экстремумы внутридневные из Yahoo, поэтому закрытие чуть за границей прижимается к 0 или 100; у ETF берутся только закрытия. Ровный диапазон даёт пустое значение, а не выдуманные 50',
+      en: 'Position of the last close between the 52-week low and high: 0 means at the low, 100 at the high, two decimals. Buy-low investors look below 25, profit takers above 85. Both use daily closes; a stock\'s price can be the same day\'s live Yahoo price, so a price slightly outside is clamped. A flat window gives an empty value, never a made-up 50',
+      ru: 'Положение последнего закрытия между минимумом и максимумом за 52 недели: 0 - у минимума, 100 - у максимума, два знака. Кто добирает ниже, смотрит значения до 25, кто фиксирует прибыль - выше 85. У акций и ETF берутся дневные закрытия; цена акции может быть текущей ценой Yahoo того же дня, поэтому цена чуть за границей прижимается к 0 или 100. Ровный диапазон даёт пустое значение, а не выдуманные 50',
     },
   }),
   def({
@@ -451,7 +451,7 @@ const TR_SPECS: Array<[string, string, string, string, string, boolean]> = [
 const TOTAL_RETURN: MetricDef[] = TR_SPECS.map(([id, en, ru, spanEn, spanRu, annual]) => def({
   id, name: { en, ru }, formula: annual ? '(end / start)^(1/years) - 1, × 100, dividend and split-adjusted' : 'end / start - 1, × 100, dividend and split-adjusted',
   unit: 'percent', basis: 'price', source: 'yahoo-chart', direction: 'higher-is-better', appliesTo: BOTH,
-  nullWhen: { en: 'the history (or the fund) is younger than the horizon' + (id === 'siAnn' ? ' of one year' : ''), ru: 'история (или фонд) моложе горизонта' + (id === 'siAnn' ? ' в один год' : '') },
+  nullWhen: { en: 'the history (or the fund) is younger than the horizon' + (id === 'siAnn' ? ' of one year' : '') + ', or a stock\'s adjusted close at either end is 0 or below', ru: 'история (или фонд) моложе горизонта' + (id === 'siAnn' ? ' в один год' : '') + ', или скорректированное закрытие акции на одном из концов 0 или ниже' },
   short: { en: `Return with dividends reinvested ${spanEn}`, ru: `Доходность с реинвестированием дивидендов ${spanRu}` },
   guide: {
     en: `Total return ${spanEn}: price change plus reinvested dividends. ${id === 'tr1y' ? 'This is the 1-year return of the screener (Up over 1 year), for stocks and ETFs alike; perf1y is the separate price-only return. ' : ''}Stocks use dividend and split-adjusted closes of the Yahoo chart; ETFs carry the issuer's official NAV total return where the brand publishes it, else a figure derived from Yahoo, and returnsBasis says which. ${annual ? 'The annualized rate compares horizons of different length; 7-10% a year is the long-run equity average' : 'A cumulative figure: divide by the years only roughly, the CAGR columns do it exactly'}`,
@@ -637,8 +637,8 @@ const SWINGS: MetricDef[] = [
     nullWhen: { en: 'no price or no 52-week high', ru: 'нет цены или максимума за 52 недели' },
     short: { en: 'How far below its 52-week high the price is', ru: 'Насколько цена ниже максимума за 52 недели' },
     guide: {
-      en: 'The last price relative to the 52-week high in percent: 0 at the high, -20 means 20% below it. For stocks the high is the Yahoo intraday 52-week high (the highest close when the quoteSummary snapshot failed), so the value is usually a little below 0 even at a record close. A drawdown of 20% or more from the yearly high is the classic bear-market mark for a single stock; read it with range52w, which also knows the low',
-      ru: 'Последняя цена относительно максимума за 52 недели в процентах: 0 - на максимуме, -20 - на 20% ниже. У акций максимум внутридневной из Yahoo (самое высокое закрытие, если снимок quoteSummary не загрузился), поэтому даже на рекордном закрытии значение обычно чуть ниже 0. Просадка от 20% от годового максимума - классическая отметка медвежьего рынка для отдельной бумаги; её читают вместе с range52w, который знает и минимум',
+      en: 'The last price relative to the 52-week high in percent: 0 at the high, -20 means 20% below it. The high is the highest daily close of 52 weeks, so a record close gives exactly 0. A drawdown of 20% or more from the yearly high is the classic bear-market mark for a single stock; read it with range52w, which also knows the low',
+      ru: 'Последняя цена относительно максимума за 52 недели в процентах: 0 - на максимуме, -20 - на 20% ниже. Максимум - самое высокое дневное закрытие за 52 недели, поэтому рекордное закрытие даёт ровно 0. Просадка от 20% от годового максимума - классическая отметка медвежьего рынка для отдельной бумаги; её читают вместе с range52w, который знает и минимум',
     },
   }),
   swing({

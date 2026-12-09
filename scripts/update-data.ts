@@ -635,8 +635,11 @@ export function fundamentalsMetrics(rows: AnnualRow[]): JsonRecord {
 // ---------------------------------------------------------------------------
 // Yahoo chart: history, dividends, returns
 
-export type ChartDay = { date: string; close: number; adjClose: number; volume: number };
-export type ParsedChart = { days: ChartDay[]; dividends: Array<{ date: string; amount: number }>; splits: Split[]; price: number | null; exchangeName: string; currency: string };
+/** adjClose null: Yahoo sent an adjusted close of 0 or below (dividends larger than the old price, AVZO), so no return is anchored on it */
+export type ChartDay = { date: string; close: number; adjClose: number | null; volume: number };
+/** price: the last close, or Yahoo's regularMarketPrice when its regularMarketTime falls on the day of the last bar; firstTradeDate:
+ * Yahoo's meta.firstTradeDate as an ISO date (null when missing) */
+export type ParsedChart = { days: ChartDay[]; dividends: Array<{ date: string; amount: number }>; splits: Split[]; price: number | null; firstTradeDate: string | null; exchangeName: string; currency: string };
 
 export function parseChart(payload: JsonRecord): ParsedChart {
   const result = payload?.chart?.result?.[0];
@@ -647,8 +650,9 @@ export function parseChart(payload: JsonRecord): ParsedChart {
   const days: ChartDay[] = [];
   for (let i = 0; i < stamps.length; i += 1) {
     const close = numberOrNull(quote.close?.[i]);
-    if (close === null) continue;
-    days.push({ date: isoDate(stamps[i]), close, adjClose: numberOrNull(adjusted[i]) ?? close, volume: numberOrNull(quote.volume?.[i]) ?? 0 });
+    if (close === null || close <= 0) continue; // a close of 0 or below is a broken bar, never a price
+    const adj = numberOrNull(adjusted[i]);
+    days.push({ date: isoDate(stamps[i]), close, adjClose: adj === null ? close : adj > 0 ? adj : null, volume: numberOrNull(quote.volume?.[i]) ?? 0 });
   }
   const dividends: ParsedChart['dividends'] = [];
   for (const [epoch, item] of Object.entries(result.events?.dividends ?? {})) {
@@ -663,7 +667,21 @@ export function parseChart(payload: JsonRecord): ParsedChart {
     if (numerator && denominator && numerator > 0 && denominator > 0) splits.push({ date: isoDate(Number(epoch)), ratio: numerator / denominator });
   }
   splits.sort((a, b) => a.date.localeCompare(b.date));
-  return { days, dividends, splits, price: numberOrNull(result.meta?.regularMarketPrice), exchangeName: String(result.meta?.fullExchangeName ?? result.meta?.exchangeName ?? ''), currency: String(result.meta?.currency ?? '') };
+  const firstTrade = numberOrNull(result.meta?.firstTradeDate);
+  return { days, dividends, splits, price: chartPrice(days, result.meta), firstTradeDate: firstTrade === null ? null : isoDate(firstTrade), exchangeName: String(result.meta?.fullExchangeName ?? result.meta?.exchangeName ?? ''), currency: String(result.meta?.currency ?? '') };
+}
+
+/**
+ * The price of a chart: the last stored close (4 decimals, like the history pages), so price and asOfDate are of one day. Yahoo's
+ * regularMarketPrice only when its regularMarketTime falls on the date of the last bar (N3 of the 2026-12-09 review: ACHV showed
+ * 6.78 from another day next to a last close of 5.87). Null without bars
+ */
+export function chartPrice(days: ChartDay[], meta: JsonRecord | undefined): number | null {
+  const last = days[days.length - 1];
+  if (!last) return null;
+  const live = numberOrNull(meta?.regularMarketPrice);
+  const time = numberOrNull(meta?.regularMarketTime);
+  return live !== null && live > 0 && time !== null && isoDate(time) === last.date ? live : round(last.close, 4);
 }
 
 function anchorDay(days: ChartDay[], target: string): ChartDay | null {
@@ -686,14 +704,17 @@ export function periodEve(iso: string, period: 'week' | 'month' | 'quarter'): st
   const month = period === 'month' ? Number(iso.slice(5, 7)) : Math.floor((Number(iso.slice(5, 7)) - 1) / 3) * 3 + 1;
   return minusDays(`${iso.slice(0, 4)}-${String(month).padStart(2, '0')}-01`, 1);
 }
-const pct = (start: number | null | undefined, end: number | null | undefined) => (start && end !== null && end !== undefined ? rounded((end / start - 1) * 100) : null);
+// a base or end of 0 or below is no price (AVZO tr1y -263.96 from a negative adjusted close): null, never a made-up return
+const pct = (start: number | null | undefined, end: number | null | undefined) => (start && start > 0 && end && end > 0 ? rounded((end / start - 1) * 100) : null);
 const cagr = (start: number | null | undefined, end: number | null | undefined, years: number) => (start && start > 0 && end && end > 0 ? rounded(((end / start) ** (1 / years) - 1) * 100) : null);
 
 export function priceReturns(days: ChartDay[]): JsonRecord {
   const last = days[days.length - 1];
   const empty = { perf1d: null, perf3d: null, perf1w: null, perfWtd: null, perf2w: null, perf20d: null, perf1m: null, perfMtd: null, perf40d: null, perf60d: null, perf1q: null, perfQtd: null, perf4m: null, perf6m: null, perf52w: null, perfYtd: null, perf1y: null, perf3y: null, perf5y: null, perf10y: null, ytd: null, tr1y: null, tr3y: null, tr5y: null, tr10y: null, cagr3y: null, cagr5y: null, cagr10y: null, siAnn: null };
   if (!last) return empty;
-  const at = (years: number) => anchorDay(days, new Date(Date.parse(`${last.date}T00:00:00Z`) - years * YEAR_MS).toISOString().slice(0, 10));
+  // 1Y to 10Y: the last close on or before the same calendar date N years earlier (Feb 29 -> Feb 28), like the ETF benchmark block;
+  // a 365.25-day year stepped one day too far back (ST10 of the 2026-12-09 review: AAPL perf1y 21.72 instead of 23.22)
+  const at = (years: number) => anchorDay(days, minusMonths(last.date, 12 * years));
   const yearStart = anchorDay(days, `${Number(last.date.slice(0, 4)) - 1}-12-31`);
   const [d1, d3, d5, d10] = [at(1), at(3), at(5), at(10)];
   const weeks = (n: number) => anchorDay(days, minusDays(last.date, n * 7));
@@ -783,7 +804,7 @@ export type Snapshot = {
   country?: string | null; // assetProfile.country: the issuer's country (plan 1.1)
   marketCap: number | null; enterpriseValue: number | null; sharesOutstanding: number | null; beta: number | null;
   pe: number | null; forwardPe: number | null; ps: number | null; forwardRevenue: number | null; evEbitda: number | null; pb: number | null;
-  freeCashflow: number | null; ebitda: number | null; week52High: number | null; week52Low: number | null;
+  freeCashflow: number | null; ebitda: number | null;
   totalRevenue?: number | null; // TTM revenue (financialData.totalRevenue): the scale check of the SEC layer
   estimates?: Estimates | null; // earningsTrend: EPS consensus, expected growth and revisions (plan 1.4)
 };
@@ -805,7 +826,6 @@ export function parseSummary(payload: JsonRecord): Snapshot {
     pe: numberOrNull(sd.trailingPE), forwardPe: numberOrNull(ks.forwardPE) ?? numberOrNull(sd.forwardPE), ps: numberOrNull(sd.priceToSalesTrailing12Months),
     forwardRevenue: numberOrNull(trend?.revenueEstimate?.avg), evEbitda: numberOrNull(ks.enterpriseToEbitda), pb: numberOrNull(ks.priceToBook),
     freeCashflow: numberOrNull(fd.freeCashflow), ebitda: numberOrNull(fd.ebitda),
-    week52High: numberOrNull(sd.fiftyTwoWeekHigh), week52Low: numberOrNull(sd.fiftyTwoWeekLow),
     totalRevenue: numberOrNull(fd.totalRevenue),
     estimates: parseEstimates(r),
   };
@@ -940,7 +960,7 @@ const METRIC_KEYS = [
 /** Every key of a published `metrics` object, in order: the screener registry must describe each one (src/core/metrics). */
 export const STOCK_METRIC_KEYS: readonly string[] = [...METRIC_KEYS, 'returnsBasis', 'performanceAsOf'];
 
-export const RETURNS_BASIS = 'Yahoo chart API: performance from unadjusted closes (D windows, 1W (5 daily candles) and 2W (10) count daily candles; 1M and 1Q take the candle closest to the same day 1 and 3 months earlier; WTD, MTD, QTD and YTD start at the last close before the current calendar week, month, quarter or year; 4M, 6M and 52W are calendar windows anchored on the last close on or before the target date), total return and CAGR from dividend- and split-adjusted closes';
+export const RETURNS_BASIS = 'Yahoo chart API: performance from unadjusted closes (D windows, 1W (5 daily candles) and 2W (10) count daily candles; 1M and 1Q take the candle closest to the same day 1 and 3 months earlier; WTD, MTD, QTD and YTD start at the last close before the current calendar week, month, quarter or year; 4M, 6M and 52W (364 days) are calendar windows anchored on the last close on or before the target date; 1Y, 3Y, 5Y and 10Y anchor on the last close on or before the same calendar date 1, 3, 5 and 10 years earlier), total return and CAGR from dividend- and split-adjusted closes on the same anchors (an adjusted close of 0 or below gives no return); price is the last close, or the Yahoo regularMarketPrice of that same day';
 function foreignBasis(taxonomy: string, yahoo: boolean): string {
   return `SEC EDGAR XBRL ${taxonomy} facts of the annual 20-F or 40-F report${yahoo ? ' with gaps filled from Yahoo fundamentals-timeseries' : ''}, in the reporting currency; growth and margins in that currency, amounts and multiples over market cap in USD at Yahoo FX rates (balance sheet at the period-end rate, flows at the period average)`;
 }
@@ -1248,7 +1268,7 @@ function buildHistory(ticker: string, fullDays: ChartDay[], pageSize: number): {
   const files: Array<{ path: string; page: JsonRecord }> = [];
   const total = days.length;
   for (let i = 0; i * pageSize < total; i += 1) {
-    const rows = days.slice(i * pageSize, (i + 1) * pageSize).map((d) => ({ Date: d.date, Close: String(round(d.close, 4)), 'Adj Close': String(round(d.adjClose, 4)), Volume: String(d.volume) }));
+    const rows = days.slice(i * pageSize, (i + 1) * pageSize).map((d) => ({ Date: d.date, Close: String(round(d.close, 4)), 'Adj Close': d.adjClose === null ? '' : String(round(d.adjClose, 4)), Volume: String(d.volume) }));
     files.push({ path: `history/${String(i + 1).padStart(3, '0')}.json`, page: { ticker, page: i + 1, pageSize, totalRows: total, headers: ['Date', 'Close', 'Adj Close', 'Volume'], rows } });
   }
   const history = { pages: files.map((f) => f.path), pageSize, totalRows: total, asOf: days[days.length - 1]?.date ?? null, granularity: { monthlyBefore: dailyFrom, dailyFrom }, source: 'Yahoo Finance public chart API (adjusted close); monthly rows (month-end close, summed volume) with daily rows for the last 31 days' };
@@ -1267,8 +1287,8 @@ export function withRange52w(row: JsonRecord): JsonRecord {
 
 /**
  * Position of the price inside its 52-week range in percent: 0 = at the low, 100 = at the high, 2 decimals (owner, 2026-10-29,
- * sorted like Fidelity's 52-week range). The range is Yahoo's intraday one (or the closes when the snapshot failed) while the
- * price is the last close, so a price a little outside it is clamped to 0..100. Null when a value is missing or high <= low.
+ * sorted like Fidelity's 52-week range). The range is of daily closes and the price is the last close (or the same day's
+ * regularMarketPrice), so a price a little outside it is clamped to 0..100. Null when a value is missing or high <= low.
  */
 export function range52wPosition(price: unknown, low: unknown, high: unknown): number | null {
   const p = typeof price === 'number' ? price : NaN, l = typeof low === 'number' ? low : NaN, h = typeof high === 'number' ? high : NaN;
@@ -1276,7 +1296,8 @@ export function range52wPosition(price: unknown, low: unknown, high: unknown): n
   return Number(Math.min(100, Math.max(0, ((p - l) / (h - l)) * 100)).toFixed(2));
 }
 
-/** Lowest and highest close of the last 52 weeks: the 52-week range when the quoteSummary snapshot failed. */
+/** Lowest and highest close of the last 52 weeks (364 days, like the ETF range-52w block): the 52-week range of every stock; a stock
+ * younger than that gets the range since its first close (Stocks has no range52wSince key, it is an ETF one) */
 function closeRange52w(days: ChartDay[]): { low: number | null; high: number | null } {
   const last = days[days.length - 1];
   if (!last) return { low: null, high: null };
@@ -1332,6 +1353,10 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
       const joined = await joinTruncatedChart(ticker, dir, prevMeta, chart, publishedStart, period2, config);
       chart = joined.chart;
       dailyFrom = joined.dailyFrom;
+    } else if (period1 === 0 && !publishedStart && chart.firstTradeDate && truncatedChart(chart.days[0].date, chart.firstTradeDate)) {
+      // nothing published to join: a `max` answer that starts more than 31 days after Yahoo's own first trade date is a truncated
+      // one (M10 of the 2026-12-09 review, ACHV first published from 2026-11-11): a failed source, never a first publish
+      throw new Error(`the Yahoo max chart starts ${chart.days[0].date}, more than 31 days after its first trade date ${chart.firstTradeDate}: a truncated answer, not published`);
     }
   }
 
@@ -1425,7 +1450,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     const price = chart.price ?? last.close;
     const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date);
     const valuation = snapshot ? valuationMetrics(snapshot) : (prevMarket?.valuation ?? {});
-    const range = snapshot ? { low: snapshot.week52Low, high: snapshot.week52High } : closeRange52w(chart.days); // a failed snapshot: the closes still give the range
+    const range = closeRange52w(chart.days); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
     market = {
       price, asOfDate: last.date, valuation, returns: priceReturns(chart.days), dividends: div.metrics, annualDps: div.annual,
       recentDividends: chart.dividends.slice(-12).reverse(), week52High: range.high, week52Low: range.low,
