@@ -11,8 +11,7 @@ import {
   cents, dcf, DCF_DEFAULTS, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfFeedInputs, DcfInput, dcfInputsFromMeta, DcfResult, defaultGrowth, EPS_SOURCES, FCF_SOURCES, FcfSource, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
 } from './core/dcf';
 import {
-  emptyNotes, emptyTam, indexFiles, notesFileText, notesFilled, NotesDoc, parseNotes, parsePromises, parseTam, PROMISE_KINDS, PROMISE_STATUSES, PromiseItem, promiseProgress,
-  PromisesDoc, promisesFileText, recordState, RESEARCH_KINDS, RESEARCH_QUESTIONS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind, TAM_SCENARIOS, TamDoc, tamFileText, tamScenarios,
+  indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
 } from './core/research';
 import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, STATEMENTS } from './core/ticker';
 import {
@@ -82,7 +81,7 @@ const SIMILAR_KEY = 'stocks-similar'; // the metric group and own set of Similar
 const SECTORS_VIEW_KEY = 'stocks-sectors-view'; // choices of the Sectors page (periods, date, two dates, sort, chart); Clear resets them
 const SECTORS_COLORS_KEY = 'stocks-sectors-colors'; // the colors the owner picked for the lookback bars of the Sectors page; Clear resets them
 const MEMBERS_FILTER_KEY = 'stocks-members-filter'; // the members filter of the table set from the Sectors page; Clear resets it
-const RESEARCH_KEY = 'stocks-research'; // TAM, notes and promises saved in this browser (data: Clear keeps them)
+const RESEARCH_KEY = 'stocks-research'; // DCF inputs saved in this browser (data: Clear keeps them)
 const DCF_KEY = 'stocks-dcf'; // DCF inputs of the first ticker page version, moved into the research data (kind dcf) on load
 const FILTER_DEBOUNCE_MS = 250;
 const SEARCH_DEBOUNCE_MS = 200;
@@ -5081,10 +5080,10 @@ type TickerPageState = {
 // One long page (owner 2026-12-07): the four SEC statement sections of the fundamentals frame first, then every pane
 // stacked; the tab strip follows the scroll and a tab scrolls to its section
 const tickerPage: TickerPageState = { ticker: null, tab: 'income', group: 'business', custom: [], picked: {}, message: '', messageAt: '', usd: false };
-const PANE_TABS = ['overview', 'statements', 'charts', 'peers', 'similar', 'dcf', 'tam', 'notes'];
+const PANE_TABS = ['overview', 'statements', 'charts', 'peers', 'similar', 'dcf'];
 const TICKER_PAGE_TABS = (STATEMENT_TABS as ReadonlyArray<string>).concat(PANE_TABS);
 /** what each pane waits for before it draws: meta.json and the committed research files */
-const PANE_NEEDS: Record<string, Array<'meta' | ResearchKind>> = { statements: ['meta'], charts: ['meta'], dcf: ['meta', 'dcf'], tam: ['meta', 'tam'], notes: ['meta', 'notes', 'promises'] };
+const PANE_NEEDS: Record<string, Array<'meta' | ResearchKind>> = { statements: ['meta'], charts: ['meta'], dcf: ['meta', 'dcf'] };
 const tickerLoads = new Set<string>(); // `${ticker} ${kind}` research files in flight
 // the scroll-spy: where the statement sections start inside the frame, and a section a tab click or a link asked for,
 // kept in view (also when the frame above it grows) until the reader scrolls
@@ -5512,7 +5511,7 @@ function renderTickerPage(): void {
   }
   const scroll = el.tickerPageBody.scrollTop;
   const focused: any = document.activeElement;
-  const focusKey = focused && focused.dataset && el.tickerPageBody.contains(focused) ? ['dcf', 'tam', 'notes', 'promiseField'].map(k => (focused.dataset[k] ? `[data-${k === 'promiseField' ? 'promise-field' : k}="${focused.dataset[k]}"]${focused.dataset.pi ? `[data-pi="${focused.dataset.pi}"]` : ''}` : '')).join('') : '';
+  const focusKey = focused && focused.dataset && el.tickerPageBody.contains(focused) ? focused.dataset.dcf ? `[data-dcf="${focused.dataset.dcf}"]` : '' : '';
   ensureTickerPageData(ticker);
   const meta = metaCache.has(ticker) ? metaCache.get(ticker) : null;
   const message = (pane: string) => (tickerPage.message && tickerPage.messageAt === pane ? `<p class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</p>` : '');
@@ -5523,8 +5522,6 @@ function renderTickerPage(): void {
     if (pane === 'peers') return peersTabHtml(ticker, index);
     if (pane === 'statements' || pane === 'charts') return meta ? (pane === 'statements' ? statementsTabHtml(ticker, meta) : chartsTabHtml(ticker, meta)) : `<p class="scr-muted">${escapeHtml(t('tp.noMeta', { ticker }))}</p>`;
     if (pane === 'dcf') return message(pane) + dcfTabHtml(ticker, index, meta);
-    if (pane === 'tam') return message(pane) + tamTabHtml(ticker, meta);
-    if (pane === 'notes') return message(pane) + notesTabHtml(ticker, meta);
     return '';
   };
   el.tickerPageContent.innerHTML = PANE_TABS.map(pane => `<div class="tp-pane" data-tp-pane="${pane}"><h2 class="tp-pane-title">${escapeHtml(t(`tp.tab.${pane}`))}</h2>${paneHtml(pane)}</div>`).join('');
@@ -5597,8 +5594,6 @@ function onTickerPageClick(event: any): void {
     if (kind && act === 'research-export') exportResearch(kind, tickerPage.ticker);
     else if (kind) { delete research.browser[kind][tickerPage.ticker]; persistResearch(); renderTickerPage(); }
   }
-  else if (act === 'promise-add') editPromises(doc => { doc.items.push({ kind: 'buyback', text: '', announced: today(), deadline: '', amount: null, status: 'open' }); });
-  else if (act === 'promise-remove') editPromises(doc => { doc.items.splice(Number(button.dataset.pi), 1); });
 }
 
 function onTickerPageChange(event: any): void {
@@ -5611,9 +5606,6 @@ function onTickerPageChange(event: any): void {
     return;
   }
   if (target.dataset && target.dataset.dcf) { onDcfInput(target); return; }
-  if (target.dataset && target.dataset.tam) { onTamInput(target); return; }
-  if (target.dataset && target.dataset.notes) { onNotesInput(target, true); return; }
-  if (target.dataset && target.dataset.promiseField) { onPromiseInput(target); return; }
   if (target.id === 'tp-custom') {
     tickerPage.custom = String(target.value || '').split(/[\s,;]+/).map(m => m.trim()).filter(m => !!REGISTRY.byId[m]).filter((m, k, all) => all.indexOf(m) === k);
     persistSimilar();
@@ -5684,8 +5676,6 @@ function bindEdgePull(): void {
 function bindTickerPageEvents(): void {
   el.tickerPage.addEventListener('click', onTickerPageClick);
   el.tickerPage.addEventListener('change', onTickerPageChange);
-  // notes are saved while typing (no re-render, the caret stays); every other field on change
-  el.tickerPage.addEventListener('input', (event: any) => { const target = event.target; if (target && target.dataset && target.dataset.notes && target.tagName === 'TEXTAREA') onNotesInput(target, false); });
   el.tickerPageClose.addEventListener('click', closeTickerPage);
   watchFundamentalsLoad();
   el.tickerPageBody.addEventListener('scroll', () => queueTickerSpy(false), { passive: true });
@@ -5699,7 +5689,7 @@ function bindTickerPageEvents(): void {
   document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && tickerPage.ticker && !guideOpen) closeTickerPage(); });
 }
 
-// ---- ticker page sections of plan stage 7: overview, statements, long-run charts, peers, DCF, TAM, research notes ----
+// ---- ticker page sections of plan stage 7: overview, statements, long-run charts, peers, DCF ----
 
 type DcfFields = { epsSource: EpsSource; fcfSource: FcfSource; claims: number | null; g1: number; g2: number; wacc: number; terminalGrowth: number; fcf: number | null; eps: number | null; epsOperating: number | null; netDebt: number | null; shares: number | null };
 type ResearchStore = {
@@ -5710,9 +5700,9 @@ type ResearchStore = {
 };
 
 const research: ResearchStore = {
-  index: { tam: null, notes: null, promises: null, dcf: null },
-  repo: { tam: {}, notes: {}, promises: {}, dcf: {} },
-  browser: { tam: {}, notes: {}, promises: {}, dcf: {} }, // dcf: the edited DCF inputs per ticker (user-data/dcf/<T>.json, owner answer N39)
+  index: { dcf: null },
+  repo: { dcf: {} },
+  browser: { dcf: {} }, // dcf: the edited DCF inputs per ticker (user-data/dcf/<T>.json, owner answer N39)
   exported: {},
 };
 
@@ -5740,7 +5730,7 @@ function restoreResearch(): void {
 }
 
 function persistResearch(): void {
-  lsSet(RESEARCH_KEY, JSON.stringify({ schemaVersion: 1, tam: research.browser.tam, notes: research.browser.notes, promises: research.browser.promises, dcf: research.browser.dcf, exported: research.exported }));
+  lsSet(RESEARCH_KEY, JSON.stringify({ schemaVersion: 1, dcf: research.browser.dcf, exported: research.exported }));
 }
 
 async function fetchText(url: string): Promise<string> {
@@ -5782,35 +5772,15 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function tamDoc(ticker: string): TamDoc {
-  const record = researchRecord('tam', ticker);
-  const parsed = record.text ? parseTam(record.text, ticker) : null;
-  return parsed && parsed.doc ? parsed.doc : emptyTam(ticker, today());
-}
-
-function notesDoc(ticker: string): NotesDoc {
-  const record = researchRecord('notes', ticker);
-  return record.text ? parseNotes(record.text, ticker) : emptyNotes(ticker);
-}
-
-function promisesDoc(ticker: string): PromisesDoc {
-  const record = researchRecord('promises', ticker);
-  const parsed = record.text ? parsePromises(record.text, ticker) : null;
-  return parsed && parsed.doc ? parsed.doc : { schemaVersion: RESEARCH_SCHEMA_VERSION, ticker, items: [] };
-}
-
 function researchText(kind: ResearchKind, ticker: string): string {
-  if (kind === 'dcf') return dcfDocText(currentDcfDoc(ticker));
-  if (kind === 'tam') return tamFileText(tamDoc(ticker));
-  if (kind === 'notes') return notesFileText(notesDoc(ticker));
-  return promisesFileText(promisesDoc(ticker));
+  return dcfDocText(currentDcfDoc(ticker));
 }
 
 /** Downloads the file of a record under its user-data name; returns what was downloaded */
 function exportResearch(kind: ResearchKind, ticker: string): { fileName: string; text: string } {
   const text = researchText(kind, ticker);
   const fileName = researchFileName(kind, ticker);
-  downloadText(text, fileName, kind === 'notes' ? 'text/markdown' : 'application/json');
+  downloadText(text, fileName, 'application/json');
   research.exported[`${kind}/${ticker}`] = text;
   persistResearch();
   renderTickerPage();
@@ -5821,12 +5791,9 @@ function exportResearch(kind: ResearchKind, ticker: string): { fileName: string;
 function importResearchText(kind: ResearchKind, ticker: string, text: string): string[] {
   let canonical = '';
   let errors: string[] = [];
-  if (kind === 'notes') canonical = notesFileText(parseNotes(text, ticker));
-  else if (kind === 'tam') { const parsed = parseTam(text, ticker); errors = parsed.errors; if (parsed.doc) canonical = tamFileText(parsed.doc); }
-  else if (kind === 'dcf') { const parsed = parseDcfDoc(text, ticker); errors = parsed.errors; if (parsed.doc) canonical = dcfDocText(parsed.doc); }
-  else { const parsed = parsePromises(text, ticker); errors = parsed.errors; if (parsed.doc) canonical = promisesFileText(parsed.doc); }
+  if (kind === 'dcf') { const parsed = parseDcfDoc(text, ticker); errors = parsed.errors; if (parsed.doc) canonical = dcfDocText(parsed.doc); }
   const file = researchFileName(kind, ticker);
-  tickerPage.messageAt = kind === 'promises' ? 'notes' : kind;
+  tickerPage.messageAt = kind;
   if (!canonical) tickerPage.message = t('research.importFailed', { errors: errors.join('; ') });
   else {
     saveResearch(kind, ticker, canonical);
@@ -5853,7 +5820,7 @@ function researchToolsHtml(kind: ResearchKind, ticker: string): string {
     ${where ? `<span class="scr-muted">${escapeHtml(where)}</span>` : ''}
     ${record.exported ? '' : `<span class="scr-flag" data-research-flag="${kind}" title="${escapeHtml(t('screener.notExported.tip'))}">${escapeHtml(t('screener.notExported'))}</span>`}
     ${iconButtonHtml('export', t('research.export.tip', { file, folder }), `data-tp-act="research-export" data-kind="${kind}"`)}
-    ${iconFileHtml('import', t('research.import.tip', { file }), `<input type="file" data-research-import="${kind}" accept="${kind === 'notes' ? '.md,text/markdown,text/plain' : '.json,application/json'}" hidden />`)}
+    ${iconFileHtml('import', t('research.import.tip', { file }), `<input type="file" data-research-import="${kind}" accept=".json,application/json" hidden />`)}
     ${record.source === 'browser' ? `<button type="button" class="dd-act" data-tp-act="research-delete" data-kind="${kind}" title="${escapeHtml(t('research.delete.tip'))}">${escapeHtml(t('research.delete'))}</button>` : ''}
   </span>`;
 }
@@ -6038,9 +6005,9 @@ function dcfView(ticker: string): { fcf: DcfResult; eps: DcfResult; scenarios: R
 }
 
 // one field of the ticker page: label above, control with its unit inside (ui-style-spec 2.2); the label text is escaped here, the control is ready markup
-function fieldHtml(o: { label: string; control: string; unit?: string; wide?: boolean; long?: boolean }): string {
+function fieldHtml(o: { label: string; control: string; unit?: string }): string {
   const label = escapeHtml(o.label);
-  return `<label class="tp-fld${o.wide ? ' tp-fld-wide' : ''}"><span class="tp-fld-label${o.long ? ' tp-fld-q' : ''}" title="${label}">${label}</span><span class="tp-fld-box">${o.control}${o.unit ? `<span class="tp-fld-unit" aria-hidden="true">${escapeHtml(o.unit)}</span>` : ''}</span></label>`;
+  return `<label class="tp-fld"><span class="tp-fld-label" title="${label}">${label}</span><span class="tp-fld-box">${o.control}${o.unit ? `<span class="tp-fld-unit" aria-hidden="true">${escapeHtml(o.unit)}</span>` : ''}</span></label>`;
 }
 
 function dcfNumberInput(field: string, value: number | null, label: string, scale: number, step: string): string {
@@ -6135,144 +6102,6 @@ function onDcfInput(target: any): void {
   else if (field === 'fcf' || field === 'eps' || field === 'epsOperating' || field === 'netDebt' || field === 'claims' || field === 'shares') fields[field] = scaled;
   saveResearch('dcf', ticker, dcfDocText({ schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, ...fields }));
   renderTickerPage();
-}
-
-// ---- TAM ----
-
-function tamTabHtml(ticker: string, meta: any): string {
-  const doc = tamDoc(ticker);
-  const revenueNow = (() => { const table = statementTable(meta, { years: 1, usd: true }); return table.values.revenue ? table.values.revenue[0] : null; })();
-  const result = tamScenarios(doc, revenueNow);
-  const input = (field: string, value: unknown, label: string, type = 'number', scale = 1, wide = false) => {
-    const { name, unit } = type === 'number' ? splitUnit(label) : { name: label, unit: '' };
-    const shown = escapeHtml(value === null || value === undefined ? '' : type === 'number' ? String(Number((Number(value) / scale).toPrecision(10))) : String(value));
-    const control = `<input type="${type}" ${type === 'number' ? 'inputmode="decimal" step="any"' : ''} class="ui-input" data-tam="${field}" data-scale="${scale}" value="${shown}" aria-label="${escapeHtml(label)}"${unit ? ` style="--tp-unit:${unit.length}ch"` : ''} />`;
-    return fieldHtml({ label: name, control, unit, wide });
-  };
-  const rows = TAM_SCENARIOS.map(name => `<tr data-tam-row="${name}"><td>${escapeHtml(t(`tam.${name}`))}</td><td class="tp-num">${doc.share[name] === null ? DASH : `${doc.share[name]}%`}</td><td class="tp-num">${formatMoney(result[name].revenue)}</td><td class="tp-num">${result[name].cagr === null ? DASH : `${result[name].cagr.toFixed(1)}%`}</td></tr>`).join('');
-  return `<section class="tp-section" data-tp-section="tam">
-    <div class="tp-row"><h3>${escapeHtml(t('tam.title'))}</h3>${researchToolsHtml('tam', ticker)}</div>
-    <div class="tp-form" data-tp-form="tam">
-      <div class="tp-group" role="group" aria-labelledby="tp-g-tam-market" data-tp-group="market"><div class="tp-group-title" id="tp-g-tam-market">${escapeHtml(t('tam.group.market'))}</div><div class="tp-fields">
-        ${input('market', doc.market, t('tam.market'), 'text', 1, true)}${input('asOf', doc.asOf, t('tam.asOf'), 'date')}${input('source', doc.source, t('tam.source'), 'text', 1, true)}
-      </div></div>
-      <div class="tp-group" role="group" aria-labelledby="tp-g-tam-size" data-tp-group="size"><div class="tp-group-title" id="tp-g-tam-size">${escapeHtml(t('tam.group.size'))}</div><div class="tp-fields">
-        ${input('size', doc.size, t('tam.size'), 'number', 1e9)}${input('growth', doc.growth, t('tam.growth'))}${input('years', doc.years, t('tam.years'))}
-      </div></div>
-      <div class="tp-group" role="group" aria-labelledby="tp-g-tam-share" data-tp-group="share"><div class="tp-group-title" id="tp-g-tam-share">${escapeHtml(t('tam.group.share'))}</div><div class="tp-fields">
-        ${input('low', doc.share.low, t('tam.share.low'))}${input('mid', doc.share.mid, t('tam.share.mid'))}${input('high', doc.share.high, t('tam.share.high'))}
-      </div></div>
-    </div>
-    <p class="scr-muted">${escapeHtml(t('tam.atHorizon', { years: doc.years }))}: <strong>${formatMoney(result.tamAtHorizon)}</strong></p>
-    <table class="scr-conds tp-table" id="tp-tam-table"><thead><tr><th>${escapeHtml(t('tam.scenario'))}</th><th class="tp-num">%</th><th class="tp-num">${escapeHtml(t('tam.revenue'))}</th><th class="tp-num">${escapeHtml(t('tam.cagr', { revenue: formatMoney(revenueNow) }))}</th></tr></thead><tbody>${rows}</tbody></table>
-  </section>`;
-}
-
-function onTamInput(target: any): void {
-  const ticker = tickerPage.ticker;
-  if (!ticker) return;
-  const doc = tamDoc(ticker);
-  const field = String(target.dataset.tam);
-  const raw = String(target.value || '');
-  const n = numberInput(raw);
-  const scaled = n === null ? null : n * Number(target.dataset.scale || 1);
-  if (field === 'market' || field === 'source') doc[field] = raw.trim();
-  else if (field === 'asOf') doc.asOf = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : doc.asOf;
-  else if (field === 'size' || field === 'growth') doc[field] = scaled;
-  else if (field === 'years') { if (n !== null && n >= 1 && n <= 30) doc.years = Math.round(n); }
-  else if (field === 'low' || field === 'mid' || field === 'high') doc.share[field] = scaled;
-  saveResearch('tam', ticker, tamFileText(doc));
-  renderTickerPage();
-}
-
-// ---- research notes and promises ----
-
-function notesTabHtml(ticker: string, meta: any): string {
-  const doc = notesDoc(ticker);
-  const locale = getLocale();
-  const area = (field: string, value: string, label: string, rows: number) => fieldHtml({ label, long: true, wide: true, control: `<textarea class="ui-input" rows="${rows}" style="--tp-rows:${rows}" data-notes="${field}">${escapeHtml(value)}</textarea>` });
-  const questions = RESEARCH_QUESTIONS.map((q, i) => area(`q${i}`, doc.answers[i] || '', `${i + 1}. ${pick(q, locale)}`, 2)).join('');
-  return `<section class="tp-section" data-tp-section="notes">
-    <div class="tp-row"><h3>${escapeHtml(t('notes.title'))}</h3>${researchToolsHtml('notes', ticker)}</div>
-    <div class="tp-notes">
-    <div class="tp-fields">${fieldHtml({ label: t('notes.date'), control: `<input type="date" class="ui-input" data-notes="date" value="${escapeHtml(doc.thesisDate)}" />` })}</div>
-    ${area('thesis', doc.thesis, t('notes.thesis'), 4)}
-    <h4 id="tp-checklist">${escapeHtml(t('notes.checklist', { filled: notesFilled(doc) }))}</h4>
-    ${questions}
-    ${area('notes', doc.notes, t('notes.notes'), 3)}
-    </div>
-  </section>
-  ${promisesHtml(ticker, meta)}`;
-}
-
-function onNotesInput(target: any, rerender: boolean): void {
-  const ticker = tickerPage.ticker;
-  if (!ticker) return;
-  const doc = notesDoc(ticker);
-  const field = String(target.dataset.notes);
-  const value = String(target.value || '');
-  if (field === 'date') doc.thesisDate = value;
-  else if (field === 'thesis') { doc.thesis = value; if (value.trim() && !doc.thesisDate) doc.thesisDate = today(); }
-  else if (field === 'notes') doc.notes = value;
-  else if (/^q\d$/.test(field)) doc.answers[Number(field.slice(1))] = value;
-  saveResearch('notes', ticker, notesFileText(doc));
-  if (rerender) renderTickerPage();
-}
-
-function promiseCheckText(item: PromiseItem, meta: any): string {
-  if (item.kind !== 'buyback' && item.kind !== 'capex') return t('promises.noCheck');
-  const sec = meta && meta.fundamentals && meta.fundamentals.sec ? meta.fundamentals.sec : null;
-  const quarters = sec && sec.currency === 'USD' ? sec.quarters : null;
-  const p = promiseProgress(item, quarters);
-  if (!p.quarters) return t('promises.noQuarters');
-  const done = p.done === null ? '' : `, ${p.done.toFixed(0)}%`;
-  const millions = (v: number | null) => (v === null ? DASH : `${(v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M`);
-  const retired = p.sharesRetired === null ? '' : t('promises.retired', { before: millions(p.sharesBefore), after: millions(p.sharesAfter), retired: millions(p.sharesRetired) });
-  return t('promises.spent', { spent: formatMoney(p.spent), quarters: p.quarters, from: p.from || '', to: p.to || '', done }) + retired;
-}
-
-function promisesHtml(ticker: string, meta: any): string {
-  const doc = promisesDoc(ticker);
-  const rows = doc.items.map((item, i) => `<tr data-promise="${i}">
-      <td><select class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.kind'))}" data-promise-field="kind" data-pi="${i}">${PROMISE_KINDS.map(k => optionHtml(k, t(`promises.kind.${k}`), item.kind === k)).join('')}</select></td>
-      <td><input type="text" class="ui-input ui-sm tp-promise-text" aria-label="${escapeHtml(t('promises.text'))}" data-promise-field="text" data-pi="${i}" value="${escapeHtml(item.text)}" /></td>
-      <td><input type="date" class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.announced'))}" data-promise-field="announced" data-pi="${i}" value="${escapeHtml(item.announced)}" /></td>
-      <td><input type="date" class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.deadline'))}" data-promise-field="deadline" data-pi="${i}" value="${escapeHtml(item.deadline)}" /></td>
-      <td><input type="number" inputmode="decimal" step="any" class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.amount'))}" data-promise-field="amount" data-pi="${i}" value="${item.amount === null ? '' : escapeHtml(String(Number((item.amount / 1e9).toPrecision(10))))}" /></td>
-      <td><select class="ui-input ui-sm" aria-label="${escapeHtml(t('promises.status'))}" data-promise-field="status" data-pi="${i}">${PROMISE_STATUSES.map(st => optionHtml(st, t(`promises.status.${st}`), item.status === st)).join('')}</select></td>
-      <td class="tp-diff" data-promise-check="${i}">${escapeHtml(promiseCheckText(item, meta))}</td>
-      <td><button type="button" class="scr-x" data-tp-act="promise-remove" data-pi="${i}" title="${escapeHtml(t('promises.remove'))}" aria-label="${escapeHtml(t('promises.remove'))}">✕</button></td>
-    </tr>`).join('');
-  return `<section class="tp-section" data-tp-section="promises">
-    <div class="tp-row"><h3>${escapeHtml(t('promises.title'))}</h3>${researchToolsHtml('promises', ticker)}</div>
-    ${doc.items.length ? `<div class="scr-table-wrap themed-scroll tp-table-wrap"><table class="scr-conds tp-table" id="tp-promises"><thead><tr><th>${escapeHtml(t('promises.kind'))}</th><th>${escapeHtml(t('promises.text'))}</th><th>${escapeHtml(t('promises.announced'))}</th><th>${escapeHtml(t('promises.deadline'))}</th><th>${escapeHtml(t('promises.amount'))}</th><th>${escapeHtml(t('promises.status'))}</th><th>${escapeHtml(t('promises.check'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="scr-hint">${escapeHtml(t('promises.empty'))}</p>`}
-    <div class="scr-ed-foot"><button type="button" class="dd-act" data-tp-act="promise-add">${escapeHtml(t('promises.add'))}</button></div>
-  </section>`;
-}
-
-function editPromises(edit: (doc: PromisesDoc) => void): void {
-  const ticker = tickerPage.ticker;
-  if (!ticker) return;
-  const doc = promisesDoc(ticker);
-  edit(doc);
-  saveResearch('promises', ticker, promisesFileText(doc));
-  renderTickerPage();
-}
-
-function onPromiseInput(target: any): void {
-  const i = Number(target.dataset.pi);
-  const field = String(target.dataset.promiseField);
-  const value = String(target.value || '');
-  editPromises(doc => {
-    const item = doc.items[i];
-    if (!item) return;
-    if (field === 'kind') { const kind = PROMISE_KINDS.filter(k => k === value)[0]; if (kind) item.kind = kind; }
-    else if (field === 'status') { const status = PROMISE_STATUSES.filter(st => st === value)[0]; if (status) item.status = status; }
-    else if (field === 'text') item.text = value.trim();
-    else if (field === 'announced') { if (/^\d{4}-\d{2}-\d{2}$/.test(value)) item.announced = value; }
-    else if (field === 'deadline') item.deadline = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
-    else if (field === 'amount') { const n = numberInput(value); item.amount = n === null ? null : n * 1e9; }
-  });
 }
 
 /** Loads what the panes need (meta.json, the committed research files) at once; the page draws again when they are in */

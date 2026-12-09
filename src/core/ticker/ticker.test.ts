@@ -215,6 +215,6 @@ test('splitUnit: the unit after the last comma', () => {
   expect(splitUnit('Market growth, % a year').unit).toBe('% a year');
   expect(splitUnit('FCF flow base').unit).toBe('');
   expect(splitUnit('A, a tail far too long to be a unit').unit).toBe('');
-  const keys = ['dcf.g1', 'dcf.g2', 'dcf.wacc', 'dcf.tg', 'dcf.fcfBase', 'dcf.epsBase', 'dcf.epsOperatingBase', 'dcf.netDebt', 'dcf.claims', 'dcf.shares', 'tam.size', 'tam.growth', 'tam.years', 'tam.share.low', 'tam.share.mid', 'tam.share.high'];
+  const keys = ['dcf.g1', 'dcf.g2', 'dcf.wacc', 'dcf.tg', 'dcf.fcfBase', 'dcf.epsBase', 'dcf.epsOperatingBase', 'dcf.netDebt', 'dcf.claims', 'dcf.shares'];
   for (const dict of [en, ru] as Array<Record<string, string>>) for (const key of keys) expect(splitUnit(dict[key]).unit, key).not.toBe('');
 });
