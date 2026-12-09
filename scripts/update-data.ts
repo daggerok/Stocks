@@ -970,7 +970,9 @@ export const SCALE_TOLERANCE_PCT = 20;
 /**
  * Only a ratio beyond this factor (SEC / Yahoo above 5 or below 1/5) is a unit or scale error (×1000, ×1e6, a value in thousands)
  * and withholds the new SEC values. Revenue definitions alone move the two apart by far more than 20% (2026-11-12 full run: 324
- * stocks, COF 78%, URI 77%, IBKR 60%, AXP 40%), and withholding them left a new stock without any SEC fundamentals
+ * stocks, COF 78%, URI 77%, IBKR 60%, AXP 40%), and withholding them left a new stock without any SEC fundamentals. A revenue far
+ * below Yahoo's is a scale error only when book equity does not agree with Yahoo's (bookRatio): 45 regional banks were withheld on
+ * 2026-12-09 for tagging only their ASC 606 fee income as revenue
  */
 export const SCALE_ERROR_RATIO = 5;
 /**
@@ -978,12 +980,24 @@ export const SCALE_ERROR_RATIO = 5;
  * tolerance is wider; a scale error (×1000) still fails
  */
 export const SCALE_TOLERANCE_ANNUAL_PCT = 50;
+/**
+ * SEC book equity over Yahoo's (market cap / price to book). A unit or scale error multiplies every amount of a filing, a
+ * revenue definition only the revenue: the witness of scaleCheck. null without a positive value on each side
+ */
+export function bookRatio(secEquity: unknown, marketCap: unknown, priceToBook: unknown): number | null {
+  if (typeof secEquity !== 'number' || typeof marketCap !== 'number' || typeof priceToBook !== 'number') return null;
+  if (!(secEquity > 0) || !(marketCap > 0) || !(priceToBook > 0)) return null;
+  return round(secEquity / (marketCap / priceToBook));
+}
 /** ok: within the reporting tolerance; scaleError: the ratio looks like a unit or scale error, the only case that withholds SEC values */
-export function scaleCheck(secRevenue: unknown, yahooRevenue: unknown, tolerancePct = SCALE_TOLERANCE_PCT): { ok: boolean; diffPct: number; scaleError: boolean } | null {
+export function scaleCheck(secRevenue: unknown, yahooRevenue: unknown, tolerancePct = SCALE_TOLERANCE_PCT, book: number | null = null): { ok: boolean; diffPct: number; scaleError: boolean; bookRatio?: number } | null {
   if (typeof secRevenue !== 'number' || typeof yahooRevenue !== 'number' || !(secRevenue > 0) || !(yahooRevenue > 0)) return null;
   const diffPct = round((Math.abs(secRevenue - yahooRevenue) / yahooRevenue) * 100);
   const ratio = secRevenue / yahooRevenue;
-  return { ok: diffPct <= tolerancePct, diffPct, scaleError: ratio > SCALE_ERROR_RATIO || ratio < 1 / SCALE_ERROR_RATIO };
+  const beyond = (r: number) => r > SCALE_ERROR_RATIO || r < 1 / SCALE_ERROR_RATIO;
+  // only a revenue far BELOW Yahoo's can be a definition (a bank's fee income); far above stays a scale error
+  if (!(ratio < 1 / SCALE_ERROR_RATIO) || book === null) return { ok: diffPct <= tolerancePct, diffPct, scaleError: beyond(ratio) };
+  return { ok: diffPct <= tolerancePct, diffPct, scaleError: beyond(book), bookRatio: book };
 }
 
 export function completeMetrics(parts: JsonRecord, performanceAsOf: string | null): JsonRecord {
@@ -1364,11 +1378,14 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   }
   // scale check (plan 1.8): SEC TTM revenue vs the Yahoo snapshot; a difference above the tolerance is only reported (revenue
   // definitions differ, banks and insurers most of all), a ratio beyond SCALE_ERROR_RATIO is a unit or scale error and withholds
-  // this run's SEC values, keeping the published ones
+  // this run's SEC values, keeping the published ones. A revenue far below Yahoo's is a scale error only when book equity does not
+  // agree with Yahoo's (bookRatio): 45 regional banks were withheld on 2026-12-09 for tagging only their ASC 606 fee income as revenue
   const industry: string | null = snapshot?.industry ?? prevMeta?.industry ?? null;
   // compared in one currency: Yahoo's revenue is in its financialCurrency, the SEC layer in its reporting currency
   const sameCurrency = !sec || !snapshot?.financialCurrency || snapshot.financialCurrency === sec.currency;
-  const scale = secFailed || !sameCurrency ? null : scaleCheck(sec?.ttm?.revenue, snapshot?.totalRevenue, sec?.ttmIsAnnual ? SCALE_TOLERANCE_ANNUAL_PCT : SCALE_TOLERANCE_PCT);
+  // the witness needs one currency on both sides: the market cap is in the price currency
+  const book = sec && snapshot && snapshot.currency === sec.currency ? bookRatio(sec.ttm?.equity, snapshot.marketCap, snapshot.pb) : null;
+  const scale = secFailed || !sameCurrency ? null : scaleCheck(sec?.ttm?.revenue, snapshot?.totalRevenue, sec?.ttmIsAnnual ? SCALE_TOLERANCE_ANNUAL_PCT : SCALE_TOLERANCE_PCT, book);
   let withheld = false;
   if (scale && scale.scaleError) {
     withheld = true;
@@ -2124,7 +2141,7 @@ export async function run(controls: Record<string, string | undefined>, options:
         for (const source of out.degraded ?? []) degradedBy[source]?.push(listing.ticker);
         if ((out.degraded ?? []).some((source) => (HEALTH_SOURCES as readonly string[]).includes(source))) degradedRows += 1;
         if (out.spliced) spliced.push(listing.ticker);
-        for (const name of Object.keys(checkFails)) if (out.checks?.[name] && out.checks[name].ok === false) checkFails[name].push(`${listing.ticker} ${out.checks[name].diffPct}%${out.checks[name].scaleError ? ' withheld' : ''}`);
+        for (const name of Object.keys(checkFails)) if (out.checks?.[name] && out.checks[name].ok === false) checkFails[name].push(`${listing.ticker} ${out.checks[name].diffPct}%${out.checks[name].scaleError ? ' withheld' : out.checks[name].bookRatio !== undefined ? ' book ok' : ''}`);
         const m = out.row.metrics;
         console.log(progressLine(n, total, listing.ticker, 'updated', `cap ${m.marketCap === null ? '-' : `$${round(m.marketCap / 1e9, 1)}B`}  P/E ${m.pe ?? '-'}  FY ${out.row.fundamentalsAsOf ?? '-'}`));
       } catch (error) {
