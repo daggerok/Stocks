@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import {
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
-  restateAnnualEps, isSecUrl, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
+  restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -129,7 +129,7 @@ describe('controls', () => {
     expect(() => readConfig({ EXCHANGES: ' ' })).toThrow('EXCHANGES');
   });
 
-  test('defaults, ranges with suffixes, ticker normalization and the standard SEC contact', () => {
+  test('defaults, ranges with suffixes, ticker normalization and the SEC contact only from the environment', () => {
     const config = readConfig(resolveControls(file()));
     expect(config.maxFetches).toBe(0);
     expect(config.historyRange).toBe('max');
@@ -139,8 +139,19 @@ describe('controls', () => {
     expect(Array.from(readConfig({ TICKERS: 'aapl, brk.b;MSFT' }).tickers ?? []).sort()).toEqual(['AAPL', 'BRK-B', 'MSFT']);
     expect(config.marketCap).toEqual({});
     expect(config.performance).toEqual({});
-    expect(config.secUa).toBe('daggerok ETF feed daggerok@gmail.com');
-    expect(readConfig(resolveControls(file(), { SEC_UA: 'My Feed me@example.org' })).secUa).toBe('My Feed me@example.org');
+    expect(config.secUa).toBe(''); // no built-in contact: the config default is blank
+    expect(readConfig(resolveControls(file(), {}, {}, { SEC_UA: ' Test Agent test@invalid.test ' })).secUa).toBe('Test Agent test@invalid.test');
+    const home = mkdtempSync(join(tmpdir(), 'stocks-sec-ua-')); // the default: one line of ~/.config/daggerok/sec-ua, never the real file in tests
+    try {
+      const path = join(home, 'sec-ua');
+      expect(secContactFromFile()).toBe(''); // bun test sets NODE_ENV=test: nothing is read
+      expect(secContactFromFile(path)).toBe(''); // missing
+      writeFileSync(path, ' Test Agent test@invalid.test \n');
+      expect(secContactFromFile(path)).toBe('Test Agent test@invalid.test');
+      writeFileSync(path, 'Test Agent test@invalid.test\nsecond line\n');
+      expect(() => secContactFromFile(path)).toThrow('one line expected');
+      expect(secContactFile()?.endsWith(join('.config', 'daggerok', 'sec-ua'))).toBe(true);
+    } finally { rmSync(home, { recursive: true, force: true }); }
     expect(parseRange('10B:')).toEqual({ min: 1e10, max: undefined });
     expect(parseRange(':500M')).toEqual({ min: undefined, max: 5e8 });
     expect(parseRanges({ PERFORMANCE_1Y: '10:', PERFORMANCE_5Y: ':' }, 'PERFORMANCE')).toEqual({ '1Y': { min: 10, max: undefined } });
@@ -492,11 +503,18 @@ describe('pipeline', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const controls = (extra: Record<string, string> = {}) => ({ REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', ...extra });
+  const controls = (extra: Record<string, string> = {}) => ({ REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', SEC_UA: 'Test Agent test@invalid.test', ...extra });
   const readIndex = async () => JSON.parse(await readFile(join(dir, 'index.json'), 'utf8'));
   const readText = (path: string) => readFile(join(dir, path), 'utf8');
 
   test('publishes the contract; funds, warrants, preferreds, fund-like filers and other exchanges are left out', async () => {
+    // no built-in SEC contact: a blank SEC_UA stops the run before any request or write
+    let requests = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => { requests += 1; return mockFetch(input); }) as typeof fetch;
+    await expect(run(controls({ SEC_UA: ' ' }))).rejects.toThrow('SEC_UA is blank');
+    expect(requests).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
+    globalThis.fetch = mockFetch;
     expect(await run(controls())).toMatchObject({ updated: 2, skipped: 3, failed: 0 });
     const index = await readIndex();
     expect(index.companies.map((c: any) => c.ticker)).toEqual(['AAA', 'BBB']);
@@ -983,7 +1001,7 @@ describe('network', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const controls = (extra: Record<string, string> = {}) => ({ REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', ...extra });
+  const controls = (extra: Record<string, string> = {}) => ({ REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', SEC_UA: 'Test Agent test@invalid.test', ...extra });
 
   test('every request carries an abort signal (timeout covers headers and body)', async () => {
     await run(controls({ TICKERS: 'AAA' }));
@@ -1340,7 +1358,7 @@ describe('pipeline: sec sources', () => {
     useRetryBackoff(restoreBackoff);
     await rm(dir, { recursive: true, force: true });
   });
-  const controls = { REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', VERBOSE: 'true' };
+  const controls = { REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', SEC_UA: 'Test Agent test@invalid.test', VERBOSE: 'true' };
   const metaFile = () => readFile(join(dir, 'companies', 'NEW', 'meta.json'), 'utf8');
   const fundamentals = async () => JSON.parse(await metaFile()).fundamentals;
 
