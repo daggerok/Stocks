@@ -23,7 +23,7 @@ export const CRITERIA_VERSION = 1;
 export const CRITERIA_FILE = 'criteria.json';
 /**
  * Size budget of the stock file. The plan said 3 MB on an unmeasured estimate of 2.1 MB; measured 2026-12-11 on 5982 stocks the plan's shape
- * (62 criteria, 42 raw values, 5 derived) is 3.4 MB raw (about 0.35 MB compressed on Pages), so the budget is 4 MB. Above it criteriaText throws
+ * (51 criteria, 42 raw values, 5 derived) is 3.4 MB raw (about 0.35 MB compressed on Pages), so the budget is 4 MB. Above it criteriaText throws
  */
 export const CRITERIA_MAX_BYTES = 4 * 1024 * 1024;
 
