@@ -2,7 +2,7 @@
 import { format, getLocale, Params, pick, setLocale, showIn, t } from './core/i18n';
 import { groupMetrics, isNumericMetric, MetricDef, REGISTRY } from './core/metrics';
 import {
-  createUniverse, normalizeTicker, isReitIndustry, stockRow, Universe, feedMineSet, businessType, dilutionFlags, isNotApplicable, notApplicableReason, BUSINESS_RULES,
+  createUniverse, normalizeTicker, ScreenerRow, isReitIndustry, stockRow, Universe, feedMineSet, businessType, dilutionFlags, isNotApplicable, notApplicableReason, BUSINESS_RULES,
   cleanTickers, groupName, groupsOf, peersKey, setGroup,
 } from './core/screener';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
@@ -19,6 +19,9 @@ import {
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
   AppliedScores, applyScoresSnapshot, parseScoresSnapshot, presetHash, SCORES_FILE, ScoresSnapshot, snapshotPresetResult, stocksScoresKey,
 } from './core/scoring';
+import {
+  BUY_CRITERION_IDS, BUY_HIDDEN_BY_DEFAULT, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
+} from './core/scoring/buy-criteria';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
   anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden,
@@ -124,6 +127,14 @@ const MARGIN_NAMES: Array<[string, string, string]> = [
   ['fcfMargin', 'FCF Margin', 'free cash flow / revenue'],
 ];
 
+// the buy criteria (src/core/scoring/buy-criteria.ts): integers, group sums, derived values and flags, computed per row by stockRow
+const BUY_FMT: Record<string, CellFormat> = {
+  payoutForType: 'pct', fcfPerShareGrowth5y: 'pct', divVsFcfGap5y: 'pp', chowder: 'pp', chowderMargin: 'pp',
+  redFlags: 'text', yieldTrap: 'text', balancedCompounder: 'text', capitalAccelerator: 'text', moatProxy: 'text',
+};
+/** Columns that show a signed integer, green above 0 and red below it */
+const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRank']);
+
 function buildColumns(): Col[] {
   const cols: Col[] = [];
   const add = (key: string, label: string, group: string, fmt: CellFormat, tip: string) => { cols.push({ key, label, group, fmt, tip }); };
@@ -224,6 +235,7 @@ function buildColumns(): Col[] {
   reg('athBasis', 'Swings', 'text');
   reg('flagCount', 'Scores', 'int');
   [['isMine', 'text'], ['isAdr', 'text'], ['country', 'text'], ['isReit', 'text'], ['businessType', 'text'], ['ttmIsAnnual', 'text'], ['returnsBasis', 'text']].forEach(([key, fmt]) => reg(key, 'Data', fmt as CellFormat));
+  BUY_METRIC_IDS.forEach(id => reg(id, 'Buy criteria', BUY_FMT[id] ?? 'int'));
   add('basisCls', 'Source', 'Data', 'basis', 'Source of the fundamentals: SEC = EDGAR XBRL annual filings; SEC+Y = SEC with gaps filled from Yahoo; Yahoo = Yahoo annual statements only. Hover a badge for the full text.');
   add('fyTs', 'FY As Of', 'Data', 'date', 'fundamentalsAsOf - the end of the latest fiscal year the fundamentals describe.');
   add('ttmTs', 'TTM As Of', 'Data', 'date', 'ttmAsOf - the end of the latest quarter of the trailing twelve months (the last fiscal year end when the issuer files no quarters).');
@@ -426,7 +438,7 @@ const state: AppState = {
   blacklist: new Set(),
   hiddenExchanges: new Set(),
   hiddenSectors: new Set(),
-  hiddenCols: new Set(),
+  hiddenCols: new Set(BUY_HIDDEN_BY_DEFAULT), // the rank, the group sums and the red flags are hidden until switched on (owner 2026-12-11: no total score)
   hideStale: false,
   staleDays: DEFAULT_STALE_DAYS,
   filters: {},
@@ -469,6 +481,8 @@ type Store = {
   fields: Record<SearchField, string[]>;
   keyIndex: Map<string, number>;
   rankCache: Record<string, Float64Array>;
+  /** the engine rows of the raw rows, same order (a result index is a store id); they carry the buy criteria */
+  engine: ScreenerRow[];
 };
 
 let store: Store | null = null;
@@ -1494,7 +1508,9 @@ function buildStore(rows: any[]): Store {
     fields: { ticker: new Array(n), name: new Array(n), exchange: new Array(n), sector: new Array(n), industry: new Array(n), basis: new Array(n) },
     keyIndex: new Map(),
     rankCache: {},
+    engine: new Array(n),
   };
+  const mine = feedMineSet(stockCompanies, mineTickers);
 
   for (let i = 0; i < n; i++) {
     const row = items[i];
@@ -1519,6 +1535,14 @@ function buildStore(rows: any[]): Store {
     if (!Number.isFinite(num.price[i])) { const price = numberOrNull(row.price); if (price !== null) num.price[i] = price; }
     DATE_KEYS.forEach(key => { num[key][i] = parseDateTs(DATE_COLUMN_VALUE[key](row, metrics)); });
     TEXT_KEYS.forEach(key => { text[key][i] = textColumnValue(key, row, metrics); });
+    const engineRow = stockRow(row, mine);
+    result.engine[i] = engineRow;
+    BUY_METRIC_IDS.forEach(key => {
+      const value = engineRow.metrics[key];
+      if (typeof value === 'boolean' && text[key]) text[key][i] = value ? 'Yes' : 'No';
+      else if (typeof value === 'string' && text[key]) text[key][i] = value;
+      else if (num[key]) { const n = numberOrNull(value); if (n !== null) num[key][i] = n; }
+    });
     num.basisCls[i] = classifyBasis(row.fundamentalsBasis);
     const basisWords = basisSearchWords(num.basisCls[i]);
     result.fields.ticker[i] = String(row.ticker).toLowerCase();
@@ -3213,6 +3237,12 @@ function cellHtml(col: Col, id: number): string {
   const s = store;
   if (!s) return '';
   const numCls = 'py-2.5 px-4 text-right font-mono text-slate-700 dark:text-slate-300';
+  if (col.key === 'redFlags') {
+    const flags = redFlagsOf(buyResultOf(s.raw[id]));
+    const shown = redFlagsText(flags, j => buyLabel(j.id));
+    const full = flags.map(j => `${pick(BUY_DEF_NAME[j.id])} ${buyInt(j.score ?? 0)}: ${pick(j.why)}`).join('\n');
+    return `<td class="py-2.5 px-4 text-slate-700 dark:text-slate-300"${full ? ` title="${escapeHtml(full)}"` : ''}>${escapeHtml(shown) || DASH}</td>`;
+  }
   if (col.fmt === 'basis') return `<td class="py-2.5 px-4">${sourceBadge(id)}</td>`;
   if (col.fmt === 'text') return `<td class="py-2.5 px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">${escapeHtml(s.text[col.key][id] ? L(s.text[col.key][id]) : DASH)}</td>`;
   if (col.fmt === 'date') {
@@ -3228,6 +3258,11 @@ function cellHtml(col: Col, id: number): string {
   }
   if (col.key === 'statusScore') { const tip = scoringTexts().tips.statusScore[id] || ''; return `<td class="${numCls}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${scoreBadgeHtml(s.num[col.key][id])}</td>`; }
   if (SCORE_COLUMN_KEYS.includes(col.key)) return `<td class="${numCls}">${scoreBadgeHtml(s.num[col.key][id])}</td>`;
+  if (BUY_SIGNED_KEYS.includes(col.key)) {
+    const v = s.num[col.key][id];
+    if (!Number.isFinite(v)) return `<td class="${numCls}">${DASH}</td>`;
+    return `<td class="${numCls}"><span class="${v > 0 ? 'tp-good' : v < 0 ? 'tp-bad' : ''}">${v > 0 ? '+' : ''}${formatInteger(v)}</span></td>`;
+  }
   // a metric that does not apply to the business type (FCF of a bank, P/E of a REIT): grey, the reason in the tooltip (owner 2026-11-19)
   const naType = businessType(s.industryText[id] || null, s.raw[id].metrics);
   if (isNotApplicable(naType, col.key)) {
@@ -4151,7 +4186,7 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'tab', label: 'Open tab', keys: [SITE_STATE_KEY], reset: () => { state.activeTab = 'All'; } },
   { id: 'exchange-sector', label: 'Exchange and sector selection', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenExchanges = new Set(); state.hiddenSectors = new Set(); } },
   { id: 'members-filter', label: 'Members filter from the Sectors page (the columns come back)', keys: [MEMBERS_FILTER_KEY], reset: () => clearMembersFilter() },
-  { id: 'columns', label: 'Shown columns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenCols = new Set(); } },
+  { id: 'columns', label: 'Shown columns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenCols = new Set(BUY_HIDDEN_BY_DEFAULT); } },
   { id: 'stale', label: 'Hide stale returns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hideStale = false; state.staleDays = DEFAULT_STALE_DAYS; } },
   { id: 'filters', label: 'Column filters and types', keys: [COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY], reset: () => { state.filters = {}; state.typeOverrides = {}; } },
   { id: 'filters-toggle', label: 'Filters on/off', keys: [SHOW_FILTERS_KEY], reset: () => { state.showFilters = true; } },
@@ -4476,6 +4511,7 @@ function persistViewFilters(): void {
     hiddenExchanges: Array.from(state.hiddenExchanges),
     hiddenSectors: Array.from(state.hiddenSectors),
     hiddenCols: Array.from(state.hiddenCols),
+    buyHidden: true,
     hideStale: state.hideStale,
     staleDays: state.staleDays,
   }));
@@ -4555,6 +4591,7 @@ function restoreViewFilters(): void {
   if (Array.isArray(saved.hiddenExchanges)) state.hiddenExchanges = new Set(saved.hiddenExchanges.filter((name: unknown) => typeof name === 'string'));
   if (Array.isArray(saved.hiddenSectors)) state.hiddenSectors = new Set(saved.hiddenSectors.filter((name: unknown) => typeof name === 'string'));
   if (Array.isArray(saved.hiddenCols)) state.hiddenCols = new Set(saved.hiddenCols.filter((key: unknown) => typeof key === 'string' && menuColumns().some(col => col.key === key && !col.locked)));
+  if (saved.buyHidden !== true) BUY_HIDDEN_BY_DEFAULT.forEach(key => state.hiddenCols.add(key)); // a view saved before the buy columns existed
   state.hideStale = saved.hideStale === true;
   const days = Number(saved.staleDays);
   if (Number.isFinite(days) && days >= 1 && days <= 3650) state.staleDays = Math.floor(days);
@@ -4858,8 +4895,7 @@ function screenerUniverse(): Universe | null {
   if (!s) return null;
   if (screenUniverse && screenUniverse.version === s.version) return screenUniverse.universe;
   // Mine: the feed's isMine flags and mineTickers once the updater publishes them; before that the stock feed IS the owner's list
-  const mine = feedMineSet(stockCompanies, mineTickers);
-  const rows = s.raw.map((raw: any) => stockRow(raw, mine));
+  const rows = s.engine; // built with the store, with the buy criteria
   let universe: Universe | null = null;
   scoringResult = null;
   scoresApplied = null;
@@ -5948,6 +5984,50 @@ const OVERVIEW_KEYS: Array<{ key: string; fmt: CellFormat }> = [
   { key: 'fcfMargin', fmt: 'pct' }, { key: 'revenueGrowth3y', fmt: 'pct' }, { key: 'epsGrowth3y', fmt: 'pct' }, { key: 'debtToEquity', fmt: 'x' }, { key: 'pctFromAth', fmt: 'pct' },
 ];
 
+/** The words of an integer or a group average, as the ticker page and the registry say them */
+const BUY_WORDS: Record<string, string> = { great: 'Great', good: 'Good', 'so-so': 'So-so', weak: 'Weak', bad: 'Bad' };
+const BUY_DEF_NAME: Record<string, { en: string; ru: string }> = Object.fromEntries(STOCK_DEFS.map(d => [d.id, d.name]));
+const BUY_DEF_ICON: Record<string, string> = Object.fromEntries(STOCK_DEFS.map(d => [d.id, d.icon ?? '']));
+/** "icon name" of a criterion in the chosen language */
+const buyLabel = (id: string): string => `${BUY_DEF_ICON[id]} ${pick(BUY_DEF_NAME[id])}`;
+/** The scoring of one raw feed row (a ticker page, a red flags cell) */
+function buyResultOf(raw: any) {
+  const metrics = raw.metrics && typeof raw.metrics === 'object' ? raw.metrics : {};
+  return scoreStockRow(normalizeTicker(raw.ticker), typeof raw.sector === 'string' ? raw.sector : null, typeof raw.industry === 'string' ? raw.industry : null, metrics);
+}
+const buyClass = (v: number): string => (v > 0 ? 'tp-good' : v < 0 ? 'tp-bad' : '');
+const buyInt = (v: number): string => (v > 0 ? `+${v}` : String(v));
+
+/** The card "Buy criteria" under Scores: stops on top in red, then the groups with their sums and every criterion as an integer, a color and a why line */
+function buyCriteriaHtml(raw: any): string {
+  const result = buyResultOf(raw);
+  const stops = result.stops.length
+    ? result.stops.map(stop => `<span class="bc-stop tp-bad" title="${escapeHtml(pick(STOP_TITLES[stop.id]))}">${STOP_ICONS[stop.id]} ${escapeHtml(pick(STOP_TITLES[stop.id]))}: ${escapeHtml(pick(stop.why))}</span>`).join('')
+    : `<span class="bc-nostop">${escapeHtml(L('No active stops'))}</span>`;
+  const flags = redFlagsOf(result);
+  const flagChips = flags.length
+    ? flags.map(j => `<span class="bc-stop tp-bad" title="${escapeHtml(`${pick(BUY_DEF_NAME[j.id])}: ${pick(j.why)}`)}">${escapeHtml(buyLabel(j.id))} ${buyInt(j.score ?? 0)}</span>`).join('')
+    : `<span class="bc-nostop">${escapeHtml(L('No red flags'))}</span>`;
+  const criterion = (j: Judged): string => {
+    const name = pick(BUY_DEF_NAME[j.id]);
+    const value = j.score === null ? `<span class="bc-int bc-na">${DASH}</span>` : `<span class="bc-int ${buyClass(j.score)}">${buyInt(j.score)}</span>`;
+    return `<div class="bc-row" title="${escapeHtml(pick(j.why))}"><span class="bc-name">${escapeHtml(BUY_DEF_ICON[j.id])} ${escapeHtml(name)}</span>${value}<span class="bc-why">${escapeHtml(pick(j.why))}</span></div>`;
+  };
+  const groups = STOCK_GROUPS.map(g => {
+    const group = result.groups.filter(x => x.id === g)[0];
+    const sum = group && group.sum !== null ? `<strong class="${buyClass(group.sum)}">${buyInt(group.sum)}</strong> (${group.judged})` : DASH;
+    const w = group ? groupWord(group.sum, group.judged) : null;
+    const rows = result.criteria.filter(j => j.group === g).map(criterion).join('');
+    return `<div class="bc-group"><div class="bc-head"><span>${escapeHtml(pick(GROUP_TITLES[g]))}</span><span class="bc-sum">${sum}${w ? ` ${escapeHtml(L(BUY_WORDS[w]))}` : ''}</span></div>${rows}</div>`;
+  }).join('');
+  return `<h3>${escapeHtml(L('Buy criteria'))}</h3><div class="bc" id="tp-buy">
+    <div class="bc-stops"><span>${escapeHtml(L('Buy stops'))}</span>${stops}</div>
+    <div class="bc-stops"><span>${escapeHtml(L('Red flags'))}</span>${flagChips}</div>${groups}
+    <details class="bc-legend"><summary>${escapeHtml(L('Icon legend'))}</summary><div>${STOCK_DEFS.map(d => `<span title="${escapeHtml(pick(d.name))}">${d.icon} ${escapeHtml(pick(d.name))}</span>`).concat(Object.keys(STOP_ICONS).filter(id => STOP_TITLES[id] && id !== 'stopK1' && id !== 'stopNavErosion').map(id => `<span>${STOP_ICONS[id]} ${escapeHtml(pick(STOP_TITLES[id]))}</span>`)).join('')}</div></details>
+    <div class="bc-note">${escapeHtml(L('Buy criteria are integers from -3 (worst) to +3 (best), 0 is so-so; a stop overrides any sum'))}</div>
+  </div>`;
+}
+
 function overviewTabHtml(ticker: string, id: number): string {
   const s = store;
   if (!s) return '';
@@ -5972,6 +6052,7 @@ function overviewTabHtml(ticker: string, id: number): string {
       <div class="tp-kv tp-kv-wide"><span>${escapeHtml(t('tp.why'))}</span><strong>${escapeHtml(texts.why[id] || DASH)}</strong></div>
       <div class="tp-kv tp-kv-wide"><span>${escapeHtml(t('tp.flags'))}</span><strong class="${texts.flags[id] ? 'tp-bad' : ''}">${escapeHtml(texts.flags[id] || t('tp.noFlags'))}</strong></div>
     </div>
+    ${buyCriteriaHtml(raw)}
   </section>`;
 }
 

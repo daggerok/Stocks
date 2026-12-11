@@ -24,6 +24,8 @@ import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, t
 import { revenueTagsOf, TAGS } from './sec/tags';
 import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, type SignalsResult } from '../src/core/signals';
 import { loadSignalSources } from '../src/core/signals/load';
+import { BUY_PRESET_IDS } from '../src/core/scoring/buy-criteria';
+import { buildCriteriaSnapshot, CRITERIA_FILE, criteriaText, type CriteriaSnapshot } from '../src/core/scoring/buy-snapshot';
 import { buildScoresSnapshot, SCORES_FILE, scoresText, type ScoresSnapshot } from '../src/core/scoring/snapshot';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
 import { buildSectorsDoc, mergeMembership, nyDateTime, parseFundCloses, type Close, type GroupDef, type HoldingRow, type SectorsDoc } from '../src/core/sectors';
@@ -31,6 +33,7 @@ import { loadCompanies, loadMembership, loadSectorsConfig, PROVIDER_FEEDS, sibli
 import { BASE_PRESET_DIR, loadPresets } from '../src/core/screener/load-presets';
 import { mergePeers, parsePeersText } from '../src/core/screener/peers';
 import { feedMineSet, storeRows } from '../src/core/screener/rows';
+import type { Preset } from '../src/core/screener/types';
 import { validatePreset } from '../src/core/screener/validate';
 
 // Stocks listed on Nasdaq, NYSE and Cboe: static ./api/stocks feed.
@@ -1889,6 +1892,7 @@ export function indexDocument(companies: JsonRecord[], mineTickers?: string[]): 
 }
 
 const scoresFile = () => new URL(SCORES_FILE, API_ROOT);
+const criteriaFile = () => new URL(CRITERIA_FILE, API_ROOT);
 const RANGES_FILE = 'ranges.json';
 const rangesFile = () => new URL(RANGES_FILE, API_ROOT);
 const CANDLES_FILE = 'candles.json';
@@ -1914,6 +1918,24 @@ export async function writeScores(options: { also?: URL } = {}): Promise<ScoresS
   await writeIfChanged(scoresFile(), snapshot, (v) => scoresText(v as ScoresSnapshot));
   if (options.also) await writeFeedFile(new URL(SCORES_FILE, options.also), await readFile(scoresFile(), 'utf8'));
   console.log(`[ scores    ] ${SCORES_FILE}: ${snapshot.stocks.rows.length} stocks`);
+  const criteria = await writeCriteria(companies as JsonRecord[], stockRows, String(index.generatedAt ?? ''), presets.filter((p) => BUY_PRESET_IDS.indexOf(p.id) >= 0));
+  if (options.also) await writeFeedFile(new URL(CRITERIA_FILE, options.also), await readFile(criteriaFile(), 'utf8'));
+  console.log(`[ criteria  ] ${CRITERIA_FILE}: ${criteria.rows.length} stocks`);
+  return snapshot;
+}
+
+/**
+ * api/stocks/criteria.json (plan buy-scorecards-f7ee2b56, 6.2): the buy criteria of every stock row (integers, group sums, stops, tags,
+ * rank) for the ticker page's readers and accounts. The feed clock is its generatedAt, so a rerun on the same feed writes nothing;
+ * over 3 MB it throws and the old file stays
+ */
+async function writeCriteria(companies: JsonRecord[], stockRows: ReturnType<typeof storeRows>, generatedAt: string, presets: Preset[]): Promise<CriteriaSnapshot> {
+  const byTicker = new Map<string, JsonRecord>();
+  companies.forEach((c) => { if (typeof c.ticker === 'string' && !byTicker.has(c.ticker)) byTicker.set(c.ticker, c); });
+  const rows = stockRows.map((r) => { const c = byTicker.get(r.ticker) ?? {}; return { ...r, name: typeof c.name === 'string' ? c.name : null, price: typeof c.price === 'number' ? c.price : null }; });
+  const priceAsOf = companies.map((c) => (typeof c.asOfDate === 'string' ? c.asOfDate : '')).reduce((a, b) => (b > a ? b : a), '');
+  const snapshot = buildCriteriaSnapshot(rows, generatedAt, { presets, priceAsOf: priceAsOf || null });
+  await writeIfChanged(criteriaFile(), snapshot, (v) => criteriaText(v as CriteriaSnapshot));
   return snapshot;
 }
 

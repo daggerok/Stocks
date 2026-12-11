@@ -5,6 +5,7 @@
  * Formulas follow scripts/update-data.ts (Stocks) and the brand updaters (ETFs). Families (growth, margins, performance
  * windows, issuer text companions) are generated from small tables so every entry gets a full name, short text and guide
  */
+import { GROUP_TITLES as BUY_GROUP_TITLES, STOCK_DEFS, STOCK_GROUPS, STOP_TITLES } from '../scoring/buy-criteria';
 import type { AssetType, Basis, Direction, MetricDef, Source, Text, Unit } from './types';
 
 export const REGISTRY_SCHEMA_VERSION = 1;
@@ -1914,7 +1915,113 @@ const BENCHMARK_METRICS: MetricDef[] = [
   }),
 ];
 
-const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...OWN_VALUATION, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS];
+// ---------------------------------------------------------------------------
+// buy criteria (plan buy-scorecards-f7ee2b56, src/core/scoring/buy-criteria.ts): an integer per criterion, group sums, derived values,
+// tags, the rank and the number of hard stops. Computed by the row adapter (stockRow) from the feed metrics, never stored in index.json
+
+const BUY_NOTE: Text = {
+  en: 'Computed by the row adapter from the feed metrics with src/core/scoring/buy-criteria.ts and published next to scores.json as criteria.json; a criterion is an integer from -3 (worst) to +3 (best), 0 is so-so; empty = no data or not applicable to the business type',
+  ru: 'Считается адаптером строк по метрикам фида модулем src/core/scoring/buy-criteria.ts и публикуется рядом со scores.json как criteria.json; критерий - целое от -3 (худшее) до +3 (лучшее), 0 - так себе; пусто = нет данных или не применимо к типу бизнеса',
+};
+const buy = (spec: Spec): MetricDef => def({ ...spec, guide: { en: `${spec.guide.en}. ${BUY_NOTE.en}`, ru: `${spec.guide.ru}. ${BUY_NOTE.ru}` } });
+const BUY_CRITERIA: MetricDef[] = STOCK_DEFS.map((d) => buy({
+  id: d.id, icon: d.icon, name: { en: `Buy: ${d.name.en}`, ru: `Покупка: ${d.name.ru}` },
+  formula: `integer -3..+3 from ${d.reads.join(', ')}${d.levels ? `; levels ${d.levels}` : ''}`,
+  unit: 'count', basis: 'snapshot', source: 'computed', direction: 'higher-is-better', thresholds: { good: 1, bad: -1 },
+  nullWhen: { en: 'no data, or the criterion does not apply to the business type of the row', ru: 'нет данных или критерий не применим к типу бизнеса строки' },
+  short: d.tip,
+  guide: {
+    en: `${d.tip.en}. Group: ${BUY_GROUP_TITLES[d.group].en}. ${d.substitute ? 'A substitute for a figure the data does not have. ' : ''}Levels: ${d.levels ?? 'see the formula'}`,
+    ru: `${d.tip.ru}. Группа: ${BUY_GROUP_TITLES[d.group].ru}. ${d.substitute ? 'Замена показателя, которого нет в данных. ' : ''}Уровни: ${d.levels ?? 'см. формулу'}`,
+  },
+}));
+const BUY_SUMS: MetricDef[] = STOCK_GROUPS.map((g) => buy({
+  id: `${g}Sum`, name: { en: `Buy: ${BUY_GROUP_TITLES[g].en} sum`, ru: `Покупка: сумма «${BUY_GROUP_TITLES[g].ru}»` }, formula: `sum of the integers of the ${g} criteria that have a value`,
+  unit: 'count', basis: 'snapshot', source: 'computed', direction: 'higher-is-better',
+  nullWhen: { en: 'no criterion of the group has a value', ru: 'ни у одного критерия группы нет значения' },
+  short: { en: `Sum of the ${BUY_GROUP_TITLES[g].en.toLowerCase()} criteria`, ru: `Сумма критериев «${BUY_GROUP_TITLES[g].ru}»` },
+  guide: {
+    en: `The sum of the criterion integers of the group ${BUY_GROUP_TITLES[g].en}; criteria without data are left out, so the page shows the number judged next to it`,
+    ru: `Сумма целых оценок критериев группы «${BUY_GROUP_TITLES[g].ru}»; критерии без данных не входят, поэтому рядом показано число оценённых`,
+  },
+}));
+const BUY_STOP_LIST = Object.keys(STOP_TITLES).filter((id) => id !== 'stopK1' && id !== 'stopNavErosion').map((id) => STOP_TITLES[id].en).join(', ');
+const BUY_OTHER: MetricDef[] = [
+  buy({
+    id: 'payoutForType', name: { en: 'Buy: payout for the business type', ru: 'Покупка: выплата по типу бизнеса' }, formula: 'REIT: ffoPayoutApprox; regular and midstream: fcfPayout; bank, insurer, utility, BDC: payoutRatio',
+    unit: 'percent', basis: 'fy', source: 'computed', direction: 'lower-is-better', nullWhen: { en: 'the payout of the type is empty', ru: 'выплата своего типа пуста' },
+    short: { en: 'The payout that fits the business type', ru: 'Выплата, подходящая типу бизнеса' },
+    guide: { en: 'Share of the cash flow (FFO for a REIT, net income for banks, insurers, utilities and BDCs, free cash flow otherwise) paid out as dividends, so every type is judged by the figure that fits it', ru: 'Доля потока (FFO у REIT, прибыль у банков, страховых, коммунальных и BDC, свободный поток у остальных), выплаченная дивидендами: каждый тип судится по своему показателю' },
+  }),
+  buy({
+    id: 'fcfPerShareGrowth5y', name: { en: 'Buy: FCF per share growth 5Y', ru: 'Покупка: рост FCF на акцию 5Y' }, formula: '((1 + fcfGrowth5y / 100) / (1 + sharesChange5y / 100) - 1) × 100',
+    unit: 'percent', basis: 'history', source: 'computed', direction: 'higher-is-better', nullWhen: { en: 'fcfGrowth5y or sharesChange5y is empty', ru: 'fcfGrowth5y или sharesChange5y пусто' },
+    short: { en: 'Yearly growth of free cash flow per share over 5 years', ru: 'Годовой рост свободного потока на акцию за 5 лет' },
+    guide: { en: 'The yearly growth of free cash flow per share: the growth of total free cash flow corrected for the change of the share count', ru: 'Годовой рост свободного потока на акцию: рост общего свободного потока с поправкой на изменение числа акций' },
+  }),
+  buy({
+    id: 'divVsFcfGap5y', name: { en: 'Buy: dividend growth minus FCF per share growth', ru: 'Покупка: рост дивиденда минус рост FCF на акцию' }, formula: 'dividendGrowth5y - fcfPerShareGrowth5y, regular and midstream only',
+    unit: 'pp', basis: 'history', source: 'computed', direction: 'lower-is-better', nullWhen: { en: 'a REIT, bank, insurer, utility or BDC, or an input is empty', ru: 'REIT, банк, страховая, коммунальная или BDC, либо вход пуст' },
+    short: { en: 'How much faster the dividend per share grows than free cash flow per share', ru: 'На сколько дивиденд на акцию растёт быстрее свободного потока на акцию' },
+    guide: { en: 'Points per year by which the dividend per share growth exceeds the free cash flow per share growth over 5 years. Above 5 with most of the cash flow already paid out is the stop Dividend outpaces FCF', ru: 'Пункты в год, на которые рост дивиденда на акцию обгоняет рост свободного потока на акцию за 5 лет. Выше 5 при выплате большей части потока - это стоп «Дивиденд растёт быстрее FCF»' },
+  }),
+  buy({
+    id: 'chowder', name: { en: 'Buy: Chowder number', ru: 'Покупка: число Chowder' }, formula: 'dividendYield + dividendGrowth5y',
+    unit: 'pp', basis: 'history', source: 'computed', direction: 'higher-is-better', nullWhen: { en: 'no yield or no 5-year dividend growth', ru: 'нет доходности или роста дивиденда за 5 лет' },
+    short: { en: 'Dividend yield plus 5-year dividend growth', ru: 'Дивидендная доходность плюс рост дивиденда за 5 лет' },
+    guide: { en: 'The Chowder number: yield plus the 5-year dividend growth rate. 12 or more is the usual bar, 8 for utilities and telecom', ru: 'Число Chowder: доходность плюс рост дивиденда за 5 лет. Обычная планка - 12 и больше, 8 для коммунальных и телекома' },
+  }),
+  buy({
+    id: 'chowderMargin', name: { en: 'Buy: Chowder margin', ru: 'Покупка: запас Chowder' }, formula: 'chowder - hurdle (12; 8 for Utilities and Telecom Services)',
+    unit: 'pp', basis: 'history', source: 'computed', direction: 'higher-is-better', nullWhen: { en: 'the Chowder number is empty', ru: 'число Chowder пусто' },
+    short: { en: 'How far the Chowder number is above its hurdle', ru: 'Насколько число Chowder выше своей планки' },
+    guide: { en: 'The Chowder number minus its hurdle: 12 points, 8 for utilities and telecom. Zero or more passes', ru: 'Число Chowder минус планка: 12 пунктов, 8 для коммунальных и телекома. Ноль и выше - проходит' },
+  }),
+  buy({
+    id: 'yieldTrap', name: { en: 'Buy: yield trap', ru: 'Покупка: ловушка доходности' }, formula: 'dividendYield >= 6 and (perf1y <= -20 or yieldVsAvg5y >= 1.3)',
+    unit: 'flag', basis: 'snapshot', source: 'computed', direction: 'neutral', short: { en: 'High yield that comes from a falling price', ru: 'Высокая доходность из-за упавшей цены' },
+    guide: { en: 'True when the yield is 6% or more and either the price fell 20% over a year or the yield is 1.3 times its own 5-year average: the yield is high because the price fell, a classic dividend trap. It is also a hard stop', ru: 'True, когда доходность от 6% и цена упала на 20% за год либо доходность в 1,3 раза выше своей средней за 5 лет: доходность высока из-за упавшей цены, классическая ловушка. Это также жёсткий стоп' },
+  }),
+  buy({
+    id: 'balancedCompounder', name: { en: 'Buy: balanced compounder', ru: 'Покупка: сбалансированный компаундер' }, formula: 'dividendYield 2..2.5, fcfVolatility5y <= 35, no cut in 10 years, cDivCover >= 0',
+    unit: 'flag', basis: 'snapshot', source: 'computed', direction: 'neutral', short: { en: 'Moderate yield, steady cash flow, covered dividend', ru: 'Умеренная доходность, ровный поток, покрытый дивиденд' },
+    guide: { en: 'True for a payer with a yield of 2 to 2.5%, a steady free cash flow (volatility 35 or less), no dividend cut in 10 years and a dividend covered by cash flow', ru: 'True для плательщика с доходностью от 2 до 2,5%, ровным свободным потоком (волатильность до 35), без снижения дивиденда за 10 лет и с дивидендом, покрытым потоком' },
+  }),
+  buy({
+    id: 'capitalAccelerator', name: { en: 'Buy: capital accelerator', ru: 'Покупка: ускоритель капитала' }, formula: 'dividendYield 0.7..1.25, dividendGrowth5y >= 10, no cut in 10 years',
+    unit: 'flag', basis: 'snapshot', source: 'computed', direction: 'neutral', short: { en: 'Low yield with fast dividend growth', ru: 'Низкая доходность и быстрый рост дивиденда' },
+    guide: { en: 'True for a payer with a yield of 0.7 to 1.25%, dividend growth of 10% a year or more over 5 years and no cut in 10 years', ru: 'True для плательщика с доходностью от 0,7 до 1,25%, ростом дивиденда от 10% в год за 5 лет и без снижения за 10 лет' },
+  }),
+  buy({
+    id: 'moatProxy', name: { en: 'Buy: moat proxy', ru: 'Покупка: прокси рва' }, formula: 'grossMargin >= 50 and roic >= 15 and grossMarginSlope3y >= -0.3',
+    unit: 'flag', basis: 'snapshot', source: 'computed', direction: 'neutral', short: { en: 'High margins and returns that are not eroding (a proxy)', ru: 'Высокие маржа и отдача, которые не размываются (прокси)' },
+    guide: { en: 'A proxy, not a market structure fact: gross margin of 50% or more, ROIC of 15% or more and a gross margin that is not falling. It is shown next to the owner-tagged moat and never scored', ru: 'Прокси, а не факт о структуре рынка: валовая маржа от 50%, ROIC от 15% и валовая маржа не падает. Показывается рядом с рвом по меткам владельца и не оценивается' },
+  }),
+  buy({
+    id: 'buyRank', name: { en: 'Buy: rank', ru: 'Покупка: ранг' }, formula: 'sum of the seven group sums, an empty group counts 0',
+    unit: 'count', basis: 'snapshot', source: 'computed', direction: 'higher-is-better', short: { en: 'Sum of all group sums, for sorting only (hidden by default)', ru: 'Сумма всех сумм групп, только для сортировки (по умолчанию скрыта)' },
+    guide: { en: 'The sum of the seven group sums (valuation, entry, quality, growth, dividends, safety, moat). The owner decided against an overall total score: this column is hidden by default and no preset, filter or stop uses it. Ties are broken by the 52-week range, lowest first. A stopped ticker is never in the worth-buying list whatever its rank', ru: 'Сумма семи сумм групп (оценка, вход, качество, рост, дивиденды, надёжность, ров). Владелец решил обойтись без общей оценки: колонка по умолчанию скрыта, ни один пресет, фильтр и стоп её не используют. Равные разводятся по годовому диапазону, ниже - раньше. Тикер со стопом не попадает в список «стоит покупать», каков бы ни был ранг' },
+  }),
+  buy({
+    id: 'redFlagCount', name: { en: 'Buy: red flag count', ru: 'Покупка: число красных флагов' }, formula: 'number of criteria with an integer of -1 or lower; not applicable and no data are not counted',
+    unit: 'count', basis: 'snapshot', source: 'computed', direction: 'lower-is-better', short: { en: 'How many criteria are weak or bad (0 = no red flag)', ru: 'Сколько критериев слабые или плохие (0 - красных флагов нет)' },
+    guide: { en: 'The number of criteria of the row with an integer of -1 or lower. A filter equal to 0 keeps only rows without a red flag; a criterion with no data or not applicable to the business type is not counted. Hidden by default, no preset uses it', ru: 'Число критериев строки с целой оценкой -1 и ниже. Фильтр «равно 0» оставляет только строки без красных флагов; критерий без данных или неприменимый к типу бизнеса не считается. По умолчанию скрыта, ни один пресет её не использует' },
+  }),
+  buy({
+    id: 'redFlags', name: { en: 'Buy: red flags', ru: 'Покупка: красные флаги' }, formula: 'every criterion with an integer of -1 or lower, worst first, as "name -3, name -2"',
+    unit: 'text', basis: 'snapshot', source: 'computed', direction: 'neutral', nullWhen: { en: 'no criterion is -1 or lower', ru: 'нет критерия с -1 и ниже' },
+    short: { en: 'The weak and bad criteria of the row, worst first', ru: 'Слабые и плохие критерии строки, худшие первыми' },
+    guide: { en: 'All criteria of the row with an integer of -1 or lower, the worst first, for example P/E -3, PEG -2. Search it as text; the page shows the names in the chosen language. Hidden by default', ru: 'Все критерии строки с целой оценкой -1 и ниже, худшие первыми, например P/E -3, PEG -2. По ней можно искать как по тексту; страница показывает названия на выбранном языке. По умолчанию скрыта' },
+  }),
+  buy({
+    id: 'buyStops', name: { en: 'Buy: active stops', ru: 'Покупка: активные стопы' }, formula: `number of hard stops that fire: ${BUY_STOP_LIST}`,
+    unit: 'count', basis: 'snapshot', source: 'computed', direction: 'lower-is-better', short: { en: 'How many hard stops fire (0 = none)', ru: 'Сколько жёстких стопов сработало (0 - ни одного)' },
+    guide: { en: 'The number of hard stops that fire for the row. A stop overrides any sum: a stopped ticker is shown red with the reason and is not worth buying. A missing input never fires a stop', ru: 'Число сработавших жёстких стопов строки. Стоп важнее любой суммы: тикер со стопом показан красным с причиной и не годится для покупки. Нет данных - стоп не срабатывает' },
+  }),
+];
+const BUY: MetricDef[] = [...BUY_CRITERIA, ...BUY_SUMS, ...BUY_OTHER];
+
+const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...OWN_VALUATION, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS, ...BUY];
 
 const textCompanion = (base: MetricDef): MetricDef => def({
   id: `${base.id}Text`, name: { en: `${base.name.en} (text)`, ru: `${base.name.ru} (текст)` }, formula: `issuer display text of ${base.id}`,

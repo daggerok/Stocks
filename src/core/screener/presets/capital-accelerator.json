@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "capital-accelerator",
+  "title": {
+    "en": "Capital accelerator",
+    "ru": "Ускоритель капитала"
+  },
+  "description": {
+    "en": "A low yield of 0.7 to 1.25% with dividend growth of 10% a year or more over 5 years, no cut in 10 years and no active buy stop",
+    "ru": "Низкая доходность от 0,7 до 1,25% и рост дивиденда от 10% в год за 5 лет, без снижения за 10 лет и без активных стопов покупки"
+  },
+  "appliesTo": [
+    "stock"
+  ],
+  "match": "all",
+  "conditions": [
+    {
+      "metric": "dividendYield",
+      "op": "range",
+      "value": [
+        0.7,
+        1.25
+      ],
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "dividendGrowth5y",
+      "op": ">=",
+      "value": 10,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "dividendCut10y",
+      "op": "=",
+      "value": false,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "buyStops",
+      "op": "=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    }
+  ]
+}

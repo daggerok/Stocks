@@ -11,6 +11,7 @@
  * compiled classes (etfClasses() over etf-classes.json and qdi.json, benchmark plan sections 5 and 6) isGeared, indexFamily,
  * indexVariant, the normalized sector or theme as industry and the qualified dividend keys
  */
+import { buyMetrics, scoreStockRow } from '../scoring/buy-criteria';
 import { businessType, dilutionFlags } from './business';
 import type { Text } from '../metrics/types';
 import type { ScreenerRow } from './types';
@@ -41,6 +42,8 @@ export function stockRow(company: Feed, mineList?: ReadonlySet<string> | readonl
   const business = businessType(industry, metrics);
   metrics.businessType = business;
   Object.assign(metrics, dilutionFlags(metrics, business));
+  // the buy criteria (integers, group sums, stops, rank, scoring/buy-criteria.ts) read the feed metrics as they are, before they are added
+  Object.assign(metrics, buyMetrics(scoreStockRow(ticker, text(company.sector), industry, metrics)));
   return { ticker, type: 'stock', sector: text(company.sector), industry, isMine: mine(company, ticker, mineList), size: num(metrics.marketCap), metrics };
 }
 
