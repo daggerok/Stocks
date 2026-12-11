@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "safe-dividend-no-yield-trap",
+  "title": {
+    "en": "Safe dividend, no yield trap",
+    "ru": "Надёжный дивиденд, без ловушки доходности"
+  },
+  "description": {
+    "en": "A payer with 10 or more years of increases, no cut, a dividend covered by cash flow, a Chowder margin of 0 or more and no active buy stop (so no yield trap)",
+    "ru": "Плательщик с 10 и более годами повышений, без снижений, с дивидендом, покрытым потоком, запасом Chowder от 0 и без активных стопов покупки (значит, без ловушки доходности)"
+  },
+  "appliesTo": [
+    "stock"
+  ],
+  "match": "all",
+  "conditions": [
+    {
+      "metric": "dividendYield",
+      "op": ">",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "dividendStreak",
+      "op": ">=",
+      "value": 10,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "dividendCut10y",
+      "op": "=",
+      "value": false,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "cDivCover",
+      "op": ">=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "chowderMargin",
+      "op": ">=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "buyStops",
+      "op": "=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    }
+  ]
+}

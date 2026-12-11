@@ -24,6 +24,8 @@ export type Direction = 'higher-is-better' | 'lower-is-better' | 'neutral';
 
 export type MetricDef = {
   id: string;
+  /** one emoji that marks the metric where space is short (the buy criteria, owner 2026-12-11) */
+  icon?: string;
   name: Text;
   formula: string;
   unit: Unit;

@@ -1,8 +1,9 @@
 /// <reference lib="esnext" />
 /** Sections of the guide and the metric picker: every registry entry belongs to exactly one, in this order */
+import { BUY_METRIC_IDS } from '../scoring/buy-criteria';
 import type { MetricDef, Text } from './types';
 
-export type MetricGroup = 'valuation' | 'quality' | 'safety' | 'dividends' | 'growth' | 'price' | 'etf' | 'fields' | 'scores';
+export type MetricGroup = 'valuation' | 'quality' | 'safety' | 'dividends' | 'growth' | 'price' | 'etf' | 'fields' | 'scores' | 'buy';
 
 export const METRIC_GROUPS: ReadonlyArray<{ id: MetricGroup; title: Text }> = [
   { id: 'valuation', title: { en: 'Valuation', ru: 'Оценка' } },
@@ -13,6 +14,7 @@ export const METRIC_GROUPS: ReadonlyArray<{ id: MetricGroup; title: Text }> = [
   { id: 'price', title: { en: 'Price, returns and swings', ru: 'Цена, доходность и свинги' } },
   { id: 'etf', title: { en: 'ETF issuer data', ru: 'Данные эмитентов ETF' } },
   { id: 'fields', title: { en: 'Fields: ticker, type, sector, size', ru: 'Поля: тикер, тип, сектор, размер' } },
+  { id: 'buy', title: { en: 'Buy criteria: integers -3 to +3, stops, rank', ru: 'Критерии покупки: целые от -3 до +3, стопы, ранг' } },
   { id: 'scores', title: { en: 'Scores, archetype, status and flags', ru: 'Оценки, архетип, статус и флаги' } },
 ];
 
@@ -32,6 +34,7 @@ put('dividends', ['dividendStreak', 'dividendCut10y', 'dividendIrregular']);
 put('price', ['perfSi', 'maxDrawdown1y', 'maxDrawdown3y', 'maxDrawdown5y', 'maxDrawdown10y', 'benchmarkAsOf'].concat(...['Spy', 'Qqq'].map((b) => ['1y', '3y', '5y', '10y'].map((h) => `vs${b}${h}`).concat([`beta1y${b}`, `corr1y${b}`, `upCapture3y${b}`, `downCapture3y${b}`, `relStrength3m${b}`, `stressReturn${b}`, `stressBasis${b}`]))));
 put('dividends', ['paymentsPerYear', 'payFrequency', 'qualifiedDividendPct', 'qualifiedDividendYear', 'qualifiedDividendBasis']);
 put('fields', ['indexFamily', 'indexVariant', 'isGeared']);
+put('buy', BUY_METRIC_IDS);
 put('scores', ['scoreCheap', 'scoreQuality', 'scoreSafety', 'scoreDividend', 'scoreEntry', 'statusScore', 'archetype', 'status', 'why', 'flags', 'flagCount']);
 put('fields', ['ticker', 'type', 'sector', 'industry', 'isMine', 'size', 'isAdr', 'country', 'ttmIsAnnual', 'isReit', 'businessType']);
 

@@ -1,0 +1,63 @@
+/// <reference types="bun" />
+import { describe, expect, test } from 'bun:test';
+import { loadPresets } from '../screener/load-presets';
+import { stockRow } from '../screener/rows';
+import { BUY_PRESET_IDS } from './buy-criteria';
+import { buildCriteriaSnapshot, CRITERIA_FIELDS, criteriaText, parseCriteriaSnapshot } from './buy-snapshot';
+
+const NOW = '2026-12-11T01:41:11Z';
+const demo = { ticker: 'Demo', name: 'Demo Corp', sector: 'Healthcare', industry: 'Drug Manufacturers - General', price: 100, metrics: { marketCap: 5e9, price: 100, pe: 18, pFcf: 22, dividendYield: 2.2, dividendCut10y: false, fcfVolatility5y: 20, fcfPayout: 40, range52w: 30, pFcfPct5y: 95 } };
+const bank = { ticker: '1111', name: 'Bank 1111', sector: 'Financial Services', industry: 'Banks - Diversified', price: 50, metrics: { marketCap: 9e9, pe: 12.67, pb: 2.29, roe: 17.72, payoutRatio: 29.14, dividendYield: 1.97, dividendStreak: 15, dividendCut10y: false, fcfNegativeYears: 3 } };
+const rows = [demo, bank].map((c) => ({ ...stockRow(c), name: c.name, price: c.price }));
+const at = (row: unknown[], id: string): unknown => row[CRITERIA_FIELDS.indexOf(id)];
+
+describe('criteria snapshot', () => {
+  test('round trip: build, text, parse gives equal rows and the same text again', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW, { presets: loadPresets().filter((p) => BUY_PRESET_IDS.indexOf(p.id) >= 0), priceAsOf: '2026-12-10' });
+    const text = criteriaText(snap);
+    const back = parseCriteriaSnapshot(JSON.parse(text));
+    expect(back).toEqual(snap);
+    expect(criteriaText(buildCriteriaSnapshot(rows, NOW, { presets: snap.presets, priceAsOf: '2026-12-10' }))).toBe(text);
+    expect(snap.presets.length).toBe(4);
+    expect(snap.asOf).toEqual({ feed: NOW, price: '2026-12-10' });
+    expect(snap.rows.every((r) => r.length === snap.fields.length)).toBe(true);
+    expect(text.split('\n').length).toBeGreaterThan(snap.rows.length); // one row per line
+  });
+
+  test('the row carries header values, integers, tags and stops', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    const d = snap.rows.filter((r) => r[0] === 'DEMO')[0];
+    expect(at(d, 'name')).toBe('Demo Corp');
+    expect(at(d, 'businessType')).toBe('regular');
+    expect(at(d, 'cPe')).toBe(1); // P/E 18 is within 20
+    expect(at(d, 'tags')).toEqual(['balancedCompounder']);
+    expect(at(d, 'redFlagCount')).toBe((at(d, 'redFlags') as string[]).length);
+    expect(at(d, 'stops')).toEqual(['stopExpensiveVsOwn']); // pFcfPct5y 95 is in the top 10% of its own 5 years
+  });
+
+  test('a bank row carries businessType bank, no safety group and no FCF stop', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    const b = snap.rows.filter((r) => r[0] === '1111')[0];
+    expect(at(b, 'businessType')).toBe('bank');
+    expect(at(b, 'safetyJudged')).toBe(0);
+    expect(at(b, 'safetySum')).toBeNull();
+    expect(at(b, 'cPFcf')).toBeNull();
+    expect(at(b, 'stops')).toEqual([]);
+  });
+
+  test('defs and stops carry an icon', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    expect(snap.defs.every((d) => d.icon.length > 0)).toBe(true);
+    expect(snap.stops.every((s) => s.icon.length > 0)).toBe(true);
+  });
+
+  test('a file over 4 MB throws, a parse of another shape gives null', () => {
+    const huge = buildCriteriaSnapshot([{ ...rows[0], name: 'x'.repeat(4 * 1024 * 1024 + 10) }], NOW);
+    expect(() => criteriaText(huge)).toThrow(/above the budget/);
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    expect(parseCriteriaSnapshot({ ...snap, schemaVersion: 2 })).toBeNull();
+    expect(parseCriteriaSnapshot({ ...snap, fields: snap.fields.slice(1) })).toBeNull();
+    expect(parseCriteriaSnapshot({ ...snap, rows: [[1, 2]] })).toBeNull();
+    expect(parseCriteriaSnapshot(null)).toBeNull();
+  });
+});

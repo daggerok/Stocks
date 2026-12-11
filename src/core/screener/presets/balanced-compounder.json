@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "balanced-compounder",
+  "title": {
+    "en": "Balanced compounder",
+    "ru": "Сбалансированный компаундер"
+  },
+  "description": {
+    "en": "A payer with a yield of 2 to 2.5%, steady free cash flow, no dividend cut in 10 years, a dividend covered by cash flow and no active buy stop",
+    "ru": "Плательщик с доходностью от 2 до 2,5%, ровным свободным потоком, без снижения дивиденда за 10 лет, с дивидендом, покрытым потоком, и без активных стопов покупки"
+  },
+  "appliesTo": [
+    "stock"
+  ],
+  "match": "all",
+  "conditions": [
+    {
+      "metric": "dividendYield",
+      "op": "range",
+      "value": [
+        2,
+        2.5
+      ],
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfVolatility5y",
+      "op": "<=",
+      "value": 35,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "dividendCut10y",
+      "op": "=",
+      "value": false,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "cDivCover",
+      "op": ">=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "buyStops",
+      "op": "=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    }
+  ]
+}

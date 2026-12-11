@@ -17,6 +17,7 @@ import {
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
 import { MISSING_FILINGS } from './sec/filings';
+import { parseCriteriaSnapshot } from '../src/core/scoring/buy-snapshot';
 import { applyScoresSnapshot, computeScoring, parseScoresSnapshot, stocksScoresKey } from '../src/core/scoring';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
 import { createUniverse, feedMineSet, mergePeers, parsePeersText, storeRows } from '../src/core/screener';
@@ -696,6 +697,19 @@ describe('pipeline', () => {
     expect(JSON.parse(text)).not.toHaveProperty('etfs'); // stocks only: the ETFs hub scores its funds itself
     await run(controls());
     expect(await readText('scores.json')).toBe(text);
+  });
+
+  test('criteria.json: every run writes the buy criteria of every stock row next to scores.json; a rerun writes nothing', async () => {
+    await run(controls());
+    const index = await readIndex();
+    const text = await readText('criteria.json');
+    const snapshot = parseCriteriaSnapshot(JSON.parse(text));
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.generatedAt).toBe(index.generatedAt);
+    expect(snapshot?.rows.map((r) => r[0])).toEqual(index.companies.map((c: { ticker: string }) => c.ticker));
+    expect(snapshot?.presets.map((p) => p.id).sort()).toEqual(['balanced-compounder', 'capital-accelerator', 'cheap-quality-entry', 'safe-dividend-no-yield-trap']);
+    await run(controls());
+    expect(await readText('criteria.json')).toBe(text);
   });
 
   test('--signals: compares with the index before the run, a rerun writes the same file, a stock with a failed source is quiet', async () => {
