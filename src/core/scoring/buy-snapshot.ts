@@ -17,8 +17,8 @@ import {
 } from './buy-criteria';
 
 export const CRITERIA_SCHEMA_VERSION = 1;
-/** Bump when a level, a stop or a tag changes meaning: readers may show a notice */
-export const CRITERIA_VERSION = 1;
+/** Bump when a level, a stop or a tag changes meaning or an id: readers may show a notice. 2 (2026-12-11): ids, tags and names carry their time window (cNoCut10Y, stopDividendCut10Y, ...) */
+export const CRITERIA_VERSION = 2;
 /** Next to index.json and scores.json: api/stocks/criteria.json */
 export const CRITERIA_FILE = 'criteria.json';
 /**

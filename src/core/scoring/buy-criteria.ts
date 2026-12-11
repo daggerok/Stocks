@@ -27,15 +27,15 @@ export const GROUP_TITLES: Record<string, Text2> = {
 export const STOCK_GROUPS = ['valuation', 'entry', 'quality', 'growth', 'dividends', 'safety', 'moat'];
 export const ETF_GROUPS = ['etfMethod', 'etfReturn', 'etfIncome', 'etfCostRisk'];
 export const STOP_TITLES: Record<string, Text2> = {
-  stopYieldTrap: { en: 'Yield trap', ru: 'Ловушка доходности' },
-  stopDividendCut: { en: 'Dividend cut in 10 years', ru: 'Снижение дивиденда за 10 лет' },
-  stopDivOutpacesFcf: { en: 'Dividend outpaces FCF', ru: 'Дивиденд растёт быстрее FCF' },
-  stopMarginsFalling: { en: 'Margins falling', ru: 'Маржи падают' },
+  stopYieldTrap1Y5Y: { en: 'Yield trap (1Y price fall or yield vs own 5Y average)', ru: 'Ловушка доходности (падение цены за 1 год или доходность к своей средней за 5 лет)' },
+  stopDividendCut10Y: { en: 'Dividend cut in 10Y', ru: 'Снижение дивиденда за 10 лет' },
+  stopDivOutpacesFcf5Y: { en: 'Dividend outpaces FCF (5Y)', ru: 'Дивиденд растёт быстрее FCF (5 лет)' },
+  stopMarginsFalling3Y: { en: 'Margins falling (3Y slope)', ru: 'Маржи падают (наклон за 3 года)' },
   stopPayoutAboveFcf: { en: 'Payout above cash flow', ru: 'Выплаты выше потока' },
-  stopFcfNegative: { en: 'Negative FCF 2+ years', ru: 'Отрицательный FCF 2+ лет' },
-  stopExpensiveVsOwn: { en: 'Expensive vs own 5Y history', ru: 'Дорого к своей истории 5Y' },
+  stopFcfNegative2Y: { en: 'Negative FCF 2+ years in a row', ru: 'Отрицательный FCF 2+ лет подряд' },
+  stopExpensiveVsOwn5Y: { en: 'Expensive vs own 5Y history', ru: 'Дорого к своей истории 5Y' },
   stopK1: { en: 'K-1 tax form', ru: 'Налоговая форма K-1' },
-  stopNavErosion: { en: 'NAV erosion of an income fund', ru: 'Эрозия NAV фонда дохода' },
+  stopNavErosion: { en: 'NAV erosion of an income fund (price return a year, longest of 5Y, 3Y, 1Y)', ru: 'Эрозия NAV фонда дохода (доходность цены в год, самый длинный из 5, 3, 1 года)' },
 };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -184,10 +184,10 @@ export function derivedStock(input: StockInput, config: Config): Record<string, 
   const fg = num(m.fcfGrowth5y), sc = num(m.sharesChange5y), dg = num(m.dividendGrowth5y);
   d.fcfPerShareGrowth5y = fg === null || sc === null ? null : ((1 + fg / 100) / (1 + sc / 100) - 1) * 100;
   d.divVsFcfGap5y = (bt === 'regular' || bt === 'midstream') && dg !== null && d.fcfPerShareGrowth5y !== null ? dg - d.fcfPerShareGrowth5y : null;
-  d.chowder = y0 !== null && dg !== null ? y0 + dg : null;
+  d.chowder5y = y0 !== null && dg !== null ? y0 + dg : null;
   d.chowderHurdle = input.sector === 'Utilities' || input.industry === 'Telecom Services' ? config.chowderHurdleUtilitiesTelecom : config.chowderHurdle;
   const y = num(m.dividendYield);
-  d.chowderMargin = y !== null && dg !== null ? y + dg - d.chowderHurdle : null;
+  d.chowderMargin5y = y !== null && dg !== null ? y + dg - d.chowderHurdle : null;
   const an = input.meta?.annual ?? [];
   let rmin: number | null = null;
   if (an.length >= 5) {
@@ -234,24 +234,24 @@ const SPECS: Spec[] = [
     levelsOf: (c) => lvRoic(c.cfg.roicHurdle),
     value: (c) => (c.bt === 'bank' || c.bt === 'insurer' ? null : num(c.m.roic)),
   }),
-  mk('cRoicStable', 'quality', T('Lowest ROIC of 5Y', 'Худший ROIC за 5 лет'), T('The weakest year of the last five', 'Самый слабый год из последних пяти'), ['roicMin5y'], high([12, 9, 6, 0], 2, -2), { value: (c) => c.d.roicMin5y }),
+  mk('cRoicStable5Y', 'quality', T('Lowest ROIC of 5Y', 'Худший ROIC за 5 лет'), T('The weakest year of the last five', 'Самый слабый год из последних пяти'), ['roicMin5y'], high([12, 9, 6, 0], 2, -2), { value: (c) => c.d.roicMin5y }),
   mk('cRoe', 'quality', T('ROE', 'ROE'), T('Return on equity. Capped at +1 when debt to equity is above 2', 'Доходность капитала. Не выше +1 при долге к капиталу больше 2'), ['roe'], H7([25, 18, 12, 8, 4, 0]), {
     cap: (c, s) => { const de = num(c.m.debtToEquity); return de !== null && de > 2 && s > 1 ? { score: 1, note: T(`debt to equity ${f(de)} caps it at +1`, `долг к капиталу ${f(de)} ограничивает до +1`) } : null; },
   }),
   mk('cFcfMargin', 'quality', T('FCF margin', 'Маржа FCF'), T('Free cash flow per dollar of sales', 'Свободный поток на доллар выручки'), ['fcfMargin'], H7([25, 15, 10, 5, 0, -10])),
   mk('cCashConversion', 'quality', T('FCF to net income', 'FCF к прибыли'), T('Profit backed by cash', 'Прибыль, подкреплённая деньгами'), ['fcfToNi'], H5([1.2, 0.9, 0.6, 0.3])),
-  marginTrend('cGrossMarginTrend', 'gross', T('Gross margin trend', 'Тренд валовой маржи'), T('Pricing power: gross margin change over 5 years (else 3y slope x 3)', 'Ценовая власть: изменение валовой маржи за 5 лет (иначе наклон 3y x 3)')),
-  marginTrend('cOperatingMarginTrend', 'operating', T('Operating margin trend', 'Тренд операционной маржи'), T('Operating margin change over 5 years (else 3y slope x 3)', 'Изменение операционной маржи за 5 лет (иначе наклон 3y x 3)')),
-  mk('cFcfStability', 'quality', T('FCF stability', 'Стабильность FCF'), T('Volatility of free cash flow over 5 years, lower is better', 'Волатильность свободного потока за 5 лет, меньше - лучше'), ['fcfVolatility5y'], L5([20, 35, 60, 100])),
+  marginTrend('cGrossMarginTrend5Y', 'gross', T('Gross margin trend 5Y', 'Тренд валовой маржи 5 лет'), T('Pricing power: gross margin change over 5 years (else 3 year slope x 3); a 10 year fall of more than 3 points caps it at -1', 'Ценовая власть: изменение валовой маржи за 5 лет (иначе наклон за 3 года x 3); падение за 10 лет больше 3 п.п. ограничивает до -1')),
+  marginTrend('cOperatingMarginTrend5Y', 'operating', T('Operating margin trend 5Y', 'Тренд операционной маржи 5 лет'), T('Operating margin change over 5 years (else 3 year slope x 3); a 10 year fall of more than 3 points caps it at -1', 'Изменение операционной маржи за 5 лет (иначе наклон за 3 года x 3); падение за 10 лет больше 3 п.п. ограничивает до -1')),
+  mk('cFcfStability5Y', 'quality', T('FCF stability 5Y', 'Стабильность FCF 5 лет'), T('Volatility of free cash flow over 5 years, lower is better', 'Волатильность свободного потока за 5 лет, меньше - лучше'), ['fcfVolatility5y'], L5([20, 35, 60, 100])),
   // 3.4 growth
   growth('cRevenue5y', 'Revenue growth 5Y', 'Рост выручки 5Y', 'revenueGrowth5y', H7([20, 12, 7, 3, 0, -5]), T('Yearly revenue growth over 5 years', 'Годовой рост выручки за 5 лет')),
   growth('cRevenue3y', 'Revenue growth 3Y', 'Рост выручки 3Y', 'revenueGrowth3y', H7([20, 12, 7, 3, 0, -5]), T('Yearly revenue growth over 3 years', 'Годовой рост выручки за 3 года')),
   growth('cEps5y', 'EPS growth 5Y', 'Рост EPS 5Y', 'epsGrowth5y', H7([20, 12, 7, 3, 0, -8]), T('Yearly EPS growth over 5 years', 'Годовой рост EPS за 5 лет')),
   growth('cFcf5y', 'FCF growth 5Y', 'Рост FCF 5Y', 'fcfGrowth5y', H7([20, 12, 7, 3, 0, -8]), T('Yearly growth of total free cash flow over 5 years', 'Годовой рост свободного потока за 5 лет')),
-  diff('cRevenueAccel', 'growth', T('Revenue speeding up', 'Ускорение выручки'), T('Last year growth minus 3 year growth', 'Рост за год минус рост за 3 года'), 'revenueGrowth', 'revenueGrowth3y', H5([5, 1.5, -1.5, -5])),
-  diff('cEpsAccel', 'growth', T('EPS speeding up', 'Ускорение EPS'), T('3 year EPS growth minus 5 year growth', 'Рост EPS за 3 года минус за 5 лет'), 'epsGrowth3y', 'epsGrowth5y', H5([5, 1.5, -1.5, -5])),
-  growth('cForwardEps', 'Expected EPS growth', 'Ожидаемый рост EPS', 'epsGrowthNextYearEst', H5([20, 10, 4, 0]), T('Analyst estimate of next year EPS growth', 'Оценка аналитиков роста EPS на год вперёд')),
-  threeState('cSteadyGrowth', 'growth', T('Steady growth', 'Ровный рост'), T('Revenue growth of 1, 3 and 5 years all positive', 'Рост выручки за 1, 3 и 5 лет везде положителен'), ['revenueGrowth', 'revenueGrowth3y', 'revenueGrowth5y'], 3),
+  diff('cRevenueAccel1Yv3Y', 'growth', T('Revenue speeding up (1Y vs 3Y)', 'Ускорение выручки (1 год к 3 годам)'), T('Last 1 year growth minus 3 year growth', 'Рост за 1 год минус рост за 3 года'), 'revenueGrowth', 'revenueGrowth3y', H5([5, 1.5, -1.5, -5])),
+  diff('cEpsAccel3Yv5Y', 'growth', T('EPS speeding up (3Y vs 5Y)', 'Ускорение EPS (3 года к 5 годам)'), T('3 year EPS growth minus 5 year growth', 'Рост EPS за 3 года минус за 5 лет'), 'epsGrowth3y', 'epsGrowth5y', H5([5, 1.5, -1.5, -5])),
+  growth('cForwardEps1Y', 'Expected EPS growth (next 1Y)', 'Ожидаемый рост EPS (следующий 1 год)', 'epsGrowthNextYearEst', H5([20, 10, 4, 0]), T('Analyst estimate of next year EPS growth', 'Оценка аналитиков роста EPS на год вперёд')),
+  threeState('cSteadyGrowth1Y3Y5Y', 'growth', T('Steady growth (1Y, 3Y, 5Y)', 'Ровный рост (1, 3, 5 лет)'), T('Revenue growth of 1, 3 and 5 years all positive', 'Рост выручки за 1, 3 и 5 лет везде положителен'), ['revenueGrowth', 'revenueGrowth3y', 'revenueGrowth5y'], 3),
   // 3.5 dividends
   mk('cYield', 'dividends', T('Dividend yield', 'Дивидендная доходность'), T('Not monotonic on purpose: above 6 is suspect', 'Нарочно не монотонно: выше 6 подозрительно'), ['dividendYield'], null, {
     custom: (c) => {
@@ -266,8 +266,8 @@ const SPECS: Spec[] = [
   divGrowth('cDivGrowth1y', 'Dividend growth 1Y', 'Рост дивиденда 1Y', 'dividendGrowth'),
   divGrowth('cDivGrowth3y', 'Dividend growth 3Y', 'Рост дивиденда 3Y', 'dividendGrowth3y'),
   divGrowth('cDivGrowth5y', 'Dividend growth 5Y', 'Рост дивиденда 5Y', 'dividendGrowth5y'),
-  mk('cStreak', 'dividends', T('Dividend streak', 'Серия роста дивиденда'), T('Years of increases in a row', 'Лет подряд с ростом'), ['dividendStreak'], high([25, 10, 5, 1], 3, -1)),
-  mk('cNoCut', 'dividends', T('No dividend cut', 'Без снижения дивиденда'), T('No cut in 10 years (also a stop)', 'Без снижения за 10 лет (также стоп)'), ['dividendCut10y'], null, {
+  mk('cStreak', 'dividends', T('Dividend streak (years in a row)', 'Серия роста дивиденда (лет подряд)'), T('Complete calendar years of increases in a row, counted back from the last complete year', 'Полных календарных лет подряд с ростом, считая назад от последнего полного года'), ['dividendStreak'], high([25, 10, 5, 1], 3, -1)),
+  mk('cNoCut10Y', 'dividends', T('No dividend cut (10Y)', 'Без снижения дивиденда (10 лет)'), T('No cut in 10 years (also a stop)', 'Без снижения за 10 лет (также стоп)'), ['dividendCut10y'], null, {
     custom: (c) => {
       const v = c.m.dividendCut10y;
       if (typeof v !== 'boolean') return null;
@@ -291,9 +291,9 @@ const SPECS: Spec[] = [
       return { score: s, value: v, ...e };
     },
   }),
-  mk('cChowder', 'dividends', T('Chowder margin', 'Маржа Chowder'), T('Yield + 5Y dividend growth minus a hurdle of 12 (8 for utilities and telecom)', 'Доходность + рост дивиденда 5Y минус порог 12 (8 для коммунальных и телекома)'), ['chowderMargin'], lvChow, { value: (c) => c.d.chowderMargin }),
-  mk('cDivVsFcf', 'dividends', T('Dividend vs FCF growth', 'Рост дивиденда против FCF'), T('Dividend growth minus FCF per share growth over 5 years: the dividend must not outpace cash flow', 'Рост дивиденда минус рост FCF на акцию за 5 лет: дивиденд не должен обгонять поток'), ['divVsFcfGap5y'], lvGap, { value: (c) => c.d.divVsFcfGap5y }),
-  mk('cFcfTrend', 'dividends', T('FCF trend 3Y-5Y', 'Динамика FCF 3Y-5Y'), T('FCF growth over 3 and 5 years', 'Рост FCF за 3 и 5 лет'), ['fcfGrowth3y', 'fcfGrowth5y'], null, {
+  mk('cChowder5Y', 'dividends', T('Chowder margin 5Y', 'Маржа Chowder 5 лет'), T('Yield + 5Y dividend growth minus a hurdle of 12 (8 for utilities and telecom)', 'Доходность + рост дивиденда 5Y минус порог 12 (8 для коммунальных и телекома)'), ['chowderMargin5y'], lvChow, { value: (c) => c.d.chowderMargin5y }),
+  mk('cDivVsFcf5Y', 'dividends', T('Dividend vs FCF growth 5Y', 'Рост дивиденда против FCF 5 лет'), T('Dividend growth minus FCF per share growth over 5 years: the dividend must not outpace cash flow', 'Рост дивиденда минус рост FCF на акцию за 5 лет: дивиденд не должен обгонять поток'), ['divVsFcfGap5y'], lvGap, { value: (c) => c.d.divVsFcfGap5y }),
+  mk('cFcfTrend3Y5Y', 'dividends', T('FCF trend 3Y-5Y', 'Динамика FCF 3Y-5Y'), T('FCF growth over 3 and 5 years', 'Рост FCF за 3 и 5 лет'), ['fcfGrowth3y', 'fcfGrowth5y'], null, {
     custom: (c) => {
       const a = num(c.m.fcfGrowth3y), b = num(c.m.fcfGrowth5y);
       if (a === null || b === null) return null;
@@ -316,7 +316,7 @@ const SPECS: Spec[] = [
     fallback: (c) => (c.m.interestCoverageNote === 'no debt' ? { score: 3, value: 'no debt', en: 'Interest coverage: no debt, great (+3)', ru: 'Покрытие процентов: долга нет, отлично (+3)' } : null),
   }),
   mk('cQuickRatio', 'safety', T('Quick ratio', 'Быстрая ликвидность'), T('Liquid assets over short-term debts', 'Ликвидные активы к краткосрочным долгам'), ['quickRatio'], lvQuick, { naIf: (c) => c.bt === 'reit' }),
-  mk('cDebtVsEbitda', 'safety', T('Debt vs earnings growth', 'Долг против роста прибыли'), T('Debt growth 3Y minus EBITDA (else operating cash flow) growth 3Y', 'Рост долга 3Y минус рост EBITDA (иначе операционного потока) 3Y'), ['debtGrowth3y', 'ebitdaGrowth3y'], lvDebtE, {
+  mk('cDebtVsEbitda3Y', 'safety', T('Debt vs earnings growth 3Y', 'Долг против роста прибыли 3 года'), T('Debt growth 3Y minus EBITDA (else operating cash flow) growth 3Y', 'Рост долга 3Y минус рост EBITDA (иначе операционного потока) 3Y'), ['debtGrowth3y', 'ebitdaGrowth3y'], lvDebtE, {
     naIf: (c) => c.bt === 'bank' || c.bt === 'insurer',
     custom: (c) => {
       const dg = num(c.m.debtGrowth3y);
@@ -342,7 +342,7 @@ const SPECS: Spec[] = [
     },
   }),
   mk('cCreditRating', 'safety', T('Credit rating', 'Кредитный рейтинг'), T('Owner-tagged rating (phase S1), no data yet', 'Рейтинг по меткам владельца (фаза S1), данных пока нет'), ['creditRating'], null, { noData: true }),
-  mk('cMaturityWall', 'safety', T('Debt maturity wall', 'Стена погашений'), T('Share of debt due in 2 years (phase S3), no data yet', 'Доля долга к погашению за 2 года (фаза S3), данных пока нет'), ['debtDue2yShare'], low([10, 20, 25, 30, 40], 2, -3)),
+  mk('cMaturityWall2Y', 'safety', T('Debt maturity wall (2Y)', 'Стена погашений (2 года)'), T('Share of debt due in 2 years (phase S3), no data yet', 'Доля долга к погашению за 2 года (фаза S3), данных пока нет'), ['debtDue2yShare'], low([10, 20, 25, 30, 40], 2, -3)),
   // 3.7 moat
   mk('cMoat', 'moat', T('Moat', 'Ров'), T('Owner-tagged market structure: monopoly, duopoly, oligopoly, none', 'Рыночная структура по меткам владельца: монополия, дуополия, олигополия, нет'), ['moat'], null, {
     custom: (c) => {
@@ -359,15 +359,15 @@ const SPECS: Spec[] = [
 export const CRITERION_ICONS: Record<string, string> = {
   cPe: '💰', cForwardPe: '🔮', cPs: '🛒', cForwardPs: '🛍️', cPFcf: '💵', cPb: '📚', cEvEbitda: '🏢', cPeg: '⚖️', cPeVsOwn5y: '📆', cPFfo: '🏘️',
   cPFcfVsOwn5y: '🕰️', cEvEbitdaVsOwn5y: '⏳', cRange52w: '🎚️', cFromAth: '🏔️', cYieldVsOwn5y: '🔁',
-  cRoic: '🎯', cRoicStable: '🧱', cRoe: '🏦', cFcfMargin: '🧮', cCashConversion: '💱', cGrossMarginTrend: '📉', cOperatingMarginTrend: '📊', cFcfStability: '🪨',
-  cRevenue5y: '📈', cRevenue3y: '🚀', cEps5y: '🌱', cFcf5y: '🌳', cRevenueAccel: '⚡', cEpsAccel: '🔥', cForwardEps: '🔭', cSteadyGrowth: '🪜',
-  cYield: '🪙', cDivGrowth1y: '🌿', cDivGrowth3y: '🍀', cDivGrowth5y: '🌲', cStreak: '🏆', cNoCut: '✂️', cPayout: '🥧', cDivCover: '🛡️', cChowder: '🍲', cDivVsFcf: '🏃', cFcfTrend: '🌊',
-  cDebtToEquity: '💸', cNetDebtToEbitda: '🧾', cInterestCoverage: '🔗', cQuickRatio: '💧', cDebtVsEbitda: '⛓️', cCreditProxy: '🧪', cCreditRating: '🅰️', cMaturityWall: '🧗',
+  cRoic: '🎯', cRoicStable5Y: '🧱', cRoe: '🏦', cFcfMargin: '🧮', cCashConversion: '💱', cGrossMarginTrend5Y: '📉', cOperatingMarginTrend5Y: '📊', cFcfStability5Y: '🪨',
+  cRevenue5y: '📈', cRevenue3y: '🚀', cEps5y: '🌱', cFcf5y: '🌳', cRevenueAccel1Yv3Y: '⚡', cEpsAccel3Yv5Y: '🔥', cForwardEps1Y: '🔭', cSteadyGrowth1Y3Y5Y: '🪜',
+  cYield: '🪙', cDivGrowth1y: '🌿', cDivGrowth3y: '🍀', cDivGrowth5y: '🌲', cStreak: '🏆', cNoCut10Y: '✂️', cPayout: '🥧', cDivCover: '🛡️', cChowder5Y: '🍲', cDivVsFcf5Y: '🏃', cFcfTrend3Y5Y: '🌊',
+  cDebtToEquity: '💸', cNetDebtToEbitda: '🧾', cInterestCoverage: '🔗', cQuickRatio: '💧', cDebtVsEbitda3Y: '⛓️', cCreditProxy: '🧪', cCreditRating: '🅰️', cMaturityWall2Y: '🧗',
   cMoat: '🏰',
-  eMethod: '🧭', eTax: '📋', eQualified: '🎟️', eRule72: '⏱️', eVsSpy: '🥇', eVsQqq: '🥈', eNavErosion: '🕳️', eDivGrowth: '🌾', eStreak: '🔢', eNoCut: '🪡', eCost: '🏷️', eDrawdown: '🌋',
+  eMethod: '🧭', eTax: '📋', eQualified: '🎟️', eRule72: '⏱️', eVsSpy: '🥇', eVsQqq: '🥈', eNavErosion: '🕳️', eDivGrowth: '🌾', eStreak: '🔢', eNoCut10Y: '🪡', eCost: '🏷️', eDrawdown: '🌋',
 };
 export const STOP_ICONS: Record<string, string> = {
-  stopYieldTrap: '🪤', stopDividendCut: '🔪', stopDivOutpacesFcf: '🚨', stopMarginsFalling: '🔻', stopPayoutAboveFcf: '🧨', stopFcfNegative: '🩸', stopExpensiveVsOwn: '🎈',
+  stopYieldTrap1Y5Y: '🪤', stopDividendCut10Y: '🔪', stopDivOutpacesFcf5Y: '🚨', stopMarginsFalling3Y: '🔻', stopPayoutAboveFcf: '🧨', stopFcfNegative2Y: '🩸', stopExpensiveVsOwn5Y: '🎈',
   stopK1: '📑', stopNavErosion: '⛏️',
 };
 export const STOCK_DEFS: CriterionDef[] = SPECS.map((s) => ({ ...s.def, icon: CRITERION_ICONS[s.def.id] }));
@@ -416,18 +416,18 @@ function stockStops(c: Ctx, cfg: Config): Array<{ id: string; why: Text2 }> {
   const m = c.m, d = c.d, out: Array<{ id: string; why: Text2 }> = [];
   const add = (id: string, en: string, ru: string) => { if (!(cfg.stopsOff ?? []).includes(id)) out.push({ id, why: T(en, ru) }); };
   const y = num(m.dividendYield), p1 = num(m.perf1y), yv = num(m.yieldVsAvg5y);
-  if (y !== null && y >= 6 && ((p1 !== null && p1 <= -20) || (yv !== null && yv >= 1.3))) add('stopYieldTrap', `yield ${f(y)}% is high because the price fell (1Y ${p1 === null ? 'n/a' : f(p1)}%, yield vs own average ${yv === null ? 'n/a' : f(yv)})`, `доходность ${f(y)}% высока, потому что цена упала (1Y ${p1 === null ? 'н/д' : f(p1)}%, доходность к средней ${yv === null ? 'н/д' : f(yv)})`);
-  if (m.dividendCut10y === true) add('stopDividendCut', 'the dividend was cut in the last 10 years', 'дивиденд снижали за последние 10 лет');
+  if (y !== null && y >= 6 && ((p1 !== null && p1 <= -20) || (yv !== null && yv >= 1.3))) add('stopYieldTrap1Y5Y', `yield ${f(y)}% is high because the price fell (1Y ${p1 === null ? 'n/a' : f(p1)}%, yield vs own average ${yv === null ? 'n/a' : f(yv)})`, `доходность ${f(y)}% высока, потому что цена упала (1Y ${p1 === null ? 'н/д' : f(p1)}%, доходность к средней ${yv === null ? 'н/д' : f(yv)})`);
+  if (m.dividendCut10y === true) add('stopDividendCut10Y', 'the dividend was cut in the last 10 years (10Y)', 'дивиденд снижали за последние 10 лет (10 лет)');
   const gap = d.divVsFcfGap5y, fp = num(m.fcfPayout);
-  if (gap !== null && gap > 5 && fp !== null && fp >= 60) add('stopDivOutpacesFcf', `dividend grows ${f(gap)} points a year faster than FCF per share while FCF payout is ${f(fp)}%`, `дивиденд растёт на ${f(gap)} п.п. в год быстрее FCF на акцию при выплате ${f(fp)}% потока`);
+  if (gap !== null && gap > 5 && fp !== null && fp >= 60) add('stopDivOutpacesFcf5Y', `dividend grows ${f(gap)} points a year faster than FCF per share over 5 years while FCF payout is ${f(fp)}%`, `дивиденд растёт на ${f(gap)} п.п. в год быстрее FCF на акцию за 5 лет при выплате ${f(fp)}% потока`);
   const gs = num(m.grossMarginSlope3y), os = num(m.operatingMarginSlope3y);
-  if (gs !== null && os !== null && gs <= -1 && os <= -1) add('stopMarginsFalling', `gross margin ${f(gs)} and operating margin ${f(os)} points a year`, `валовая маржа ${f(gs)} и операционная ${f(os)} п.п. в год`);
+  if (gs !== null && os !== null && gs <= -1 && os <= -1) add('stopMarginsFalling3Y', `gross margin ${f(gs)} and operating margin ${f(os)} points a year (3 year slope)`, `валовая маржа ${f(gs)} и операционная ${f(os)} п.п. в год (наклон за 3 года)`);
   const po = d.payoutForType;
   if (po !== null && po > 100) add('stopPayoutAboveFcf', `payout ${f(po)}% of cash flow (FFO or net income by type) is above 100%`, `выплата ${f(po)}% потока (FFO или прибыли по типу) выше 100%`);
   const nn = num(m.fcfNegativeYears);
-  if ((c.bt === 'regular' || c.bt === 'midstream') && nn !== null && nn >= 2) add('stopFcfNegative', `FCF was negative in ${nn} of the last years`, `FCF был отрицательным ${nn} лет`);
+  if ((c.bt === 'regular' || c.bt === 'midstream') && nn !== null && nn >= 2) add('stopFcfNegative2Y', `FCF was negative ${nn} years in a row (2Y or more is a stop)`, `FCF был отрицательным ${nn} лет подряд (2 года и больше - стоп)`);
   const ex = num(m.pFcfPct5y) ?? num(m.pePct5y);
-  if (ex !== null && ex >= 90) add('stopExpensiveVsOwn', `valuation is in the top ${f(100 - ex)}% of its own 5 year history (${f(ex)})`, `оценка в верхних ${f(100 - ex)}% своей истории за 5 лет (${f(ex)})`);
+  if (ex !== null && ex >= 90) add('stopExpensiveVsOwn5Y', `valuation is in the top ${f(100 - ex)}% of its own 5 year history (${f(ex)})`, `оценка в верхних ${f(100 - ex)}% своей истории за 5 лет (${f(ex)})`);
   return out;
 }
 
@@ -443,12 +443,12 @@ export function scoreStock(input: StockInput, config: Config): Result {
   const tags: string[] = [];
   const y = num(m.dividendYield), vol = num(m.fcfVolatility5y), dg = num(m.dividendGrowth5y);
   const cover = score('cDivCover');
-  if (y !== null && y >= 2 && y <= 2.5 && vol !== null && vol <= 35 && m.dividendCut10y === false && cover !== null && cover >= 0) tags.push('balancedCompounder');
-  if (y !== null && y >= 0.7 && y <= 1.25 && dg !== null && dg >= 10 && m.dividendCut10y === false) tags.push('capitalAccelerator');
-  const yt = stockStops(c, { ...config, stopsOff: [] }).some((s) => s.id === 'stopYieldTrap');
-  if (yt) tags.push('yieldTrap');
+  if (y !== null && y >= 2 && y <= 2.5 && vol !== null && vol <= 35 && m.dividendCut10y === false && cover !== null && cover >= 0) tags.push('balancedCompounder10Y');
+  if (y !== null && y >= 0.7 && y <= 1.25 && dg !== null && dg >= 10 && m.dividendCut10y === false) tags.push('capitalAccelerator10Y');
+  const yt = stockStops(c, { ...config, stopsOff: [] }).some((s) => s.id === 'stopYieldTrap1Y5Y');
+  if (yt) tags.push('yieldTrap1Y5Y');
   const gm = num(m.grossMargin), roic = num(m.roic), slope = num(m.grossMarginSlope3y);
-  if (gm !== null && gm >= 50 && roic !== null && roic >= 15 && slope !== null && slope >= -0.3) tags.push('moatProxy');
+  if (gm !== null && gm >= 50 && roic !== null && roic >= 15 && slope !== null && slope >= -0.3) tags.push('moatProxy3Y');
   tags.push('maturityUnknown');
   return { criteria, groups, tags, stops, derived: d, btype: bt };
 }
@@ -467,15 +467,15 @@ const ETF_DEF_LIST: CriterionDef[] = [
   { id: 'eMethod', group: 'etfMethod', reads: ['methodClass'], name: T('Methodology', 'Методология'), tip: T('How the index picks stocks: 10 years of dividend growth is best, yield only is weakest', 'Как индекс отбирает акции: 10 лет роста дивиденда - лучше всего, только доходность - хуже всего') },
   { id: 'eTax', group: 'etfMethod', reads: ['taxForm'], name: T('Tax form', 'Налоговая форма'), tip: T('1099 verified is +1, K-1 is -3 and a stop', '1099 подтверждена +1, K-1 это -3 и стоп') },
   { id: 'eQualified', group: 'etfMethod', reads: ['qualifiedDividendPct'], name: T('Qualified dividends', 'Квалифицированные дивиденды'), tip: T('Share of the dividend taxed at the lower rate', 'Доля дивиденда с пониженной ставкой налога'), levels: levelsText(lvQual) },
-  { id: 'eRule72', group: 'etfReturn', reads: ['cagr5y', 'cagr3y', 'tr1y'], name: T('Years to double (rule of 72)', 'Лет до удвоения (правило 72)'), tip: T('72 divided by the yearly total return of the longest horizon', '72 делить на годовую полную доходность самого длинного горизонта'), levels: levelsText(lvR72) },
-  { id: 'eVsSpy', group: 'etfReturn', reads: ['vsSpy1y', 'vsSpy3y', 'vsSpy5y'], name: T('vs SPY', 'Против SPY'), tip: T('Horizons won minus lost against SPY (tie band 0.25 points)', 'Горизонтов выиграно минус проиграно у SPY (ничья в пределах 0.25 п.п.)') },
-  { id: 'eVsQqq', group: 'etfReturn', reads: ['vsQqq1y', 'vsQqq3y', 'vsQqq5y'], name: T('vs QQQ', 'Против QQQ'), tip: T('Horizons won minus lost against QQQ (tie band 0.25 points)', 'Горизонтов выиграно минус проиграно у QQQ (ничья в пределах 0.25 п.п.)') },
-  { id: 'eNavErosion', group: 'etfIncome', reads: ['perf5y', 'perf3y', 'perf1y'], name: T('NAV erosion', 'Эрозия NAV'), tip: T('Yearly price return of an income fund; below -2 is a stop', 'Годовая доходность цены фонда дохода; ниже -2 это стоп'), levels: levelsText(lvNav) },
-  { id: 'eDivGrowth', group: 'etfIncome', reads: ['dividendGrowth5y', 'dividendGrowth3y'], name: T('Dividend growth', 'Рост дивиденда'), tip: T('Yearly dividend growth, funds with a yield of 1 or more', 'Годовой рост дивиденда, фонды с доходностью от 1'), levels: levelsText(lvEDiv) },
-  { id: 'eStreak', group: 'etfIncome', reads: ['dividendStreak'], name: T('Dividend streak', 'Серия роста дивиденда'), tip: T('Years of increases in a row', 'Лет подряд с ростом'), levels: levelsText(lvEStreak) },
-  { id: 'eNoCut', group: 'etfIncome', reads: ['dividendCut10y'], name: T('No dividend cut', 'Без снижения дивиденда'), tip: T('No cut in 10 years', 'Без снижения за 10 лет') },
+  { id: 'eRule72', group: 'etfReturn', reads: ['cagr5y', 'cagr3y', 'tr1y'], name: T('Years to double (rule of 72, longest of 5Y, 3Y, 1Y)', 'Лет до удвоения (правило 72, самый длинный из 5, 3, 1 года)'), tip: T('72 divided by the yearly total return of the longest horizon available: 5 years, else 3, else 1', '72 делить на годовую полную доходность самого длинного доступного горизонта: 5 лет, иначе 3, иначе 1'), levels: levelsText(lvR72) },
+  { id: 'eVsSpy', group: 'etfReturn', reads: ['vsSpy1y', 'vsSpy3y', 'vsSpy5y'], name: T('vs SPY (1Y, 3Y, 5Y)', 'Против SPY (1, 3, 5 лет)'), tip: T('Horizons of 1, 3 and 5 years won minus lost against SPY (tie band 0.25 points)', 'Горизонтов выиграно минус проиграно у SPY (ничья в пределах 0.25 п.п.)') },
+  { id: 'eVsQqq', group: 'etfReturn', reads: ['vsQqq1y', 'vsQqq3y', 'vsQqq5y'], name: T('vs QQQ (1Y, 3Y, 5Y)', 'Против QQQ (1, 3, 5 лет)'), tip: T('Horizons of 1, 3 and 5 years won minus lost against QQQ (tie band 0.25 points)', 'Горизонтов выиграно минус проиграно у QQQ (ничья в пределах 0.25 п.п.)') },
+  { id: 'eNavErosion', group: 'etfIncome', reads: ['perf5y', 'perf3y', 'perf1y'], name: T('NAV erosion (longest of 5Y, 3Y, 1Y)', 'Эрозия NAV (самый длинный из 5, 3, 1 года)'), tip: T('Yearly price return of an income fund over the longest horizon available (5 years, else 3, else 1); below -2 is a stop', 'Годовая доходность цены фонда дохода; ниже -2 это стоп'), levels: levelsText(lvNav) },
+  { id: 'eDivGrowth', group: 'etfIncome', reads: ['dividendGrowth5y', 'dividendGrowth3y'], name: T('Dividend growth (5Y, else 3Y)', 'Рост дивиденда (5 лет, иначе 3 года)'), tip: T('Yearly dividend growth over 5 years, else 3, funds with a yield of 1 or more', 'Годовой рост дивиденда, фонды с доходностью от 1'), levels: levelsText(lvEDiv) },
+  { id: 'eStreak', group: 'etfIncome', reads: ['dividendStreak'], name: T('Dividend streak (years in a row)', 'Серия роста дивиденда (лет подряд)'), tip: T('Complete calendar years of increases in a row', 'Полных календарных лет подряд с ростом'), levels: levelsText(lvEStreak) },
+  { id: 'eNoCut10Y', group: 'etfIncome', reads: ['dividendCut10y'], name: T('No dividend cut (10Y)', 'Без снижения дивиденда (10 лет)'), tip: T('No cut in 10 years', 'Без снижения за 10 лет') },
   { id: 'eCost', group: 'etfCostRisk', reads: ['terValue'], name: T('Expense ratio', 'Комиссия'), tip: T('Net expense ratio, lower is better', 'Чистая комиссия, меньше - лучше'), levels: levelsText(lvCost) },
-  { id: 'eDrawdown', group: 'etfCostRisk', reads: ['maxDrawdown5y', 'maxDrawdown3y', 'maxDrawdown1y'], name: T('Max drawdown', 'Максимальная просадка'), tip: T('Worst fall of the longest horizon, smaller is better', 'Худшее падение самого длинного горизонта, меньше - лучше'), levels: levelsText(lvDD) },
+  { id: 'eDrawdown', group: 'etfCostRisk', reads: ['maxDrawdown5y', 'maxDrawdown3y', 'maxDrawdown1y'], name: T('Max drawdown (longest of 5Y, 3Y, 1Y)', 'Максимальная просадка (самый длинный из 5, 3, 1 года)'), tip: T('Worst fall of the longest horizon available (5 years, else 3, else 1), smaller is better', 'Худшее падение самого длинного горизонта, меньше - лучше'), levels: levelsText(lvDD) },
 ];
 export const ETF_DEFS: CriterionDef[] = ETF_DEF_LIST.map((d) => ({ ...d, icon: CRITERION_ICONS[d.id] }));
 
@@ -553,12 +553,12 @@ export function scoreEtf(input: EtfInput, config: Config): Result {
     if (g === null) criteria.push(nd('eDivGrowth'));
     else { const s = step(g, lvEDiv) as number; criteria.push(J('eDivGrowth', s, null, g, explain(defOf('eDivGrowth').name, g, s, lvEDiv))); }
   }
-  // eStreak, eNoCut
+  // eStreak, eNoCut10Y
   const st = num(m.dividendStreak);
   if (st === null) criteria.push(nd('eStreak'));
   else { const s = step(st, lvEStreak) as number; criteria.push(J('eStreak', s, null, st, explain(defOf('eStreak').name, st, s, lvEStreak))); }
-  if (typeof m.dividendCut10y !== 'boolean') criteria.push(nd('eNoCut'));
-  else criteria.push(m.dividendCut10y ? J('eNoCut', -1, null, true, T('Dividend was cut in 10 years: weak (-1)', 'Дивиденд снижали за 10 лет: слабо (-1)')) : J('eNoCut', 1, null, false, T('No dividend cut in 10 years: good (+1)', 'Без снижения дивиденда за 10 лет: хорошо (+1)')));
+  if (typeof m.dividendCut10y !== 'boolean') criteria.push(nd('eNoCut10Y'));
+  else criteria.push(m.dividendCut10y ? J('eNoCut10Y', -1, null, true, T('Dividend was cut in 10 years: weak (-1)', 'Дивиденд снижали за 10 лет: слабо (-1)')) : J('eNoCut10Y', 1, null, false, T('No dividend cut in 10 years: good (+1)', 'Без снижения дивиденда за 10 лет: хорошо (+1)')));
   // eCost
   if (input.terValue === null) criteria.push(nd('eCost'));
   else { const s = step(input.terValue, lvCost) as number; criteria.push(J('eCost', s, null, input.terValue, explain(defOf('eCost').name, input.terValue, s, lvCost))); }
@@ -586,10 +586,10 @@ export const CREDIT_RATINGS: Record<string, string> = {};
 export const DEFAULT_RANK_TERMS: Array<{ metric: string; weight: number }> = STOCK_GROUPS.map((g) => ({ metric: `${g}Sum`, weight: 1 }));
 export const BUY_CRITERION_IDS: string[] = STOCK_DEFS.map((d) => d.id);
 export const BUY_SUM_IDS: string[] = STOCK_GROUPS.map((g) => `${g}Sum`);
-export const BUY_DERIVED_IDS = ['payoutForType', 'fcfPerShareGrowth5y', 'divVsFcfGap5y', 'chowder', 'chowderMargin'];
+export const BUY_DERIVED_IDS = ['payoutForType', 'fcfPerShareGrowth5y', 'divVsFcfGap5y', 'chowder5y', 'chowderMargin5y'];
 /** The base presets that belong to the buy criteria (screener/presets/<id>.json); criteria.json carries them for accounts */
 export const BUY_PRESET_IDS = ['balanced-compounder', 'capital-accelerator', 'safe-dividend-no-yield-trap', 'cheap-quality-entry'];
-export const BUY_TAG_IDS = ['yieldTrap', 'balancedCompounder', 'capitalAccelerator', 'moatProxy'];
+export const BUY_TAG_IDS = ['yieldTrap1Y5Y', 'balancedCompounder10Y', 'capitalAccelerator10Y', 'moatProxy3Y'];
 /** Every id of `metrics` that scoreStock adds to a stock row (the registry has an entry for each) */
 export const BUY_METRIC_IDS: string[] = [...BUY_CRITERION_IDS, ...BUY_SUM_IDS, ...BUY_DERIVED_IDS, ...BUY_TAG_IDS, 'buyRank', 'buyStops', 'redFlagCount', 'redFlags'];
 /** Owner 2026-12-11: no overall total score. The rank and the group sums are columns the owner can switch on; they are hidden by default and no preset, filter or stop uses them */

@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "safe-dividend-no-yield-trap",
   "title": {
-    "en": "Safe dividend, no yield trap",
-    "ru": "Надёжный дивиденд, без ловушки доходности"
+    "en": "Safe dividend 10Y, no yield trap",
+    "ru": "Надёжный дивиденд 10 лет, без ловушки доходности"
   },
   "description": {
     "en": "A payer with 10 or more years of increases, no cut, a dividend covered by cash flow, a Chowder margin of 0 or more and no active buy stop (so no yield trap)",
@@ -43,7 +43,7 @@
       "missing": "fail"
     },
     {
-      "metric": "chowderMargin",
+      "metric": "chowderMargin5y",
       "op": ">=",
       "value": 0,
       "scope": "absolute",
