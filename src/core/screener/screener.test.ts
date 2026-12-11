@@ -221,6 +221,18 @@ describe('presets', () => {
     expect(all['cheap-earnings'].count).toBe(0);
   });
 
+  test('balanced-compounder and cheap-quality-entry take regular businesses only: the same numbers of a bank, a utility or an insurer fail', () => {
+    const good = { dividendYield: 2.2, fcfVolatility5y: 20, dividendCut10y: false, cDivCover: 1, roic: 15, pFcfPct5y: 20, pFcf: 15, buyStops: 0 };
+    const rows = [row('Demo', { ...good, businessType: 'regular' }), row('1111', { ...good, businessType: 'bank' }), row('2222', { ...good, businessType: 'utility' }), row('3333', { ...good, businessType: 'insurer' }), row('4444', { ...good, businessType: null })];
+    const u = createUniverse(rows);
+    ['balanced-compounder', 'cheap-quality-entry'].forEach((id) => {
+      expect(BY_ID[id].conditions.filter((c) => c.metric === 'businessType').map((c) => [c.op, c.value, c.missing])).toEqual([['=', 'regular', 'fail']]);
+      expect(tickersOf(u, evaluatePreset(u, BY_ID[id]).pass)).toEqual(['Demo']);
+      expect(BY_ID[id].description?.en).toContain('regular business');
+      expect(BY_ID[id].description?.ru).toContain('обычный бизнес');
+    });
+  });
+
   test('Up over 1 year reads the total return tr1y of stocks and ETFs; Undervalued needs 5-year NI and FCF growth above 0', () => {
     // owner answer N2: a stock with a price loss but a positive total return passes, an ETF without tr1y fails
     const u = createUniverse([row('KO', { tr1y: 2, perf1y: -1 }), row('T', { tr1y: -3, perf1y: 1 }), row('SPY', { tr1y: 14 }, {}, 'etf'), row('GLD', { perf1y: 5 }, {}, 'etf')]);
