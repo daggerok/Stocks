@@ -38,8 +38,8 @@ test('JNJ worked example', () => {
   expect(sum(r, 'safety')).toEqual([3, 5]);
   const rank = r.groups.reduce((a, g) => a + (g.sum ?? 0), 0);
   expect(rank).toBe(-2);
-  expect(r.stops.map((s) => s.id)).toEqual(['stopExpensiveVsOwn']);
-  expect(r.tags).toContain('balancedCompounder');
+  expect(r.stops.map((s) => s.id)).toEqual(['stopExpensiveVsOwn5Y']);
+  expect(r.tags).toContain('balancedCompounder10Y');
   expect(r.derived.divVsFcfGap5y).toBeGreaterThan(3.82);
   expect(r.derived.divVsFcfGap5y).toBeLessThan(3.84);
 });
@@ -59,7 +59,7 @@ test('reit', () => {
   expect(sc(r, 'cQuickRatio').na).toBe('not-applicable');
   expect(sc(r, 'cStreak').score).toBe(0);
   expect(sc(r, 'cYield').score).toBe(1);
-  expect(sc(r, 'cChowder').score).toBe(0);
+  expect(sc(r, 'cChowder5Y').score).toBe(0);
   expect(r.stops).toEqual([]);
 });
 
@@ -73,28 +73,28 @@ test('bank', () => {
   expect(sc(r, 'cDivCover').score).toBe(2);
   expect(sc(r, 'cStreak').score).toBe(2);
   expect(sum(r, 'safety')).toEqual([null, 0]);
-  expect(r.stops.map((s) => s.id)).not.toContain('stopFcfNegative');
+  expect(r.stops.map((s) => s.id)).not.toContain('stopFcfNegative2Y');
 });
 
 describe('stops', () => {
   const ids = (m: Record<string, unknown>) => scoreStock(stock('Software', m), cfg).stops.map((s) => s.id);
   test('yield trap', () => {
-    expect(ids({ dividendYield: 7, perf1y: -25 })).toContain('stopYieldTrap');
-    expect(ids({ dividendYield: 7, perf1y: -5, yieldVsAvg5y: 1.0 })).not.toContain('stopYieldTrap');
+    expect(ids({ dividendYield: 7, perf1y: -25 })).toContain('stopYieldTrap1Y5Y');
+    expect(ids({ dividendYield: 7, perf1y: -5, yieldVsAvg5y: 1.0 })).not.toContain('stopYieldTrap1Y5Y');
   });
   test('dividend outpaces fcf', () => {
     const base = { dividendGrowth5y: 12, fcfGrowth5y: 2, sharesChange5y: 0, dividendYield: 2 };
     const a = scoreStock(stock('Software', { ...base, fcfPayout: 70 }), cfg);
     expect(a.derived.divVsFcfGap5y).toBeCloseTo(10, 5);
-    expect(a.stops.map((s) => s.id)).toContain('stopDivOutpacesFcf');
+    expect(a.stops.map((s) => s.id)).toContain('stopDivOutpacesFcf5Y');
     const b = scoreStock(stock('Software', { ...base, fcfPayout: 40 }), cfg);
-    expect(b.stops.map((s) => s.id)).not.toContain('stopDivOutpacesFcf');
-    expect(sc(b, 'cDivVsFcf').score).toBe(-2);
+    expect(b.stops.map((s) => s.id)).not.toContain('stopDivOutpacesFcf5Y');
+    expect(sc(b, 'cDivVsFcf5Y').score).toBe(-2);
   });
   test('margins, payout, expensive', () => {
-    expect(ids({ grossMarginSlope3y: -1.2, operatingMarginSlope3y: -1 })).toContain('stopMarginsFalling');
+    expect(ids({ grossMarginSlope3y: -1.2, operatingMarginSlope3y: -1 })).toContain('stopMarginsFalling3Y');
     expect(ids({ fcfPayout: 100.5, dividendYield: 2 })).toContain('stopPayoutAboveFcf');
-    expect(ids({ pFcfPct5y: null, pePct5y: 91 })).toContain('stopExpensiveVsOwn');
+    expect(ids({ pFcfPct5y: null, pePct5y: 91 })).toContain('stopExpensiveVsOwn5Y');
   });
 });
 
@@ -103,7 +103,7 @@ describe('etf', () => {
   const e = (r: ReturnType<typeof scoreEtf>, id: string) => r.criteria.find((j) => j.id === id)!;
   test('SCHD', () => {
     const r = scoreEtf(etf('SCHD', { terValue: 0.06 }, { cagr5y: 10.87, vsSpy1y: 25.25, vsSpy3y: -0.08, vsSpy5y: -0.34, vsQqq1y: 27.4, vsQqq3y: -1.43, vsQqq5y: -0.88, maxDrawdown5y: -16.84, dividendYield: 2.95, dividendGrowth5y: 9.13, dividendStreak: 13, dividendCut10y: false }), cfg);
-    expect([e(r, 'eCost').score, e(r, 'eRule72').score, e(r, 'eVsSpy').score, e(r, 'eVsQqq').score, e(r, 'eDrawdown').score, e(r, 'eDivGrowth').score, e(r, 'eStreak').score, e(r, 'eNoCut').score]).toEqual([2, 1, 0, -1, 1, 1, 2, 1]);
+    expect([e(r, 'eCost').score, e(r, 'eRule72').score, e(r, 'eVsSpy').score, e(r, 'eVsQqq').score, e(r, 'eDrawdown').score, e(r, 'eDivGrowth').score, e(r, 'eStreak').score, e(r, 'eNoCut10Y').score]).toEqual([2, 1, 0, -1, 1, 1, 2, 1]);
     expect(e(r, 'eNavErosion').na).toBe('not-applicable');
     expect(r.derived.yearsToDouble).toBeCloseTo(6.62, 1);
   });
@@ -149,7 +149,7 @@ describe('icons and red flags', () => {
     expect(new Set(all).size).toBe(all.length);
     expect(Object.keys(CRITERION_ICONS).length).toBe(STOCK_DEFS.length + ETF_DEFS.length);
     expect(CRITERION_ICONS.cDebtToEquity).toBe('💸');
-    expect(CRITERION_ICONS.cNoCut).toBe('✂️');
+    expect(CRITERION_ICONS.cNoCut10Y).toBe('✂️');
   });
 
   test('red flags are the criteria at -1 or lower, worst first; not applicable and no data are not counted', () => {

@@ -129,8 +129,8 @@ const MARGIN_NAMES: Array<[string, string, string]> = [
 
 // the buy criteria (src/core/scoring/buy-criteria.ts): integers, group sums, derived values and flags, computed per row by stockRow
 const BUY_FMT: Record<string, CellFormat> = {
-  payoutForType: 'pct', fcfPerShareGrowth5y: 'pct', divVsFcfGap5y: 'pp', chowder: 'pp', chowderMargin: 'pp',
-  redFlags: 'text', yieldTrap: 'text', balancedCompounder: 'text', capitalAccelerator: 'text', moatProxy: 'text',
+  payoutForType: 'pct', fcfPerShareGrowth5y: 'pct', divVsFcfGap5y: 'pp', chowder5y: 'pp', chowderMargin5y: 'pp',
+  redFlags: 'text', yieldTrap1Y5Y: 'text', balancedCompounder10Y: 'text', capitalAccelerator10Y: 'text', moatProxy3Y: 'text',
 };
 /** Columns that show a signed integer, green above 0 and red below it */
 const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRank']);

@@ -30,9 +30,9 @@ describe('criteria snapshot', () => {
     expect(at(d, 'name')).toBe('Demo Corp');
     expect(at(d, 'businessType')).toBe('regular');
     expect(at(d, 'cPe')).toBe(1); // P/E 18 is within 20
-    expect(at(d, 'tags')).toEqual(['balancedCompounder']);
+    expect(at(d, 'tags')).toEqual(['balancedCompounder10Y']);
     expect(at(d, 'redFlagCount')).toBe((at(d, 'redFlags') as string[]).length);
-    expect(at(d, 'stops')).toEqual(['stopExpensiveVsOwn']); // pFcfPct5y 95 is in the top 10% of its own 5 years
+    expect(at(d, 'stops')).toEqual(['stopExpensiveVsOwn5Y']); // pFcfPct5y 95 is in the top 10% of its own 5 years
   });
 
   test('a bank row carries businessType bank, no safety group and no FCF stop', () => {
@@ -43,6 +43,15 @@ describe('criteria snapshot', () => {
     expect(at(b, 'safetySum')).toBeNull();
     expect(at(b, 'cPFcf')).toBeNull();
     expect(at(b, 'stops')).toEqual([]);
+  });
+
+  test('criteriaVersion 2: ids, stops and tags carry their time window, the old ids are gone', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    expect([snap.schemaVersion, snap.criteriaVersion]).toEqual([1, 2]);
+    const ids = snap.defs.map((d) => d.id).concat(snap.stops.map((s) => s.id), CRITERIA_FIELDS);
+    ['cNoCut10Y', 'stopDividendCut10Y', 'cChowder5Y', 'chowder5y', 'chowderMargin5y'].forEach((id) => expect(ids).toContain(id));
+    ['cNoCut', 'stopDividendCut', 'cChowder', 'chowder', 'chowderMargin', 'cFcfStability', 'stopYieldTrap'].forEach((id) => expect(ids).not.toContain(id));
+    expect(snap.defs.filter((d) => d.id === 'cNoCut10Y')[0].name.en).toBe('No dividend cut (10Y)');
   });
 
   test('defs and stops carry an icon', () => {
