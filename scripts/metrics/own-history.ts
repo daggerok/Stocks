@@ -1,0 +1,106 @@
+/// <reference lib="esnext" />
+/**
+ * Valuation against the company's own 10 years (plan compounder-tools-da4f86e6): today's P/E, P/FCF, EV/EBIT and EV/Sales on the
+ * SEC 12-month sums, and for P/E and P/FCF where today sits in the company's own monthly series. Pure functions, no IO.
+ *
+ * - the monthly series is the one of history.ts (month-end closes, diluted weighted shares and the 12-month sum of 4 consecutive
+ *   SEC quarters known at each month end, a quarter counts from 60 days after its end), over 10 years instead of 5
+ * - P/E = close x shares / 12-month net income, P/FCF = close x shares / 12-month (CFO - capex)
+ * - EV/EBIT = (close x shares + net debt) / 12-month operating income, EV/Sales the same over 12-month revenue;
+ *   net debt = debt + minority interest + preferred stock - cash - short-term investments of the latest known quarter
+ * - a month whose denominator is zero or less has no value; a filer whose amounts are not in USD gets nothing
+ * - the statistics need at least 96 monthly values (OWN_HISTORY_WINDOW); today's multiples need none
+ */
+import { column, type SecFundamentals } from '../sec/companyfacts';
+import { monthEnds, ttmSeries, REPORT_LAG_DAYS } from './history';
+import { EXPENSIVE_BOUNDS, OWN_HISTORY_WINDOW, ownHistoryStats, type MonthValue } from '../../src/core/scoring/own-history';
+
+type Num = number | null;
+type Day = { date: string; close: number };
+type Point = { known: string; value: number };
+type Kind = 'pe' | 'pFcf' | 'evEbit' | 'evSales';
+
+export const OWN_HISTORY_METRIC_KEYS = ['peOwn', 'pFcfOwn', 'evEbit', 'evSales', 'pePct10y', 'peVsMedian10y', 'peExpensiveShare10y', 'peTrend10y', 'pFcfPct10y', 'pFcfVsMedian10y', 'pFcfExpensiveShare10y', 'pFcfTrend10y'] as const;
+export type OwnHistoryMetrics = Record<(typeof OWN_HISTORY_METRIC_KEYS)[number], Num>;
+
+const DAY = 86_400_000;
+const shift = (iso: string, days: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+const r2 = (v: number): number => Math.round(v * 100) / 100;
+const at = (series: Point[], date: string | null): Num => {
+  for (const p of series) if (date === null || p.known <= date) return p.value;
+  return null;
+};
+
+/** The multiple of a close at a date (null = today: the latest known shares, sums and net debt) */
+function valuer(sec: SecFundamentals): (kind: Kind, close: number, date: string | null) => Num {
+  const q = sec.quarters;
+  const col = (k: string): Num[] => column(q, k);
+  const shares: Point[] = [];
+  const addShares = (ends: Array<string | number | null>, values: Num[]) => ends.forEach((e, i) => {
+    const v = values[i];
+    if (typeof e === 'string' && v !== null && v !== undefined && v > 0) shares.push({ known: shift(e, REPORT_LAG_DAYS), value: v });
+  });
+  addShares(q?.end ?? [], col('sharesDiluted'));
+  addShares(sec.fy?.end ?? [], column(sec.fy, 'sharesDiluted'));
+  shares.sort((a, b) => b.known.localeCompare(a.known));
+  const pick = (list: Num[], i: number): Num => { const v = list[i]; return v === null || v === undefined ? null : v; };
+  const niC = col('netIncome'), cfoC = col('cfo'), capC = col('capex'), oiC = col('operatingIncome'), revC = col('revenue');
+  const ni = ttmSeries(sec, (i) => pick(niC, i));
+  const fcf = ttmSeries(sec, (i) => { const a = pick(cfoC, i), b = pick(capC, i); return a !== null && b !== null ? a - b : null; });
+  const ebit = ttmSeries(sec, (i) => pick(oiC, i));
+  const rev = ttmSeries(sec, (i) => pick(revC, i));
+  const debt = col('debt'), cash = col('cash'), sti = col('shortTermInvestments'), mi = col('minorityInterest'), pref = col('preferredStock');
+  const netDebt: Point[] = [];
+  ((q?.end ?? []) as Array<string | number | null>).forEach((e, i) => {
+    const d = pick(debt, i), c = pick(cash, i);
+    if (typeof e === 'string' && d !== null && c !== null) netDebt.push({ known: shift(e, REPORT_LAG_DAYS), value: d + (pick(mi, i) ?? 0) + (pick(pref, i) ?? 0) - c - (pick(sti, i) ?? 0) });
+  });
+  return (kind, close, date) => {
+    const s = at(shares, date);
+    if (s === null) return null;
+    const cap = close * s;
+    if (kind === 'pe') { const t = at(ni, date); return t !== null && t > 0 ? cap / t : null; }
+    if (kind === 'pFcf') { const t = at(fcf, date); return t !== null && t > 0 ? cap / t : null; }
+    const nd = at(netDebt, date);
+    if (nd === null || !(cap + nd > 0)) return null;
+    const t = at(kind === 'evEbit' ? ebit : rev, date);
+    return t !== null && t > 0 ? (cap + nd) / t : null;
+  };
+}
+
+/** The monthly values of the window ending at the last close; null when the price history is shorter than the window */
+function windowValues(days: Day[], years: number, valueAt: (close: number, date: string) => Num): MonthValue[] | null {
+  const last = days[days.length - 1];
+  if (!last) return null;
+  const from = shift(last.date, -Math.round(years * 365.25));
+  if (days[0].date > shift(from, 31)) return null;
+  const out: MonthValue[] = [];
+  monthEnds(days, from).forEach((d) => { const v = valueAt(d.close, d.date); if (v !== null) out.push({ date: d.date, value: v }); });
+  return out;
+}
+
+/**
+ * Every key null without an SEC layer in USD or without a positive price. `days` are the daily closes oldest first (the chart
+ * of the run), `price` the last price. The caller passes null for a foreign layer, as for historyMetrics
+ */
+export function ownHistoryMetrics(days: Day[], price: Num, sec: SecFundamentals | null): OwnHistoryMetrics {
+  const out = {} as OwnHistoryMetrics;
+  const set = (key: string, v: Num) => { (out as Record<string, Num>)[key] = v; };
+  OWN_HISTORY_METRIC_KEYS.forEach((k) => set(k, null));
+  if (!sec || sec.currency !== 'USD' || price === null || !(price > 0)) return out;
+  const value = valuer(sec);
+  const round = (v: Num): Num => (v === null ? null : r2(v));
+  set('peOwn', round(value('pe', price, null)));
+  set('pFcfOwn', round(value('pFcf', price, null)));
+  set('evEbit', round(value('evEbit', price, null)));
+  set('evSales', round(value('evSales', price, null)));
+  (['pe', 'pFcf'] as const).forEach((k) => {
+    const vals = windowValues(days, OWN_HISTORY_WINDOW.years, (close, date) => value(k, close, date));
+    const s = vals ? ownHistoryStats(vals, value(k, price, null), EXPENSIVE_BOUNDS[k], OWN_HISTORY_WINDOW.minMonths) : null;
+    set(`${k}Pct10y`, s ? s.pct : null);
+    set(`${k}VsMedian10y`, s ? s.vsMedian : null);
+    set(`${k}ExpensiveShare10y`, s ? s.expensiveShare : null);
+    set(`${k}Trend10y`, s ? s.trend : null);
+  });
+  return out;
+}

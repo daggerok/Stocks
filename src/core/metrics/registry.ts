@@ -1151,6 +1151,58 @@ const OWN_HISTORY: Text = {
   ru: 'Месячный ряд берёт закрытия на конец месяца за последние 5 лет (с поправкой на сплиты), средневзвешенное разводнённое число акций и TTM из 4 подряд кварталов SEC, известных на конец каждого месяца (квартал учитывается через 60 дней после окончания, поэтому значения не используют ещё не поданную отчётность); месяц с убытком или отрицательным денежным потоком значения не имеет, и значение должно быть хотя бы у 48 из 60 месяцев',
 };
 
+const OWN_HISTORY_10Y: Text = {
+  en: 'The monthly series takes the month-end closes of the last 10 years (split adjusted), the diluted weighted shares and the 12-month sum of 4 consecutive SEC quarters known at each month end (a quarter counts from 60 days after its end, so no value uses numbers that were not yet filed); a month with a loss or negative cash flow has no value, and at least 96 months must have one. The feed keeps 40 quarters, so the series reaches back a little over 9 years today',
+  ru: 'Месячный ряд берёт закрытия на конец месяца за последние 10 лет (с поправкой на сплиты), средневзвешенное разводнённое число акций и сумму за 12 месяцев из 4 подряд кварталов SEC, известных на конец каждого месяца (квартал учитывается через 60 дней после окончания, поэтому значения не используют ещё не поданную отчётность); месяц с убытком или отрицательным денежным потоком значения не имеет, и значение должно быть хотя бы у 96 месяцев. В фиде хранится 40 кварталов, поэтому сегодня ряд уходит назад чуть больше чем на 9 лет',
+};
+const ownHistory10y = (kind: 'pe' | 'pFcf', label: string, over: Text, noValue: Text): MetricDef[] => [
+  def({
+    id: `${kind}Own`, name: { en: `${label} on SEC 12 months`, ru: `${label} по 12 месяцам SEC` }, formula: `last price × diluted weighted shares of the latest known quarter or fiscal year / ${over.en}`, unit: 'ratio', basis: 'ttm', source: 'computed', direction: 'lower-is-better',
+    nullWhen: { en: `no SEC layer in USD, a foreign filer (20-F, 40-F), no share count, or ${noValue.en}`, ru: `нет слоя SEC в долларах, иностранный эмитент (20-F, 40-F), нет числа акций или ${noValue.ru}` },
+    short: { en: `Today's ${label} on the same basis as its own monthly history`, ru: `Сегодняшний ${label} на той же базе, что и его месячная история` },
+    guide: {
+      en: `Today's ${label} computed by the updater from the last price, the diluted weighted share count and the 12-month sum of the SEC quarters, exactly as each month of the company's own history is computed. It can differ from the ${kind} column, which comes from the market data provider or the market cap. The own-history criteria compare this value with 25: at or below 25 the multiple is not expensive and the history rule does not apply`,
+      ru: `Сегодняшний ${label}, который апдейтер считает из последней цены, средневзвешенного разводнённого числа акций и суммы кварталов SEC за 12 месяцев - так же, как считается каждый месяц собственной истории компании. Может отличаться от колонки ${kind}, которая берётся у поставщика рыночных данных или из капитализации. Критерии своей истории сравнивают это значение с 25: при 25 и ниже мультипликатор не дорогой и правило истории не применяется`,
+    },
+  }),
+  def({
+    id: `${kind}Pct10y`, name: { en: `${label} percentile in 10 years`, ru: `Перцентиль ${label} за 10 лет` }, formula: `share of the monthly ${label} values of the last 10 years below today's × 100`, unit: 'percent', basis: 'history', source: 'computed', direction: 'lower-is-better',
+    nullWhen: { en: `less than 10 years of prices, fewer than 96 monthly values, or ${noValue.en}`, ru: `меньше 10 лет цен, меньше 96 месячных значений или ${noValue.ru}` },
+    short: { en: `Where today's ${label} sits in its own 10-year history`, ru: `Где текущий ${label} в собственной истории за 10 лет` },
+    guide: {
+      en: `The percentile of today's ${label} within the company's own monthly series of ten years: 0 is the cheapest month of the window, 100 the most expensive. ${OWN_HISTORY_10Y.en}`,
+      ru: `Перцентиль сегодняшнего ${label} в собственном месячном ряду компании за десять лет: 0 - самый дешёвый месяц окна, 100 - самый дорогой. ${OWN_HISTORY_10Y.ru}`,
+    },
+  }),
+  def({
+    id: `${kind}VsMedian10y`, name: { en: `${label} to own 10-year median`, ru: `${label} к своей медиане за 10 лет` }, formula: `today's ${label} / median of the monthly ${label} values of the last 10 years`, unit: 'ratio', basis: 'history', source: 'computed', direction: 'lower-is-better',
+    nullWhen: { en: `less than 10 years of prices, fewer than 96 monthly values, or ${noValue.en}`, ru: `меньше 10 лет цен, меньше 96 месячных значений или ${noValue.ru}` },
+    short: { en: `Above 1 when today's ${label} is higher than the company's usual one`, ru: `Выше 1, когда сегодняшний ${label} выше обычного для компании` },
+    guide: {
+      en: `Today's ${label} divided by the median of the company's own monthly values of ten years. 1 means today equals the usual level, 1.3 means 30% above it. The own-history rule rejects a stock whose value is 1.3 or more while the percentile is 80 or more. ${OWN_HISTORY_10Y.en}`,
+      ru: `Сегодняшний ${label}, делённый на медиану собственных месячных значений компании за десять лет. 1 - сегодня как обычно, 1,3 - на 30% выше обычного. Правило своей истории отклоняет бумагу, у которой значение 1,3 и больше при перцентиле 80 и больше. ${OWN_HISTORY_10Y.ru}`,
+    },
+  }),
+  def({
+    id: `${kind}ExpensiveShare10y`, name: { en: `Months with ${label} above 25 in 10 years`, ru: `Месяцы с ${label} выше 25 за 10 лет` }, formula: `share of the monthly ${label} values of the last 10 years above 25 × 100`, unit: 'percent', basis: 'history', source: 'computed', direction: 'neutral',
+    nullWhen: { en: `less than 10 years of prices, fewer than 96 monthly values, or ${noValue.en}`, ru: `меньше 10 лет цен, меньше 96 месячных значений или ${noValue.ru}` },
+    short: { en: `How often the company's own ${label} was above 25`, ru: `Как часто собственный ${label} компании был выше 25` },
+    guide: {
+      en: `The share of the months of the last ten years in which the company's own ${label} was above 25. A value of 75 or more together with today's multiple within 1.15 of the own median is the case "always expensive", which the own-history rule accepts. It is a fact about the past, not a judgement, so it has no better direction. ${OWN_HISTORY_10Y.en}`,
+      ru: `Доля месяцев последних десяти лет, в которых собственный ${label} компании был выше 25. Значение 75 и больше вместе с сегодняшним мультипликатором не выше 1,15 своей медианы - это случай «всегда дорогая», который правило своей истории допускает. Это факт о прошлом, а не оценка, поэтому лучшего направления у него нет. ${OWN_HISTORY_10Y.ru}`,
+    },
+  }),
+  def({
+    id: `${kind}Trend10y`, name: { en: `${label} trend in 10 years`, ru: `Тренд ${label} за 10 лет` }, formula: `(exp(least squares slope of ln(monthly ${label}) over the years of the last 10 years) - 1) × 100, % a year`, unit: 'percent', basis: 'history', source: 'computed', direction: 'neutral',
+    nullWhen: { en: `less than 10 years of prices, fewer than 96 monthly values, or ${noValue.en}`, ru: `меньше 10 лет цен, меньше 96 месячных значений или ${noValue.ru}` },
+    short: { en: `How fast the company's own ${label} rose or fell, % a year`, ru: `Как быстро собственный ${label} компании рос или падал, % в год` },
+    guide: {
+      en: `The yearly change of the company's own monthly ${label} over ten years, from a straight line fitted to the logarithm of the values. Negative means the multiple was falling. The own-history rule accepts an expensive stock when this is -3 or lower, the percentile is 50 or lower and the 5-year growth per share is 10% a year or more: the price grew slower than the business. ${OWN_HISTORY_10Y.en}`,
+      ru: `Годовое изменение собственного месячного ${label} компании за десять лет по прямой, проведённой через логарифмы значений. Отрицательное - мультипликатор падал. Правило своей истории допускает дорогую бумагу, когда здесь -3 и ниже, перцентиль 50 и ниже, а рост на акцию за 5 лет 10% в год и больше: цена росла медленнее бизнеса. ${OWN_HISTORY_10Y.ru}`,
+    },
+  }),
+];
+
 const PLANNED: MetricDef[] = [
   def({
     id: 'peg', name: { en: 'PEG ratio', ru: 'PEG' }, formula: 'forwardPe / expected yearly EPS growth in %: the 5-year consensus (earningsTrend +5y), else the next fiscal year growth (+1y); the source in pegGrowthSource', unit: 'ratio', basis: 'forward', source: 'computed', direction: 'lower-is-better', thresholds: { good: 1 },
@@ -1239,6 +1291,152 @@ const PLANNED: MetricDef[] = [
     guide: {
       en: 'The current dividend yield divided by the average of the month-end yields of the last five years (dividends of the 12 months before each month end over that month-end close, Yahoo chart), computed by the updater. Above 1 the stock pays more than usual for its price, a classic buy signal for stable dividend payers; check that the dividend itself is safe, since a yield spike can precede a cut',
       ru: 'Текущая дивидендная доходность, делённая на среднюю месячную доходность за пять лет (дивиденды за 12 месяцев до конца каждого месяца к закрытию на конец этого месяца, график Yahoo), считается апдейтером. Выше 1 - бумага платит больше обычного относительно цены, классический сигнал покупки для стабильных плательщиков; при этом проверяют надёжность дивиденда, потому что всплеск доходности может предшествовать сокращению',
+    },
+  }),
+  ...ownHistory10y('pe', 'P/E', { en: '12-month net income', ru: 'чистая прибыль за 12 месяцев' }, { en: 'a loss today', ru: 'убыток сейчас' }),
+  ...ownHistory10y('pFcf', 'P/FCF', { en: '12-month (CFO - capex)', ru: '(CFO - капзатраты) за 12 месяцев' }, { en: 'FCF not positive today', ru: 'FCF сейчас не положителен' }),
+  def({
+    id: 'evEbit', name: { en: 'EV/EBIT', ru: 'EV/EBIT' }, formula: '(last price × diluted weighted shares + debt + minority interest + preferred stock - cash - short-term investments) / 12-month operating income', unit: 'ratio', basis: 'ttm', source: 'computed', direction: 'lower-is-better',
+    nullWhen: { en: 'no SEC layer in USD, a foreign filer (20-F, 40-F), no share count, debt or cash, or operating income not positive', ru: 'нет слоя SEC в долларах, иностранный эмитент (20-F, 40-F), нет числа акций, долга или денег либо операционная прибыль не положительна' },
+    short: { en: 'Enterprise value per dollar of operating income', ru: 'Стоимость предприятия за доллар операционной прибыли' },
+    guide: {
+      en: 'Enterprise value divided by the operating income of the last 12 months of SEC quarters. Unlike P/E it counts the debt and ignores the tax rate and interest, so companies with different balance sheets compare fairly. The balance sheet lines are those of the latest known quarter',
+      ru: 'Стоимость предприятия, делённая на операционную прибыль за последние 12 месяцев по кварталам SEC. В отличие от P/E учитывает долг и не зависит от ставки налога и процентов, поэтому компании с разным балансом сравниваются честно. Строки баланса берутся из последнего известного квартала',
+    },
+  }),
+  def({
+    id: 'evSales', name: { en: 'EV/Sales', ru: 'EV/Sales' }, formula: '(last price × diluted weighted shares + debt + minority interest + preferred stock - cash - short-term investments) / 12-month revenue', unit: 'ratio', basis: 'ttm', source: 'computed', direction: 'lower-is-better',
+    nullWhen: { en: 'no SEC layer in USD, a foreign filer (20-F, 40-F), no share count, debt or cash, or revenue not positive', ru: 'нет слоя SEC в долларах, иностранный эмитент (20-F, 40-F), нет числа акций, долга или денег либо выручка не положительна' },
+    short: { en: 'Enterprise value per dollar of revenue', ru: 'Стоимость предприятия за доллар выручки' },
+    guide: {
+      en: 'Enterprise value divided by the revenue of the last 12 months of SEC quarters. It works when there is no profit yet and, unlike P/S, counts the debt. Compare it within an industry: margins decide how much of a dollar of sales becomes profit',
+      ru: 'Стоимость предприятия, делённая на выручку за последние 12 месяцев по кварталам SEC. Работает, когда прибыли ещё нет, и в отличие от P/S учитывает долг. Сравнивают внутри отрасли: маржа решает, какая часть доллара выручки становится прибылью',
+    },
+  }),
+  def({
+    id: 'capexToCfo5y', name: { en: 'CapEx to operating cash flow 5Y', ru: 'Капзатраты к операционному потоку за 5 лет' }, formula: 'sum of capital expenditures of the last 5 fiscal years / sum of their operating cash flow × 100', unit: 'percent', basis: 'fy', source: 'sec', direction: 'lower-is-better',
+    nullWhen: { en: 'a year of the five lacks capex or operating cash flow, the fiscal years are not consecutive, or the cash flow sum is not positive', ru: 'в одном из пяти лет нет капзатрат или операционного потока, года идут не подряд либо сумма потока не положительна' },
+    short: { en: 'Share of five years of operating cash that went into fixed assets', ru: 'Доля операционных денег за пять лет, ушедшая в основные средства' },
+    guide: {
+      en: 'Capital expenditures of the last five fiscal years (10-K) divided by the operating cash flow of the same years. One year swings with a single project, five years show what the business needs to keep going. Up to 25% is capital light: most of the operating cash is free',
+      ru: 'Капзатраты последних пяти финансовых лет (10-K), делённые на операционный поток тех же лет. Один год скачет из-за одного проекта, пять лет показывают, сколько бизнесу нужно, чтобы работать дальше. До 25% - лёгкий по капиталу бизнес: большая часть операционных денег свободна',
+    },
+  }),
+  def({
+    id: 'capexToRevenue5y', name: { en: 'CapEx intensity 5Y', ru: 'Капиталоёмкость за 5 лет' }, formula: 'sum of capital expenditures of the last 5 fiscal years / sum of their revenue × 100', unit: 'percent', basis: 'fy', source: 'sec', direction: 'lower-is-better',
+    nullWhen: { en: 'a year of the five lacks capex or revenue, the fiscal years are not consecutive, or the revenue sum is not positive', ru: 'в одном из пяти лет нет капзатрат или выручки, года идут не подряд либо сумма выручки не положительна' },
+    short: { en: 'Capital spending of five years as a percent of their revenue', ru: 'Капзатраты пяти лет в процентах от их выручки' },
+    guide: {
+      en: 'Capital expenditures of the last five fiscal years (10-K) divided by the revenue of the same years. Software and services spend a few percent, utilities, telecom and chipmakers 15% and more, so compare it within an industry',
+      ru: 'Капзатраты последних пяти финансовых лет (10-K), делённые на выручку тех же лет. Софт и услуги тратят несколько процентов, коммунальные компании, связь и производители чипов - 15% и больше, поэтому её сравнивают внутри отрасли',
+    },
+  }),
+  def({
+    id: 'revenueWorstYear10y', name: { en: 'Worst revenue year in 10Y', ru: 'Худший год выручки за 10 лет' }, formula: 'minimum of the 10 yearly revenue changes of the last 11 fiscal years, %', unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 11 consecutive fiscal years with revenue', ru: 'меньше 11 финансовых лет подряд с выручкой' },
+    short: { en: 'The weakest yearly revenue change of the last ten fiscal years', ru: 'Самое слабое годовое изменение выручки за десять финансовых лет' },
+    guide: {
+      en: 'The lowest of the ten yearly revenue changes of the last eleven fiscal years (10-K). Zero or above means revenue grew every single year; -10% or lower means the business felt a downturn. The window holds fiscal 2020 and 2022 for most companies, it does not hold 2008-09. A change of revenue tags between filings can look like a fall, so check a very low value on the ticker page',
+      ru: 'Наименьшее из десяти годовых изменений выручки за последние одиннадцать финансовых лет (10-K). Ноль и выше - выручка росла каждый год; -10% и ниже - бизнес почувствовал спад. В окно у большинства компаний попадают финансовые 2020 и 2022 годы, 2008-09 в него не попадают. Смена тега выручки между отчётами может выглядеть как падение, поэтому очень низкое значение проверяют на странице тикера',
+    },
+  }),
+  def({
+    id: 'revenueDownYears10y', name: { en: 'Revenue down years in 10Y', ru: 'Лет падения выручки за 10 лет' }, formula: 'count of the last 10 fiscal years whose revenue was below the year before', unit: 'count', basis: 'fy', source: 'sec', direction: 'lower-is-better',
+    nullWhen: { en: 'fewer than 11 consecutive fiscal years with revenue', ru: 'меньше 11 финансовых лет подряд с выручкой' },
+    short: { en: 'In how many of ten fiscal years revenue fell', ru: 'В скольких из десяти финансовых лет выручка падала' },
+    guide: {
+      en: 'How many of the last ten fiscal years (10-K) had lower revenue than the year before. 0 is a business that grew through every year of the window, 3 and more is a cyclical or shrinking one',
+      ru: 'В скольких из последних десяти финансовых лет (10-K) выручка была ниже, чем годом раньше. 0 - бизнес рос каждый год окна, 3 и больше - цикличный или сжимающийся',
+    },
+  }),
+  def({
+    id: 'ebitWorstYear10y', name: { en: 'Worst operating income year in 10Y', ru: 'Худший год операционной прибыли за 10 лет' }, formula: 'minimum of the 10 yearly operating income changes of the last 11 fiscal years, %; a year after a loss counts as -100', unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 11 consecutive fiscal years with operating income', ru: 'меньше 11 финансовых лет подряд с операционной прибылью' },
+    short: { en: 'The weakest yearly operating income change of the last ten fiscal years', ru: 'Самое слабое годовое изменение операционной прибыли за десять финансовых лет' },
+    guide: {
+      en: 'The lowest of the ten yearly changes of operating income over the last eleven fiscal years (10-K). Profit falls harder than revenue in a downturn, so this shows the operating leverage of the bad year. A year whose base year was a loss counts as -100',
+      ru: 'Наименьшее из десяти годовых изменений операционной прибыли за последние одиннадцать финансовых лет (10-K). В спад прибыль падает сильнее выручки, поэтому здесь виден операционный рычаг плохого года. Год, перед которым был убыток, считается как -100',
+    },
+  }),
+  def({
+    id: 'opMarginDelta5y', name: { en: 'Operating margin change 5Y', ru: 'Изменение операционной маржи за 5 лет' }, formula: 'operating income / revenue × 100 of the latest fiscal year - the same of the fiscal year 5 years earlier, percentage points', unit: 'pp', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 6 consecutive fiscal years, or revenue (positive) or operating income missing at an endpoint', ru: 'меньше 6 финансовых лет подряд либо нет выручки (положительной) или операционной прибыли в одной из крайних точек' },
+    short: { en: 'How many points of operating margin were gained or lost in five years', ru: 'Сколько пунктов операционной маржи прибавилось или потерялось за пять лет' },
+    guide: {
+      en: 'The operating margin of the latest fiscal year (10-K) minus the margin five fiscal years earlier, in percentage points. Positive means each dollar of sales leaves more operating profit than five years ago. Read it with the incremental margin, which shows the margin of the added sales alone',
+      ru: 'Операционная маржа последнего финансового года (10-K) минус маржа пять финансовых лет назад, в процентных пунктах. Плюс - каждый доллар выручки оставляет больше операционной прибыли, чем пять лет назад. Читают вместе с приростной маржой, которая показывает маржу одной только добавленной выручки',
+    },
+  }),
+  def({
+    id: 'opMarginDelta10y', name: { en: 'Operating margin change 10Y', ru: 'Изменение операционной маржи за 10 лет' }, formula: 'operating income / revenue × 100 of the latest fiscal year - the same of the fiscal year 10 years earlier, percentage points', unit: 'pp', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 11 consecutive fiscal years, or revenue (positive) or operating income missing at an endpoint', ru: 'меньше 11 финансовых лет подряд либо нет выручки (положительной) или операционной прибыли в одной из крайних точек' },
+    short: { en: 'How many points of operating margin were gained or lost in ten years', ru: 'Сколько пунктов операционной маржи прибавилось или потерялось за десять лет' },
+    guide: {
+      en: 'The operating margin of the latest fiscal year (10-K) minus the margin ten fiscal years earlier, in percentage points. A long window removes the noise of one cycle: a business with pricing power or scale keeps or widens its margin over a decade',
+      ru: 'Операционная маржа последнего финансового года (10-K) минус маржа десять финансовых лет назад, в процентных пунктах. Длинное окно убирает шум одного цикла: бизнес с ценовой властью или масштабом удерживает или расширяет маржу за десятилетие',
+    },
+  }),
+  def({
+    id: 'incrementalEbitMargin5y', name: { en: 'Incremental operating margin 5Y', ru: 'Приростная операционная маржа за 5 лет' }, formula: '(operating income FY0 - operating income FY-5) / (revenue FY0 - revenue FY-5) × 100', unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 6 consecutive fiscal years, a missing endpoint, or revenue did not grow over the five years', ru: 'меньше 6 финансовых лет подряд, нет одной из крайних точек либо выручка за пять лет не выросла' },
+    short: { en: 'Operating profit earned on each dollar of sales added in five years', ru: 'Операционная прибыль с каждого доллара выручки, добавленного за пять лет' },
+    guide: {
+      en: 'The change of operating income over five fiscal years divided by the change of revenue over the same years. It is the margin of the added sales alone: above the current operating margin means growth is more profitable than the existing business, so the margin keeps widening',
+      ru: 'Изменение операционной прибыли за пять финансовых лет, делённое на изменение выручки за те же годы. Это маржа одной только добавленной выручки: выше текущей операционной маржи - рост прибыльнее существующего бизнеса, значит маржа продолжает расширяться',
+    },
+  }),
+  def({
+    id: 'grossMarginStdev10y', name: { en: 'Gross margin spread 10Y', ru: 'Разброс валовой маржи за 10 лет' }, formula: 'sample standard deviation of gross profit / revenue × 100 over the last 10 fiscal years, percentage points', unit: 'pp', basis: 'fy', source: 'sec', direction: 'lower-is-better',
+    nullWhen: { en: 'fewer than 10 consecutive fiscal years with revenue (positive) and gross profit', ru: 'меньше 10 финансовых лет подряд с выручкой (положительной) и валовой прибылью' },
+    short: { en: 'How much the gross margin moved over ten fiscal years', ru: 'Насколько валовая маржа гуляла за десять финансовых лет' },
+    guide: {
+      en: 'The standard deviation of the yearly gross margin over the last ten fiscal years (10-K), in percentage points. Up to 3 points is a stable margin: the company passes its costs on to customers. It is one of the five franchise checks',
+      ru: 'Стандартное отклонение годовой валовой маржи за последние десять финансовых лет (10-K), в процентных пунктах. До 3 пунктов - устойчивая маржа: компания перекладывает свои затраты на покупателей. Это одна из пяти проверок франшизы',
+    },
+  }),
+  def({
+    id: 'opMarginStdev10y', name: { en: 'Operating margin spread 10Y', ru: 'Разброс операционной маржи за 10 лет' }, formula: 'sample standard deviation of operating income / revenue × 100 over the last 10 fiscal years, percentage points', unit: 'pp', basis: 'fy', source: 'sec', direction: 'lower-is-better',
+    nullWhen: { en: 'fewer than 10 consecutive fiscal years with revenue (positive) and operating income', ru: 'меньше 10 финансовых лет подряд с выручкой (положительной) и операционной прибылью' },
+    short: { en: 'How much the operating margin moved over ten fiscal years', ru: 'Насколько операционная маржа гуляла за десять финансовых лет' },
+    guide: {
+      en: 'The standard deviation of the yearly operating margin over the last ten fiscal years (10-K), in percentage points. It stands in for the gross margin spread where a company reports no gross profit; there the franchise check allows up to 5 points',
+      ru: 'Стандартное отклонение годовой операционной маржи за последние десять финансовых лет (10-K), в процентных пунктах. Заменяет разброс валовой маржи там, где компания не показывает валовую прибыль; там проверка франшизы допускает до 5 пунктов',
+    },
+  }),
+  def({
+    id: 'roce', name: { en: 'ROCE', ru: 'ROCE' }, formula: 'operating income / (total assets - current liabilities) × 100, latest fiscal year', unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'operating income, assets or current liabilities missing, or assets minus current liabilities not positive', ru: 'нет операционной прибыли, активов или краткосрочных обязательств либо активы минус краткосрочные обязательства не положительны' },
+    short: { en: 'Operating profit on the long-term capital at work', ru: 'Операционная прибыль на работающий долгосрочный капитал' },
+    guide: {
+      en: 'Return on capital employed: the operating income of the latest fiscal year (10-K) divided by total assets minus current liabilities at its end. Unlike ROIC it is before tax and counts cash as capital, so it is harder to flatter with buybacks or a cash pile. 25% and more is an excellent business, under 8% a weak one',
+      ru: 'Доходность задействованного капитала: операционная прибыль последнего финансового года (10-K), делённая на активы минус краткосрочные обязательства на его конец. В отличие от ROIC считается до налога и включает деньги в капитал, поэтому её труднее приукрасить выкупом акций или запасом денег. 25% и больше - отличный бизнес, меньше 8% - слабый',
+    },
+  }),
+  def({
+    id: 'roicMin10y', name: { en: 'Lowest ROIC in 10Y', ru: 'Худший ROIC за 10 лет' }, formula: 'minimum over the last 10 fiscal years of operating income × (1 - tax rate) / (debt + equity - cash) × 100, each by its year end', unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 10 consecutive fiscal years, or a year without operating income, equity or positive invested capital', ru: 'меньше 10 финансовых лет подряд либо год без операционной прибыли, капитала или с неположительным вложенным капиталом' },
+    short: { en: 'The weakest yearly return on invested capital of ten fiscal years', ru: 'Самая слабая годовая доходность вложенного капитала за десять финансовых лет' },
+    guide: {
+      en: 'The lowest yearly ROIC of the last ten fiscal years (10-K), each year by its own year-end capital. 12% or more in the worst year means the business earned well above its cost of capital even then. It is one of the five franchise checks. A tax rate outside 0 to 50% is replaced by 21%',
+      ru: 'Самый низкий годовой ROIC за последние десять финансовых лет (10-K), каждый год по своему капиталу на конец года. 12% и больше в худший год - бизнес даже тогда зарабатывал заметно больше стоимости капитала. Это одна из пяти проверок франшизы. Ставка налога вне диапазона от 0 до 50% заменяется на 21%',
+    },
+  }),
+  def({
+    id: 'revenueGrowth10y', name: { en: 'Revenue growth 10Y', ru: 'Рост выручки за 10 лет' }, formula: '((revenue FY0 / revenue FY-10)^(1/10) - 1) × 100', unit: 'percent', basis: 'fy', source: 'sec', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 11 fiscal years, the endpoints not 10 years apart, or revenue not positive at an endpoint', ru: 'меньше 11 финансовых лет, крайние точки не отстоят на 10 лет либо выручка в одной из них не положительна' },
+    short: { en: 'Yearly revenue growth over ten fiscal years', ru: 'Годовой рост выручки за десять финансовых лет' },
+    guide: {
+      en: 'The compound yearly growth of revenue between the latest fiscal year (10-K) and the fiscal year ten years earlier. Read it with the 5-year growth: a higher 5-year number means growth sped up, a lower one that it slowed',
+      ru: 'Среднегодовой рост выручки между последним финансовым годом (10-K) и финансовым годом десять лет назад. Читают вместе с ростом за 5 лет: если за 5 лет выше - рост ускорился, если ниже - замедлился',
+    },
+  }),
+  def({
+    id: 'franchiseChecks10y', name: { en: 'Franchise checks passed (10Y)', ru: 'Пройдено проверок франшизы (10 лет)' }, formula: 'count of: roicMin10y >= 12; capexToCfo5y <= 25; grossMarginStdev10y <= 3 (without gross margin: opMarginStdev10y <= 5); sharesChange5y <= 0; no debt or netDebtToEbitda (else lease adjusted) <= 2', unit: 'count', basis: 'fy', source: 'computed', direction: 'higher-is-better',
+    nullWhen: { en: 'fewer than 4 of the 5 checks have data', ru: 'данные есть меньше чем для 4 из 5 проверок' },
+    short: { en: 'How many of five measurable signs of a durable business hold, 0 to 5', ru: 'Сколько из пяти измеримых признаков устойчивого бизнеса выполнено, от 0 до 5' },
+    guide: {
+      en: 'Five conditions that can be checked from the filings: the weakest yearly ROIC of ten years is 12% or more; capex took 25% or less of the operating cash of five years; the gross margin moved 3 points or less over ten years; the share count is not higher than five years ago; net debt is at most 2 years of EBITDA or there is no debt. The count says nothing about management or brand; it is not a rating and names no investor',
+      ru: 'Пять условий, которые проверяются по отчётности: самый слабый годовой ROIC за десять лет 12% и больше; капзатраты забрали 25% операционных денег за пять лет или меньше; валовая маржа гуляла за десять лет на 3 пункта или меньше; число акций не больше, чем пять лет назад; чистый долг не больше 2 лет EBITDA либо долга нет. Счёт ничего не говорит о менеджменте или бренде; это не рейтинг и никакого инвестора не называет',
     },
   }),
 ];
