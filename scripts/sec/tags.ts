@@ -11,8 +11,10 @@ export type FieldKind = 'flow' | 'instant' | 'perShare' | 'perShareInstant' | 's
 /**
  * largest: the tags are one total and its parts (total revenue and the contract revenue inside it), so the order of the list
  * cannot tell them apart: per period the latest filing wins and inside one filing the largest amount, see taxonomySeries
+ * total: with `largest`, the tag that is the total; inside one filing it wins over a larger amount of another tag when the filer's
+ * newest annual period carries it and it is at least TOTAL_FLOOR (companyfacts.ts) of that amount
  */
-export type FieldDef = { kind: FieldKind; tags: string[]; ifrs?: string[]; abs?: boolean; largest?: boolean };
+export type FieldDef = { kind: FieldKind; tags: string[]; ifrs?: string[]; abs?: boolean; largest?: boolean; total?: string };
 
 /** The SEC unit of each kind in the reporting currency: values are stored in that unit with scale 1 (no thousands or millions) */
 export function kindUnit(kind: FieldKind, currency = 'USD'): string {
@@ -69,7 +71,7 @@ export const SEC_FIELDS: Record<string, FieldDef> = {
   // quarter), or only its rental income and the contract part (Camden: 381M and 4M); a utility tags
   // RegulatedAndUnregulatedOperatingRevenue and the contract note; banks tag quarters with the last tag and never get the lease
   // tags (parseCompanyFacts reads them through revenueTagsOf)
-  revenue: { kind: 'flow', largest: true, tags: [...TAGS.revenue, 'RevenuesNetOfInterestExpense'], ifrs: ['Revenue', 'RevenueFromContractsWithCustomers', 'RevenueFromSaleOfGoods'] },
+  revenue: { kind: 'flow', largest: true, total: 'Revenues', tags: [...TAGS.revenue, 'RevenuesNetOfInterestExpense'], ifrs: ['Revenue', 'RevenueFromContractsWithCustomers', 'RevenueFromSaleOfGoods'] },
   costOfRevenue: { kind: 'flow', tags: TAGS.costOfRevenue, ifrs: ['CostOfSales'] },
   grossProfit: { kind: 'flow', tags: TAGS.grossProfit, ifrs: ['GrossProfit'] }, // else revenue - cost of revenue
   operatingExpenses: { kind: 'flow', tags: ['OperatingExpenses'], ifrs: ['OperatingExpenseExcludingCostOfSales'] },
