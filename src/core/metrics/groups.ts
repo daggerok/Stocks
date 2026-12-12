@@ -1,6 +1,6 @@
 /// <reference lib="esnext" />
 /** Sections of the guide and the metric picker: every registry entry belongs to exactly one, in this order */
-import { BUY_METRIC_IDS } from '../scoring/buy-criteria';
+import { BUY_METRIC_IDS, COMPOUNDER_CRITERION_IDS } from '../scoring/buy-criteria';
 import type { MetricDef, Text } from './types';
 
 export type MetricGroup = 'valuation' | 'quality' | 'safety' | 'dividends' | 'growth' | 'price' | 'etf' | 'fields' | 'scores' | 'buy';
@@ -36,7 +36,7 @@ put('price', ['perfSi', 'maxDrawdown1y', 'maxDrawdown3y', 'maxDrawdown5y', 'maxD
 put('dividends', ['paymentsPerYear', 'payFrequency', 'qualifiedDividendPct', 'qualifiedDividendYear', 'qualifiedDividendBasis']);
 put('fields', ['indexFamily', 'indexVariant', 'isGeared']);
 put('buy', BUY_METRIC_IDS);
-put('buy', ['cOwnHistory10Y']);
+put('buy', COMPOUNDER_CRITERION_IDS);
 put('scores', ['scoreCheap', 'scoreQuality', 'scoreSafety', 'scoreDividend', 'scoreEntry', 'statusScore', 'archetype', 'status', 'why', 'flags', 'flagCount']);
 put('fields', ['ticker', 'type', 'sector', 'industry', 'isMine', 'size', 'isAdr', 'country', 'ttmIsAnnual', 'isReit', 'businessType']);
 

@@ -14,7 +14,13 @@
     "postbuild": "npm run ncp",
     "test": "bun test",
     "update": "bun scripts/update-data.ts",
-    "publish-local": "bun scripts/update-data.ts --publish"
+    "publish-local": "bun scripts/update-data.ts --publish",
+    "bump-core": "bun add -d scores-core@github:daggerok/scores-core#$(git ls-remote git@github.com:daggerok/scores-core.git refs/heads/main | cut -f1)"
+  },
+  "dataDeps": {
+    "reads": [
+      "compounders-scores"
+    ]
   },
   "keywords": [
     "tailwind",
@@ -34,6 +40,7 @@
     "@types/node": "26.6.11",
     "ncp": "2.0.0",
     "parcel": "2.16.4",
+    "scores-core": "github:daggerok/scores-core#7bbb35767f1606c4bfd0ab01af08e3d8bcab52b6",
     "tailwindcss": "4.3.5"
   },
   "postcss": {

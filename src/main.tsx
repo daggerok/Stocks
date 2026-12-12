@@ -1,10 +1,12 @@
 /// <reference types="bun" />
 import { format, getLocale, Params, pick, setLocale, showIn, t } from './core/i18n';
-import { groupMetrics, isNumericMetric, MetricDef, REGISTRY } from './core/metrics';
+import { groupMetrics, isNumericMetric, MetricDef, metricGroup, REGISTRY } from './core/metrics';
 import {
   createUniverse, normalizeTicker, ScreenerRow, isReitIndustry, stockRow, Universe, feedMineSet, businessType, dilutionFlags, isNotApplicable, notApplicableReason, BUSINESS_RULES,
   cleanTickers, groupName, groupsOf, peersKey, setGroup,
+  COMPOUNDERS_ITEM, COMPOUNDERS_PARTS, COMPOUNDER_VALUE_FIELDS, CompoundersRows, compoundersRowsOf, mergeCompounders, presetReadsAny,
 } from './core/screener';
+import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
@@ -20,7 +22,7 @@ import {
   AppliedScores, applyScoresSnapshot, parseScoresSnapshot, presetHash, SCORES_FILE, ScoresSnapshot, snapshotPresetResult, stocksScoresKey,
 } from './core/scoring';
 import {
-  BUY_CRITERION_IDS, BUY_HIDDEN_BY_DEFAULT, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
+  BUY_CRITERION_IDS, COMPOUNDER_CRITERION_IDS, BUY_HIDDEN_BY_DEFAULT, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
 } from './core/scoring/buy-criteria';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
@@ -133,7 +135,7 @@ const BUY_FMT: Record<string, CellFormat> = {
   redFlags: 'text', yieldTrap1Y5Y: 'text', balancedCompounder10Y: 'text', capitalAccelerator10Y: 'text', moatProxy3Y: 'text',
 };
 /** Columns that show a signed integer, green above 0 and red below it */
-const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRank']);
+const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRank'], COMPOUNDER_CRITERION_IDS);
 
 function buildColumns(): Col[] {
   const cols: Col[] = [];
@@ -236,6 +238,15 @@ function buildColumns(): Col[] {
   reg('flagCount', 'Scores', 'int');
   [['isMine', 'text'], ['isAdr', 'text'], ['country', 'text'], ['isReit', 'text'], ['businessType', 'text'], ['ttmIsAnnual', 'text'], ['returnsBasis', 'text']].forEach(([key, fmt]) => reg(key, 'Data', fmt as CellFormat));
   BUY_METRIC_IDS.forEach(id => reg(id, 'Buy criteria', BUY_FMT[id] ?? 'int'));
+  // the compounder measures and criteria of the data repo compounders-scores (plan compounder-tools S-C3), merged into the rows by loadCompounders
+  const UNIT_FMT: Record<string, CellFormat> = { percent: 'pct', pp: 'pp', ratio: 'x', count: 'int' };
+  const COMPOUNDER_COLUMN_GROUP: Record<string, string> = { valuation: 'Valuation', quality: 'Quality', growth: 'Growth' };
+  COMPOUNDER_VALUE_FIELDS.forEach(id => {
+    const def = REGISTRY.byId[id];
+    const group = def ? COMPOUNDER_COLUMN_GROUP[metricGroup(def)] || 'Quality' : 'Quality';
+    reg(id, group, (def && UNIT_FMT[def.unit]) || 'x');
+  });
+  COMPOUNDER_CRITERION_IDS.forEach(id => reg(id, 'Buy criteria', 'int'));
   add('basisCls', 'Source', 'Data', 'basis', 'Source of the fundamentals: SEC = EDGAR XBRL annual filings; SEC+Y = SEC with gaps filled from Yahoo; Yahoo = Yahoo annual statements only. Hover a badge for the full text.');
   add('fyTs', 'FY As Of', 'Data', 'date', 'fundamentalsAsOf - the end of the latest fiscal year the fundamentals describe.');
   add('ttmTs', 'TTM As Of', 'Data', 'date', 'ttmAsOf - the end of the latest quarter of the trailing twelve months (the last fiscal year end when the issuer files no quarters).');
@@ -1554,7 +1565,18 @@ function buildStore(rows: any[]): Store {
     result.search[i] = [row.ticker, row.name, exchange, sector, row.industry, basisWords, row.cik].map(value => String(value ?? '').toLowerCase()).join(' ');
     result.keyIndex.set(row.ticker, i);
   }
+  mergeCompounderColumns(result);
   return result;
+}
+
+/** The compounder measures and criteria of compounders-scores (S-C3) on every row: on the engine row for the presets, in the columns for the table */
+function mergeCompounderColumns(s: Store): void {
+  const rows = compounderRows;
+  if (!rows) return;
+  for (let i = 0; i < s.n; i++) {
+    const merged = mergeCompounders(s.engine[i].metrics, s.ticker[i], rows);
+    if (merged) rows.fields.forEach((key, k) => { const v = merged[k]; if (s.num[key]) s.num[key][i] = v === null ? NaN : v; });
+  }
 }
 
 function applyIndex(data: any): void {
@@ -1574,6 +1596,40 @@ function onStoreChanged(): void {
   render();
   prefetchActiveMeta();
   if (tickerPage.ticker) renderTickerPage(); // a #ticker= link opened before the feed arrived
+}
+
+/**
+ * The compounder measures of every stock (plan compounder-tools S-C3) from the data repo compounders-scores, read with the loader
+ * of the pinned core scores-core: the folder next to the page first (on Pages the same origin), then
+ * https://daggerok.github.io/compounders-scores/api/; ?api=local or ?api=remote picks one, as for the feed. Not answering is
+ * quiet: the columns stay empty and the compounder presets report the fields as unavailable. Merged into the store once it arrives
+ */
+let compounderRows: CompoundersRows | null = null;
+async function loadCompounders(): Promise<void> {
+  try {
+    const here = /^https?:/.test(location.href) ? location.href : undefined;
+    const loaded = await loadDataset(dataBases(COMPOUNDERS_ITEM, apiMode(location.search)), COMPOUNDERS_ITEM, { parts: COMPOUNDERS_PARTS },
+      (url, init) => fetch(url, { ...init, cache: 'no-cache' }), INDEX_TIMEOUT_MS, here);
+    if (!loaded) { console.info('compounders-scores: not available, the compounder columns stay empty'); return; }
+    const asOfPrice = loaded.index.asOf ? loaded.index.asOf.price : null;
+    const price = typeof asOfPrice === 'string' ? asOfPrice : loaded.index.generatedAt;
+    const rows = compoundersRowsOf(joinParts(loaded, COMPOUNDERS_PARTS), field => !!REGISTRY.byId[field], price);
+    if (!rows) return;
+    compounderRows = rows;
+    console.info(`compounders-scores: ${rows.byTicker.size} stocks, ${rows.fields.length} fields, prices of ${price}`);
+    const s = store;
+    if (!s) return; // buildStore merges them when the feed arrives
+    // merged into the rows in place (no second stockRow and buy criteria pass over every stock), then a new store version
+    mergeCompounderColumns(s);
+    s.version = ++storeVersion;
+    screenUniverse = null;
+    viewCache = null;
+    baselineCache = null;
+    renderScreener();
+    render();
+  } catch (error) {
+    console.info(`compounders-scores: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 async function readIndex(base: string): Promise<any> {
@@ -4858,6 +4914,7 @@ const screener = createScreenerUi({
     const s = store;
     const used = scoresApplied && s && scoresApplied.version === s.version ? scoresApplied.applied : null;
     const pass = used ? used.pass[p.id] : undefined;
+    if (compounderRows && presetReadsAny(p, compounderRows.fields)) return null; // scores.json bits were computed without compounders-scores
     return pass && used && used.hashes[p.id] === presetHash(p) ? snapshotPresetResult(universe, p, pass) : null;
   },
   knownTickers: () => knownStockTickers(),
@@ -7276,6 +7333,7 @@ function init(): void {
   renderFilters();
   renderSubtitle();
   void loadScreenerData();
+  void loadCompounders();
   applyHashView();
   void loadCatalog().then(() => { if (membersFilter) void loadSectors(); }).catch(error => {
     const message = error instanceof Error ? error.message : String(error);

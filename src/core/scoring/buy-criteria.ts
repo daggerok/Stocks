@@ -653,7 +653,7 @@ export function redFlagsText(flags: Judged[], name: (j: Judged) => string): stri
   return flags.map((j) => `${name(j)} ${j.score}`).join(', ');
 }
 
-/** The metrics a stock row gets: criterion integers (null = no data or not applicable), group sums, derived values, tags as booleans, rank and the number of active stops. `withCompounder` adds the nine compounder integers (the gate reads them; the screener row adapter leaves them out until the compounders-scores step S-C3) */
+/** The metrics a stock row gets: criterion integers (null = no data or not applicable), group sums, derived values, tags as booleans, rank and the number of active stops. `withCompounder` adds the nine compounder integers (the gate and compounders-scores read them; the screener row adapter leaves them out and the page merges the published part levels of compounders-scores instead, src/core/screener/compounders.ts) */
 export function buyMetrics(r: Result, withCompounder = true): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   r.criteria.forEach((j) => { out[j.id] = j.score; });
