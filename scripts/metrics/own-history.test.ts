@@ -1,7 +1,21 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './own-history';
+import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics, ownHistorySeries } from './own-history';
+
+const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+/** one close on the 28th of every month, 2015-01 to 2025-12 (132 months), close 10 + i */
+const days = Array.from({ length: 132 }, (_, i) => ({ date: iso(2015, i, 28), close: 10 + i }));
+/** 28 calendar quarters, newest first, ending 2025-09-30: net income 10, CFO 15, capex 5, operating income 20, revenue 100, debt 50, cash 30, 100 diluted shares */
+function sec(): SecFundamentals {
+  const ends: string[] = [], starts: string[] = [];
+  for (let k = 0; k < 28; k += 1) { ends.push(iso(2025, 9 - 3 * k, 0)); starts.push(iso(2025, 6 - 3 * k, 1)); }
+  const fill = (v: number) => ends.map(() => v);
+  return {
+    currency: 'USD', units: {}, fy: { end: [] }, ttm: {}, checks: { balance: null, grossProfit: null, quarterSum: null },
+    quarters: { end: ends, start: starts, netIncome: fill(10), cfo: fill(15), capex: fill(5), operatingIncome: fill(20), revenue: fill(100), debt: fill(50), cash: fill(30), sharesDiluted: fill(100) },
+  } as unknown as SecFundamentals;
+}
 
 const allNull = Object.fromEntries(OWN_HISTORY_METRIC_KEYS.map((k) => [k, null]));
 
@@ -11,5 +25,23 @@ describe('ownHistoryMetrics', () => {
     expect<Record<string, unknown>>(ownHistoryMetrics([], 100, null)).toEqual(allNull);
     expect<Record<string, unknown>>(ownHistoryMetrics([], 100, { currency: 'EUR' } as unknown as SecFundamentals)).toEqual(allNull);
     expect<Record<string, unknown>>(ownHistoryMetrics([], null, null)).toEqual(allNull);
+  });
+
+  test('ownHistorySeries: the window of month ends with the four multiples, the last month is the one ownHistoryMetrics uses', () => {
+    const series = ownHistorySeries(days, 141, sec());
+    const last = series[series.length - 1];
+    expect(series[0].date >= '2015-12-01' && series[0].date <= '2016-01-31').toBe(true);
+    expect(last).toEqual({ date: '2025-12-28', close: 141, pe: 141 * 100 / 40, pFcf: 141 * 100 / 40, evEbit: (14100 + 20) / 80, evSales: (14100 + 20) / 400 });
+    expect(series[0].pe).toBeNull(); // no 4 quarters known yet
+    const m = ownHistoryMetrics(days, 141, sec());
+    expect(m.peOwn).toBe(Math.round((last.pe as number) * 100) / 100);
+    expect(m.evEbit).toBe(Math.round((last.evEbit as number) * 100) / 100);
+  });
+
+  test('ownHistorySeries is [] without prices, with a non-USD layer, without a price and for a short price history', () => {
+    expect(ownHistorySeries([], 100, null)).toEqual([]);
+    expect(ownHistorySeries([], 100, { currency: 'EUR' } as unknown as SecFundamentals)).toEqual([]);
+    expect(ownHistorySeries([], null, null)).toEqual([]);
+    expect(ownHistorySeries(days.slice(40), 141, sec())).toEqual([]);
   });
 });
