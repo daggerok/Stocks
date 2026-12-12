@@ -29,8 +29,8 @@ export const CRITERIA_MAX_BYTES = 4 * 1024 * 1024;
 
 const HEADER_FIELDS = ['ticker', 'name', 'sector', 'businessType', 'price', 'marketCap', 'dividendYield', 'range52w', 'pctFromAth', 'pFcfPct5y'];
 const STOCK_STOP_IDS = Object.keys(STOP_TITLES).filter((id) => id !== 'stopK1' && id !== 'stopNavErosion');
-/** The raw feed values the criteria read, once each, in definition order (an id the registry does not know, such as creditRating, is not a feed value) */
-const RAW_FIELDS = Array.from(new Set(STOCK_DEFS.flatMap((d) => d.reads))).filter((id) => !!REGISTRY.byId[id] && REGISTRY.byId[id].source !== 'planned' && HEADER_FIELDS.indexOf(id) < 0);
+/** The raw feed values the criteria read, once each, in definition order (an id the registry does not know, such as creditRating, is not a feed value; a derived id is written in its derived place only) */
+const RAW_FIELDS = Array.from(new Set(STOCK_DEFS.flatMap((d) => d.reads))).filter((id) => !!REGISTRY.byId[id] && REGISTRY.byId[id].source !== 'planned' && HEADER_FIELDS.indexOf(id) < 0 && BUY_DERIVED_IDS.indexOf(id) < 0);
 /** The order of a row of criteria.json (plan 6.2) */
 export const CRITERIA_FIELDS: string[] = [
   ...HEADER_FIELDS, ...RAW_FIELDS, ...BUY_DERIVED_IDS, ...STOCK_DEFS.map((d) => d.id),
