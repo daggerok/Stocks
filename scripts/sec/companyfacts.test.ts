@@ -410,6 +410,49 @@ describe('sec companyfacts: feed stability', () => {
     expect(column(restated.fy, 'revenue')).toEqual([950, 900]);
   });
 
+  test('inside one filing the Revenues total wins over a larger other tag (Mastercard 2018, 2019) only when the newest annual period carries Revenues and the total is at least a quarter of the other amount', () => {
+    const fy = (sec: ReturnType<typeof layer>, end: string) => column(sec.fy, 'revenue')[sec.fy.end.indexOf(end)];
+    const total = (v2024: number) => usd([K('2024-01-01', '2024-12-31', v2024, '2026-02-15'), K('2025-01-01', '2025-12-31', 110, '2026-02-15')]);
+    const contract = usd([K('2024-01-01', '2024-12-31', 150, '2026-02-15'), K('2025-01-01', '2025-12-31', 110, '2026-02-15')]);
+    const withTotal = layer({ Revenues: total(100), RevenueFromContractWithCustomerExcludingAssessedTax: contract });
+    expect(fy(withTotal, '2024-12-31')).toBe(100);
+    const oldTotal = layer({ Revenues: usd([K('2024-01-01', '2024-12-31', 100, '2026-02-15')]), RevenueFromContractWithCustomerExcludingAssessedTax: contract });
+    expect(fy(oldTotal, '2024-12-31')).toBe(150);
+    // a total under a quarter of the other amount is a part, whichever tag is read first (General Electric 2016: 2.6B beside 30.3B)
+    const part = layer({ Revenues: total(30), SalesRevenueNet: usd([K('2024-01-01', '2024-12-31', 150, '2026-02-15')]) });
+    expect(fy(part, '2024-12-31')).toBe(150);
+    const partFirst = layer({ Revenues: total(30), RevenueFromContractWithCustomerExcludingAssessedTax: usd([K('2024-01-01', '2024-12-31', 150, '2026-02-15')]) });
+    expect(fy(partFirst, '2024-12-31')).toBe(150);
+    // exactly a quarter still wins
+    const atFloor = layer({ Revenues: total(40), SalesRevenueNet: usd([K('2024-01-01', '2024-12-31', 160, '2026-02-15')]) });
+    expect(fy(atFloor, '2024-12-31')).toBe(40);
+  });
+
+  test('a foreign filer in its own currency (FinVolution, 20-F in CNY): a Revenues value 1000 times too small in the same filing is a scale error and loses', () => {
+    const cny = (list: unknown[]) => ({ units: { CNY: list } });
+    const F = (y: number, val: number) => K(`${y}-01-01`, `${y}-12-31`, val, '2026-04-29', '20-F');
+    const sec = layer({
+      Revenues: cny([F(2023, 12547445), F(2024, 13065824), F(2025, 13569483)]),
+      RevenueFromContractWithCustomerExcludingAssessedTax: cny([F(2023, 12547445000), F(2024, 13065824000), F(2025, 13569483000)]),
+    });
+    expect([sec.currency, sec.annualForm]).toEqual(['CNY', '20-F']);
+    expect(sec.fy.end).toEqual(['2025-12-31', '2024-12-31', '2023-12-31']);
+    expect(column(sec.fy, 'revenue')).toEqual([13569483000, 13065824000, 12547445000]);
+  });
+
+  test('the Revenues total wins in quarterly filings too, so four quarters add up to the year (ConocoPhillips 2020); a part in the quarterly table of a 10-K does not (General Electric 2016)', () => {
+    // the other tag is larger in the first quarter only: 130 beside 100
+    const other = year(2025, 90).map((r: any) => (r.end === '2025-03-31' ? { ...r, val: 130 } : r));
+    const sec = layer({ Revenues: usd(year(2025, 100)), RevenueFromContractWithCustomerExcludingAssessedTax: usd(other) });
+    expect(column(sec.quarters, 'revenue')).toEqual([100, 100, 100, 100]);
+    expect(column(sec.fy, 'revenue')).toEqual([400]);
+    // the fourth quarter in the table of the 10-K: 9 under Revenues beside 95 under SalesRevenueNet
+    const table = layer({ Revenues: usd([...year(2025, 100), K('2025-10-01', '2025-12-31', 9, '2026-02-15')]), SalesRevenueNet: usd([K('2025-10-01', '2025-12-31', 95, '2026-02-15')]) });
+    expect(table.quarters.end).toEqual(['2025-12-31', '2025-09-30', '2025-06-30', '2025-03-31']);
+    expect(quarter(table, '2025-12-31', 'revenue')).toBe(95);
+    expect(column(table.fy, 'revenue')).toEqual([400]);
+  });
+
   test('a registrant before its first annual report (a spin-off): fiscal years start with its year-to-date facts, Q1 = half year - Q2', () => {
     const sec = layer({
       Revenues: usd([Q('2026-04-01', '2026-06-30', 110, '2026-08-05'), Q('2026-01-01', '2026-06-30', 210, '2026-08-05'), Q('2026-07-01', '2026-09-30', 120, '2026-10-28'), Q('2026-01-01', '2026-09-30', 330, '2026-10-28')]),
