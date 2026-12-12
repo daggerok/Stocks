@@ -68,15 +68,24 @@ function valuer(sec: SecFundamentals): (kind: Kind, close: number, date: string 
   };
 }
 
-/** The monthly values of the window ending at the last close; null when the price history is shorter than the window */
-function windowValues(days: Day[], years: number, valueAt: (close: number, date: string) => Num): MonthValue[] | null {
+export type OwnHistoryMonth = { date: string; close: number; pe: Num; pFcf: Num; evEbit: Num; evSales: Num };
+
+/** The month ends of the 10 year window behind ownHistoryMetrics, oldest first, each with its four multiples (not rounded); [] where ownHistoryMetrics gives every key null and where the price history is shorter than the window */
+export function ownHistorySeries(days: Day[], price: Num, sec: SecFundamentals | null): OwnHistoryMonth[] {
+  if (!sec || sec.currency !== 'USD' || price === null || !(price > 0)) return [];
   const last = days[days.length - 1];
-  if (!last) return null;
-  const from = shift(last.date, -Math.round(years * 365.25));
-  if (days[0].date > shift(from, 31)) return null;
-  const out: MonthValue[] = [];
-  monthEnds(days, from).forEach((d) => { const v = valueAt(d.close, d.date); if (v !== null) out.push({ date: d.date, value: v }); });
-  return out;
+  if (!last) return [];
+  const from = shift(last.date, -Math.round(OWN_HISTORY_WINDOW.years * 365.25));
+  if (days[0].date > shift(from, 31)) return [];
+  const value = valuer(sec);
+  return monthEnds(days, from).map((d) => ({
+    date: d.date,
+    close: d.close,
+    pe: value('pe', d.close, d.date),
+    pFcf: value('pFcf', d.close, d.date),
+    evEbit: value('evEbit', d.close, d.date),
+    evSales: value('evSales', d.close, d.date),
+  }));
 }
 
 /**
@@ -94,9 +103,11 @@ export function ownHistoryMetrics(days: Day[], price: Num, sec: SecFundamentals 
   set('pFcfOwn', round(value('pFcf', price, null)));
   set('evEbit', round(value('evEbit', price, null)));
   set('evSales', round(value('evSales', price, null)));
+  const series = ownHistorySeries(days, price, sec);
   (['pe', 'pFcf'] as const).forEach((k) => {
-    const vals = windowValues(days, OWN_HISTORY_WINDOW.years, (close, date) => value(k, close, date));
-    const s = vals ? ownHistoryStats(vals, value(k, price, null), EXPENSIVE_BOUNDS[k], OWN_HISTORY_WINDOW.minMonths) : null;
+    const vals: MonthValue[] = [];
+    series.forEach((m) => { const v = m[k]; if (v !== null) vals.push({ date: m.date, value: v }); });
+    const s = vals.length ? ownHistoryStats(vals, value(k, price, null), EXPENSIVE_BOUNDS[k], OWN_HISTORY_WINDOW.minMonths) : null;
     set(`${k}Pct10y`, s ? s.pct : null);
     set(`${k}VsMedian10y`, s ? s.vsMedian : null);
     set(`${k}ExpensiveShare10y`, s ? s.expensiveShare : null);
