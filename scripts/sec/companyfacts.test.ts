@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { column, fiscalYearOf, parseCompanyFacts } from './companyfacts';
+import { column, fiscalYearOf, parseCompanyFacts, shareScale, withShareScale, type SecFundamentals } from './companyfacts';
 import { FY_TTM_ONLY } from './tags';
 
 // A slice of Apple's companyfacts (CIK 0000320193, real values): fiscal year 2025 ends 2025-09-27, 10-Q income lines carry
@@ -508,5 +508,54 @@ describe('sec companyfacts: feed stability', () => {
     expect(sec.quarters.period).toEqual(['Q2', 'Q1', 'Q1', 'Q4', 'Q3']);
     expect(column(sec.quarters, 'netIncome')).toEqual([12, 11, 10, 10, 10]);
     expect(sec.ttm.netIncome).toBeNull(); // two quarters of the new calendar and a hole before them: no trailing year yet
+  });
+});
+
+describe('sec companyfacts: share counts typed in millions or thousands', () => {
+  // Demo Corp (made up): 711.1 million diluted shares, typed as 711.1 from fiscal 2025 on, the way McDonald's files since 2021
+  function demo(): any {
+    const usd = (list: unknown[]) => ({ units: { USD: list } });
+    return {
+      facts: {
+        'us-gaap': {
+          Revenues: usd([K(...FY24, 30000000000), K(...FY25, 31000000000)]),
+          NetIncomeLoss: usd([K(...FY24, 7400000000), K(...FY25, 8000000000)]),
+          EarningsPerShareDiluted: { units: { 'USD/shares': [K(...FY24, 10.29), K(...FY25, 11.25)] } },
+          WeightedAverageNumberOfDilutedSharesOutstanding: { units: { shares: [K(...FY24, 719100000), K(...FY25, 711.1)] } },
+          Assets: usd([I('2025-09-27', 50000000000)]),
+        },
+      },
+    };
+  }
+
+  test('Demo: the count typed in millions becomes shares in the fiscal years and the TTM, the count in shares stays', () => {
+    const sec = parseCompanyFacts(demo());
+    if (!sec) throw new Error('no SEC layer');
+    expect(sec.fy.end).toEqual(['2025-09-27', '2024-09-28']);
+    expect(column(sec.fy, 'sharesDiluted')).toEqual([711000000, 719100000]);
+    expect(sec.ttm.sharesDiluted).toBe(711000000);
+  });
+
+  test('shareScale: 1000000 or 1000 when |net income / EPS| is that many times the count, else 1', () => {
+    expect(shareScale(8000000000, 11.25, 711)).toBe(1e6);
+    expect(shareScale(-24615000, -2.47, 9961)).toBe(1e3);
+    expect(shareScale(8000000000, 11.25, 711100000)).toBe(1);
+    expect(shareScale(8000000000, 11.25, 7111)).toBe(1); // 100 times off: no scale a filer types in
+    expect([shareScale(null, 11.25, 711), shareScale(8000000000, null, 711), shareScale(0, 11.25, 711), shareScale(8000000000, 0, 711), shareScale(8000000000, 11.25, null)]).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  test('withShareScale: quarters in thousands, a TTM without its own EPS takes the scale of its quarter, a second pass changes nothing', () => {
+    const layer = {
+      currency: 'USD', units: {}, checks: { balance: null, grossProfit: null, quarterSum: null },
+      fy: { end: ['2025-12-31'], netIncome: [-119700000], epsDiluted: [-43.49], sharesDiluted: [2753] },
+      quarters: { end: ['2026-09-30', '2026-06-30', '2025-12-31'], netIncome: [678500000, -24615000, -9000000], epsDiluted: [19.27, -2.47, null], sharesDiluted: [35209, 9961, null] },
+      ttm: { end: '2026-09-30', netIncome: 507300000, epsDiluted: 6.34, sharesDiluted: 35209 },
+    } as unknown as SecFundamentals;
+    const out = withShareScale(layer);
+    expect(column(out.quarters, 'sharesDiluted')).toEqual([35209000, 9961000, null]);
+    expect(column(out.fy, 'sharesDiluted')).toEqual([2753000]);
+    expect(out.ttm.sharesDiluted).toBe(35209000);
+    expect(withShareScale(out)).toBe(out);
+    expect(column(layer.quarters, 'sharesDiluted')).toEqual([35209, 9961, null]); // the input is not changed
   });
 });

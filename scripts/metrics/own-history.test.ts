@@ -44,4 +44,12 @@ describe('ownHistoryMetrics', () => {
     expect(ownHistorySeries([], null, null)).toEqual([]);
     expect(ownHistorySeries(days.slice(40), 141, sec())).toEqual([]);
   });
+
+  test('a published layer with the counts typed in millions (McDonald\'s way) gives the multiples of the counts in shares', () => {
+    const layer = (shares: number, eps: number) => { const s = sec(); s.quarters.sharesDiluted = s.quarters.end.map(() => shares); s.quarters.epsDiluted = s.quarters.end.map(() => eps); return s; };
+    const right = ownHistoryMetrics(days, 141, layer(100000000, 0.0000001));
+    const typed = ownHistoryMetrics(days, 141, layer(100, 0.0000001));
+    expect(right.peOwn).toBeGreaterThan(1);
+    expect(typed).toEqual(right);
+  });
 });
