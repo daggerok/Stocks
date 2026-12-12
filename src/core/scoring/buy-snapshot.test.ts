@@ -24,6 +24,18 @@ describe('criteria snapshot', () => {
     expect(text.split('\n').length).toBeGreaterThan(snap.rows.length); // one row per line
   });
 
+  test('every column is written once: no repeated field name', () => {
+    expect(new Set(CRITERIA_FIELDS).size).toBe(CRITERIA_FIELDS.length);
+    ['payoutForType', 'divVsFcfGap5y', 'chowderMargin5y'].forEach((id) => expect(CRITERIA_FIELDS.filter((f) => f === id).length).toBe(1));
+  });
+
+  test('a snapshot of two made-up rows: each row is as wide as the field list', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    expect(snap.rows.length).toBe(2);
+    expect(snap.rows[0].length).toBe(snap.fields.length);
+    expect(snap.rows[1].length).toBe(snap.fields.length);
+  });
+
   test('the row carries header values, integers, tags and stops', () => {
     const snap = buildCriteriaSnapshot(rows, NOW);
     const d = snap.rows.filter((r) => r[0] === 'DEMO')[0];
