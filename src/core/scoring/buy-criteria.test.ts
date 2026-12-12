@@ -7,7 +7,7 @@ import { orderRows, passes } from './buy-order';
 import { buildCriteriaSnapshot, CRITERIA_FIELDS, CRITERIA_VERSION } from './buy-snapshot';
 import { loadPresets } from '../screener/load-presets';
 import { validatePreset } from '../screener/validate';
-import { REGISTRY } from '../metrics';
+import { metricGroup, REGISTRY } from '../metrics';
 import { stockRow } from '../screener/rows';
 import { COMPOUNDER_CRITERION_IDS, COMPOUNDER_DEFS, CRITERION_ICONS, ETF_DEFS, STOCK_DEFS, STOP_ICONS, STOP_TITLES, buyMetrics, redFlagsOf, scoreEtf, scoreStock, scoreStockRow, step, type Config, type EtfInput, type StockInput } from './buy-criteria';
 
@@ -232,13 +232,13 @@ describe('compounder criteria (plan compounder-tools-da4f86e6, S-C2)', () => {
     COMPOUNDER_CRITERION_IDS.forEach((id) => { expect(id in buyMetrics(y, false)).toBe(false); expect(id in buyMetrics(y)).toBe(true); });
   });
 
-  test('the two presets load and validate; cOwnHistory10Y is registered as planned and a screener row does not carry it yet', () => {
+  test('the two presets load and validate; the nine are registered in the buy group and a screener row takes them from compounders-scores, not from the feed', () => {
     const ids = ['compounder-quality', 'compounder-buyable'];
     const presets = loadPresets().filter((p) => ids.indexOf(p.id) >= 0);
     expect(presets.map((p) => p.id)).toEqual(['compounder-buyable', 'compounder-quality']);
     expect(presets.flatMap((p) => validatePreset(p))).toEqual([]);
     expect(presets.find((p) => p.id === 'compounder-buyable')!.conditions.some((c) => c.metric === 'cOwnHistory10Y')).toBe(true);
-    expect(REGISTRY.byId.cOwnHistory10Y.source).toBe('planned');
+    COMPOUNDER_CRITERION_IDS.forEach((id) => { expect(REGISTRY.byId[id].source).toBe('computed'); expect(metricGroup(REGISTRY.byId[id])).toBe('buy'); });
     const row = stockRow({ ticker: 'DEMO', sector: 'Technology', industry: 'Software - Application', metrics: { ...PE, roce: 26 } });
     COMPOUNDER_CRITERION_IDS.forEach((id) => expect(id in row.metrics).toBe(false));
   });

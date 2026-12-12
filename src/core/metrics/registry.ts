@@ -6,6 +6,7 @@
  * windows, issuer text companions) are generated from small tables so every entry gets a full name, short text and guide
  */
 import { COMPOUNDER_DEFS, GROUP_TITLES as BUY_GROUP_TITLES, STOCK_DEFS, STOCK_GROUPS, STOP_TITLES } from '../scoring/buy-criteria';
+import { COMPOUNDER_VALUE_FIELDS } from '../screener/compounders';
 import type { AssetType, Basis, Direction, MetricDef, Source, Text, Unit } from './types';
 
 export const REGISTRY_SCHEMA_VERSION = 1;
@@ -1161,8 +1162,8 @@ const ownHistory10y = (kind: 'pe' | 'pFcf', label: string, over: Text, noValue: 
     nullWhen: { en: `no SEC layer in USD, a foreign filer (20-F, 40-F), no share count, or ${noValue.en}`, ru: `нет слоя SEC в долларах, иностранный эмитент (20-F, 40-F), нет числа акций или ${noValue.ru}` },
     short: { en: `Today's ${label} on the same basis as its own monthly history`, ru: `Сегодняшний ${label} на той же базе, что и его месячная история` },
     guide: {
-      en: `Today's ${label} computed by the updater from the last price, the diluted weighted share count and the 12-month sum of the SEC quarters, exactly as each month of the company's own history is computed. It can differ from the ${kind} column, which comes from the market data provider or the market cap. The own-history criteria compare this value with 25: at or below 25 the multiple is not expensive and the history rule does not apply`,
-      ru: `Сегодняшний ${label}, который апдейтер считает из последней цены, средневзвешенного разводнённого числа акций и суммы кварталов SEC за 12 месяцев - так же, как считается каждый месяц собственной истории компании. Может отличаться от колонки ${kind}, которая берётся у поставщика рыночных данных или из капитализации. Критерии своей истории сравнивают это значение с 25: при 25 и ниже мультипликатор не дорогой и правило истории не применяется`,
+      en: `Today's ${label} computed from the last price, the diluted weighted share count and the 12-month sum of the SEC quarters, exactly as each month of the company's own history is computed. It can differ from the ${kind} column, which comes from the market data provider or the market cap. The own-history criteria compare this value with 25: at or below 25 the multiple is not expensive and the history rule does not apply`,
+      ru: `Сегодняшний ${label}, посчитанный из последней цены, средневзвешенного разводнённого числа акций и суммы кварталов SEC за 12 месяцев - так же, как считается каждый месяц собственной истории компании. Может отличаться от колонки ${kind}, которая берётся у поставщика рыночных данных или из капитализации. Критерии своей истории сравнивают это значение с 25: при 25 и ниже мультипликатор не дорогой и правило истории не применяется`,
     },
   }),
   def({
@@ -2217,17 +2218,39 @@ const BUY_OTHER: MetricDef[] = [
     guide: { en: 'The number of hard stops that fire for the row. A stop overrides any sum: a stopped ticker is shown red with the reason and is not worth buying. A missing input never fires a stop', ru: 'Число сработавших жёстких стопов строки. Стоп важнее любой суммы: тикер со стопом показан красным с причиной и не годится для покупки. Нет данных - стоп не срабатывает' },
   }),
 ];
-/** Registered ahead of the data (source 'planned'): the presets compounder-buyable and compounder-quality read it. The screener row gets it from the compounders-scores levels in step S-C3, until then the engine reports it as unavailable */
-const BUY_PLANNED: MetricDef[] = COMPOUNDER_DEFS.filter((d) => d.id === 'cOwnHistory10Y').map((d) => buy({
-  id: d.id, icon: d.icon, name: { en: `Buy: ${d.name.en}`, ru: `Покупка: ${d.name.ru}` }, formula: `integer -3..+3 from ${d.reads.join(', ')}`,
-  unit: 'count', basis: 'snapshot', source: 'planned', direction: 'higher-is-better', thresholds: { good: 1, bad: -1 },
-  nullWhen: { en: 'no history of the multiple, or P/E and P/FCF do not apply to the business type', ru: 'нет истории мультипликатора или P/E и P/FCF не применимы к типу бизнеса' },
-  short: d.tip,
-  guide: { en: `${d.tip.en}. Levels: +2 not above 25, +1 above 25 but falling while the business grows, 0 always this expensive, -1 expensive and unclear, -3 well above its own 10 years`, ru: `${d.tip.ru}. Уровни: +2 не выше 25, +1 выше 25, но падает при росте бизнеса, 0 всегда так дорого, -1 дорого и неясно, -3 заметно выше своих 10 лет` },
-}));
-const BUY: MetricDef[] = [...BUY_CRITERIA, ...BUY_SUMS, ...BUY_OTHER, ...BUY_PLANNED];
+/**
+ * The nine compounder criteria (plan compounder-tools S-C3): judged by the data repo compounders-scores with this repo's
+ * buy-criteria.ts (COMPOUNDER_DEFS) and published in its part `levels`; the page merges them into the screener rows
+ * (src/core/screener/compounders.ts), the presets compounder-quality and compounder-buyable read cOwnHistory10Y
+ */
+const COMPOUNDERS_NOTE: Text = {
+  en: 'Published by the data repo compounders-scores (https://daggerok.github.io/compounders-scores/api/index.json), computed there from this feed with the pinned code of this repo; the page merges it into every row once that site answers, until then the column is empty and a preset condition on it is unavailable',
+  ru: 'Публикует репозиторий данных compounders-scores (https://daggerok.github.io/compounders-scores/api/index.json), считается там по этому фиду закреплённым кодом этого репозитория; страница подмешивает значение в каждую строку, как только сайт ответит, до этого колонка пуста, а условие пресета на ней недоступно',
+};
+const OWN_HISTORY_LEVELS: Text = {
+  en: '+2 not above 25, +1 above 25 but falling while the business grows, 0 always this expensive, -1 expensive and unclear, -3 well above its own 10 years',
+  ru: '+2 не выше 25, +1 выше 25, но падает при росте бизнеса, 0 всегда так дорого, -1 дорого и неясно, -3 заметно выше своих 10 лет',
+};
+const BUY_COMPOUNDER: MetricDef[] = COMPOUNDER_DEFS.map((d) => {
+  const own = d.id.indexOf('cOwnHistory') === 0;
+  return def({
+    id: d.id, icon: d.icon, name: { en: `Buy: ${d.name.en}`, ru: `Покупка: ${d.name.ru}` }, formula: `integer -3..+3 from ${d.reads.join(', ')}${d.levels ? `; levels ${d.levels}` : ''}`,
+    unit: 'count', basis: 'snapshot', source: 'computed', direction: 'higher-is-better', thresholds: { good: 1, bad: -1 },
+    nullWhen: own
+      ? { en: 'no history of the multiple, or P/E and P/FCF do not apply to the business type', ru: 'нет истории мультипликатора или P/E и P/FCF не применимы к типу бизнеса' }
+      : { en: 'no data, or the criterion does not apply to the business type of the row', ru: 'нет данных или критерий не применим к типу бизнеса строки' },
+    short: d.tip,
+    guide: {
+      en: `${d.tip.en}. Group: ${BUY_GROUP_TITLES[d.group].en}. Levels: ${own ? OWN_HISTORY_LEVELS.en : d.levels ?? 'see the formula'}. ${COMPOUNDERS_NOTE.en}`,
+      ru: `${d.tip.ru}. Группа: ${BUY_GROUP_TITLES[d.group].ru}. Уровни: ${own ? OWN_HISTORY_LEVELS.ru : d.levels ?? 'см. формулу'}. ${COMPOUNDERS_NOTE.ru}`,
+    },
+  });
+});
+const BUY: MetricDef[] = [...BUY_CRITERIA, ...BUY_SUMS, ...BUY_OTHER, ...BUY_COMPOUNDER];
 
-const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...OWN_VALUATION, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS, ...BUY];
+/** The 26 compounder values come from the data repo compounders-scores, not from the feed: their guide says so */
+const fromCompounders = (m: MetricDef): MetricDef => (COMPOUNDER_VALUE_FIELDS.indexOf(m.id) < 0 ? m : { ...m, guide: { en: `${m.guide.en}. ${COMPOUNDERS_NOTE.en}`, ru: `${m.guide.ru}. ${COMPOUNDERS_NOTE.ru}` } });
+const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...OWN_VALUATION, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS, ...BUY].map(fromCompounders);
 
 const textCompanion = (base: MetricDef): MetricDef => def({
   id: `${base.id}Text`, name: { en: `${base.name.en} (text)`, ru: `${base.name.ru} (текст)` }, formula: `issuer display text of ${base.id}`,
