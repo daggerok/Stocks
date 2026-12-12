@@ -27,7 +27,8 @@
  *   year before); share counts and per-share values filed before a stock split are restated with the split ratio
  * - the valuation inputs of FY_TTM_ONLY (share-based compensation, leases, ...) are stored for fiscal years and TTM only, never for
  *   quarters, and do not take part in finding fiscal years and quarter ends (so adding them cannot move a period)
- * - values are stored in the SEC unit of the field with scale 1 (currency, currency/shares, shares)
+ * - values are stored in the SEC unit of the field with scale 1 (currency, currency/shares, shares); share counts a filer typed
+ *   in millions or thousands are restated by |net income / EPS| of the same period (withShareScale)
  * - an issuer that tags no nonzero debt line for the last 3 years is debt-free: debt 0 at every period (owner answer N13, see
  *   DEBT_PRESENCE_TAGS)
  */
@@ -673,7 +674,65 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
 
   const units: Record<string, string> = {};
   keys.forEach((k) => { units[k] = kindUnit(SEC_FIELDS[k].kind, currency); });
-  return { currency, taxonomy: basis.taxonomy, annualForm: basis.annualForm, ttmIsAnnual, units, fy, quarters, ttm, checks: { balance, grossProfit: gross, quarterSum } };
+  return withShareScale({ currency, taxonomy: basis.taxonomy, annualForm: basis.annualForm, ttmIsAnnual, units, fy, quarters, ttm, checks: { balance, grossProfit: gross, quarterSum } });
+}
+
+/** the share counts with an EPS of the same period to check them against */
+const SHARE_EPS: Array<[string, string]> = [['sharesDiluted', 'epsDiluted'], ['sharesBasic', 'epsBasic']];
+/** the scales a filer may have typed its share counts in by mistake (thousands, millions), largest first */
+const SHARE_SCALES = [1e6, 1e3];
+/** |net income / EPS| within this factor of scale x count counts as that scale */
+export const SHARE_SCALE_TOLERANCE = 2;
+
+/** 1000000, 1000 or 1: how many shares one unit of `shares` stands for, judged by |net income / EPS| of the same period */
+export function shareScale(netIncome: number | null, eps: number | null, shares: number | null): number {
+  if (netIncome === null || eps === null || shares === null || !(shares > 0) || netIncome === 0 || eps === 0) return 1;
+  const ratio = Math.abs(netIncome / eps) / shares;
+  for (const scale of SHARE_SCALES) if (ratio >= scale / SHARE_SCALE_TOLERANCE && ratio <= scale * SHARE_SCALE_TOLERANCE) return scale;
+  return 1;
+}
+
+/**
+ * The layer with share counts a filer typed in millions or thousands restated to shares (McDonald's tags 708.3 for 708.3 million
+ * diluted shares from fiscal 2021 on): every fiscal year, quarter and the TTM whose |net income / EPS| is 1000000 or 1000 times
+ * its count (shareScale). A TTM count without an EPS check of its own takes the scale of the period it was copied from (same
+ * end, same count). Counts that match, and periods without net income or EPS, stay as they are; a second pass changes nothing
+ */
+export function withShareScale(sec: SecFundamentals): SecFundamentals {
+  let changed = false;
+  const scaled = (c: Columns): { cols: Columns; scales: Record<string, number[]> } => {
+    const scales: Record<string, number[]> = {};
+    if (!c) return { cols: c, scales };
+    const out: Columns = { ...c };
+    const ni = column(c, 'netIncome');
+    SHARE_EPS.forEach(([sk, ek]) => {
+      if (!Array.isArray(c[sk])) return;
+      const eps = column(c, ek);
+      scales[sk] = column(c, sk).map((v, i) => shareScale(ni[i], eps[i], v));
+      if (scales[sk].every((s) => s === 1)) return;
+      changed = true;
+      out[sk] = c[sk].map((v, i) => (typeof v === 'number' && scales[sk][i] !== 1 ? Math.round(v * scales[sk][i]) : v));
+    });
+    return { cols: out, scales };
+  };
+  const fy = scaled(sec.fy), quarters = scaled(sec.quarters);
+  const ttm: TtmValues = { ...(sec.ttm ?? {}) };
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  SHARE_EPS.forEach(([sk, ek]) => {
+    const own = num(ttm[sk]);
+    if (own === null) return;
+    let scale = shareScale(num(ttm.netIncome), num(ttm[ek]), own);
+    if (scale === 1) {
+      // the TTM count is the one of the period ending at the TTM end: take that period's scale
+      [{ c: sec.quarters, s: quarters.scales[sk] }, { c: sec.fy, s: fy.scales[sk] }].forEach(({ c, s }) => {
+        if (scale !== 1 || !c || !s) return;
+        const i = (c.end ?? []).indexOf(ttm.end as string);
+        if (i >= 0 && column(c, sk)[i] === own) scale = s[i];
+      });
+    }
+    if (scale !== 1) { ttm[sk] = Math.round(own * scale); changed = true; }
+  });
+  return changed ? { ...sec, fy: fy.cols, quarters: quarters.cols, ttm } : sec;
 }
 
 /**

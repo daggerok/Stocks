@@ -11,7 +11,7 @@
  * - a month whose denominator is zero or less has no value; a filer whose amounts are not in USD gets nothing
  * - the statistics need at least 96 monthly values (OWN_HISTORY_WINDOW); today's multiples need none
  */
-import { column, type SecFundamentals } from '../sec/companyfacts';
+import { column, withShareScale, type SecFundamentals } from '../sec/companyfacts';
 import { monthEnds, ttmSeries, REPORT_LAG_DAYS } from './history';
 import { EXPENSIVE_BOUNDS, OWN_HISTORY_WINDOW, ownHistoryStats, type MonthValue } from '../../src/core/scoring/own-history';
 
@@ -32,7 +32,9 @@ const at = (series: Point[], date: string | null): Num => {
 };
 
 /** The multiple of a close at a date (null = today: the latest known shares, sums and net debt) */
-function valuer(sec: SecFundamentals): (kind: Kind, close: number, date: string | null) => Num {
+function valuer(raw: SecFundamentals): (kind: Kind, close: number, date: string | null) => Num {
+  // a feed published before the parser restated counts typed in millions or thousands (McDonald's) is read the same way
+  const sec = withShareScale(raw);
   const q = sec.quarters;
   const col = (k: string): Num[] => column(q, k);
   const shares: Point[] = [];
