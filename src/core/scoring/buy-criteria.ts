@@ -5,6 +5,7 @@
  * the order of rows are in buy-order.ts
  */
 import { businessType, isNotApplicable } from '../screener/business';
+import { combineVerdicts, verdictFromMetrics, verdictScore, type OwnHistoryVerdict } from './own-history';
 
 export type Score = number | null;
 export type Word = 'great' | 'good' | 'so-so' | 'weak' | 'bad';
@@ -17,7 +18,8 @@ export type AnnualRow = { end?: string; revenue: number | null; grossProfit: num
 export type Config = { roicHurdle: number; chowderHurdle: number; chowderHurdleUtilitiesTelecom: number; minMarketCap: number; topN: number; stopsOff?: string[] };
 export type StockInput = { ticker: string; sector: string | null; industry: string | null; metrics: Record<string, unknown>; meta?: { evEbitda: number | null; annual: AnnualRow[] } | null; moat?: string | null };
 export type EtfInput = { ticker: string; name: string; category: string; terValue: number | null; metrics: Record<string, unknown>; methodClass: string | null; taxForm: '1099' | 'k1' | 'unknown'; taxVerified: boolean; qualifiedDividendPct: number | null; qualifiedBasis?: string | null };
-export type Result = { criteria: Judged[]; groups: GroupScore[]; tags: string[]; stops: Array<{ id: string; why: Text2 }>; derived: Record<string, number | null>; btype: string };
+/** `compounder`: the nine compounder criteria of a stock (COMPOUNDER_DEFS), judged apart from `criteria`: no group sum, rank or red flag reads them. ETF results have none */
+export type Result = { criteria: Judged[]; compounder?: Judged[]; groups: GroupScore[]; tags: string[]; stops: Array<{ id: string; why: Text2 }>; derived: Record<string, number | null>; btype: string };
 
 /** The names of the groups in both languages (the ticker page and the registry texts) */
 export const GROUP_TITLES: Record<string, Text2> = {
@@ -156,6 +158,31 @@ const lvGap = low([-5, 0, 3, 8], 2, -2);
 const lvQuick = high([1.5, 1, 0.7, 0.5], 2, -2);
 const lvDebtE = low([-5, 0, 5, 15], 2, -2);
 const lvRoic = (h: number) => high([h + 11, h + 6, h + 3, h, h - 3, h - 9], 3, -3);
+const VERDICT_TEXT: Record<OwnHistoryVerdict, Text2> = {
+  notExpensive: T('not above 25, the history rule does not apply', 'не выше 25, правило истории не применяется'),
+  expensiveDerating: T('above 25, but the multiple falls while the business grows', 'выше 25, но мультипликатор падает, а бизнес растёт'),
+  alwaysExpensive: T('above 25 in most of its own months and near its own median', 'выше 25 в большинстве своих месяцев и около своей медианы'),
+  expensiveUnclear: T('above 25 and none of the allowed cases', 'выше 25 и ни один из допустимых случаев'),
+  aboveOwnHistory: T('well above its own median and most of its own months', 'заметно выше своей медианы и большинства своих месяцев'),
+  notEnoughHistory: T('not judged', 'не оценено'),
+};
+const round2 = (v: number | null): number | null => (v === null ? null : Math.round(v * 100) / 100);
+/** the verdict of one multiple against its own 10 years; growth = 5 year growth of the multiple's own denominator per share */
+const ownVerdict = (kind: 'pe' | 'pFcf', c: Ctx): OwnHistoryVerdict =>
+  verdictFromMetrics(kind, c.m, kind === 'pe' ? num(c.m.epsGrowth5y) ?? num(c.m.niGrowth5y) : round2(c.d.fcfPerShareGrowth5y) ?? num(c.m.fcfGrowth5y));
+/** One own-history criterion: the integer is the verdict (+2, +1, 0, -1, -3), several multiples give the worst of the judged ones */
+function ownHistory(id: string, name: Text2, tip: Text2, kinds: Array<'pe' | 'pFcf'>): Spec {
+  const reads = kinds.reduce((all: string[], k) => all.concat([`${k}Own`, `${k}Pct10y`, `${k}VsMedian10y`, `${k}ExpensiveShare10y`, `${k}Trend10y`]), []);
+  return mk(id, 'valuation', name, tip, reads, null, {
+    custom: (c) => {
+      const v = combineVerdicts(kinds.map((k) => ownVerdict(k, c)));
+      const s = verdictScore(v);
+      if (s === null) return null;
+      const now = kinds.map((k) => { const x = num(c.m[`${k}Own`]); return x === null ? '' : `${k === 'pe' ? 'P/E' : 'P/FCF'} ${f(x)}`; }).filter((t) => t.length > 0).join(', ');
+      return { score: s, value: v, en: `${name.en}: ${now}: ${VERDICT_TEXT[v].en} (${sg(s)})`, ru: `${name.ru}: ${now}: ${VERDICT_TEXT[v].ru} (${sg(s)})` };
+    },
+  });
+}
 
 const roicYear = (a: AnnualRow): number | null => {
   const oi = num(a.operatingIncome), eq = num(a.equity);
@@ -354,6 +381,18 @@ const SPECS: Spec[] = [
     },
   }),
 ];
+/** The nine compounder criteria (plan compounder-tools-da4f86e6, S-C2). Kept out of SPECS on purpose: scoreStock judges them into Result.compounder, so criteria.json (fields, defs, group sums, rank, red flags) and its 4 MB budget do not change; the compounders-scores levels part publishes them */
+const COMPOUNDER_SPECS: Spec[] = [
+  ownHistory('cOwnHistoryPe10Y', T('P/E by own 10Y rule', 'P/E по правилу своей истории 10Y'), T('+2 not above 25; +1 above 25 but falling while EPS grows; 0 always this expensive; -1 expensive, unclear; -3 well above its own 10 years', '+2 не выше 25; +1 выше 25, но падает при росте EPS; 0 всегда так дорого; -1 дорого, неясно; -3 заметно выше своих 10 лет'), ['pe']),
+  ownHistory('cOwnHistoryPFcf10Y', T('P/FCF by own 10Y rule', 'P/FCF по правилу своей истории 10Y'), T('+2 not above 25; +1 above 25 but falling while FCF per share grows; 0 always this expensive; -1 expensive, unclear; -3 well above its own 10 years', '+2 не выше 25; +1 выше 25, но падает при росте FCF на акцию; 0 всегда так дорого; -1 дорого, неясно; -3 заметно выше своих 10 лет'), ['pFcf']),
+  ownHistory('cOwnHistory10Y', T('Own 10Y history rule', 'Правило своей истории 10Y'), T('The worse of the P/E and P/FCF verdicts against the own 10 years. 0 or more = allowed by the rule', 'Худший из вердиктов P/E и P/FCF к своим 10 годам. 0 и больше = правило допускает'), ['pe', 'pFcf']),
+  mk('cRoicStable10Y', 'quality', T('Lowest ROIC of 10Y', 'Худший ROIC за 10 лет'), T('The weakest year of the last ten', 'Самый слабый год из последних десяти'), ['roicMin10y'], high([12, 9, 6, 0], 2, -2)),
+  mk('cRoce', 'quality', T('ROCE', 'ROCE'), T('Operating profit on assets minus current liabilities, latest fiscal year', 'Операционная прибыль на активы минус краткосрочные обязательства, последний финансовый год'), ['roce'], H7([25, 18, 12, 8, 4, 0])),
+  mk('cCapexToCfo5Y', 'quality', T('Capex share of cash flow 5Y', 'Доля капзатрат в потоке за 5 лет'), T('Capex of 5 fiscal years over their operating cash flow. Green = capital light', 'Капзатраты 5 финансовых лет к их операционному потоку. Зелёный = лёгкий по капиталу'), ['capexToCfo5y'], low([10, 20, 35, 50], 2, -2)),
+  mk('cCapexToRevenue5Y', 'quality', T('Capex share of revenue 5Y', 'Доля капзатрат в выручке за 5 лет'), T('Capex of 5 fiscal years over their revenue. Green = capital light', 'Капзатраты 5 финансовых лет к их выручке. Зелёный = лёгкий по капиталу'), ['capexToRevenue5y'], low([3, 6, 10, 15], 2, -2)),
+  mk('cRevenueResilience10Y', 'moat', T('Worst revenue year of 10Y', 'Худший год выручки за 10 лет'), T('The weakest yearly revenue change of the last ten fiscal years. Green = revenue never fell', 'Самое слабое годовое изменение выручки за десять финансовых лет. Зелёный = выручка не падала'), ['revenueWorstYear10y'], high([0, -5, -10, -20], 2, -2)),
+  mk('cEbitResilience10Y', 'moat', T('Worst operating income year of 10Y', 'Худший год операционной прибыли за 10 лет'), T('The weakest yearly operating income change of the last ten fiscal years', 'Самое слабое годовое изменение операционной прибыли за десять финансовых лет'), ['ebitWorstYear10y'], high([0, -10, -20, -35], 2, -2)),
+];
 // the specs' own level objects (a spec with levelsOf computes them per row)
 /** One emoji per criterion (owner 2026-12-11), unique across stock criteria, ETF criteria and stops, so a red flag reads at a glance */
 export const CRITERION_ICONS: Record<string, string> = {
@@ -364,6 +403,7 @@ export const CRITERION_ICONS: Record<string, string> = {
   cYield: '🪙', cDivGrowth1y: '🌿', cDivGrowth3y: '🍀', cDivGrowth5y: '🌲', cStreak: '🏆', cNoCut10Y: '✂️', cPayout: '🥧', cDivCover: '🛡️', cChowder5Y: '🍲', cDivVsFcf5Y: '🏃', cFcfTrend3Y5Y: '🌊',
   cDebtToEquity: '💸', cNetDebtToEbitda: '🧾', cInterestCoverage: '🔗', cQuickRatio: '💧', cDebtVsEbitda3Y: '⛓️', cCreditProxy: '🧪', cCreditRating: '🅰️', cMaturityWall2Y: '🧗',
   cMoat: '🏰',
+  cOwnHistoryPe10Y: '📜', cOwnHistoryPFcf10Y: '🗂️', cOwnHistory10Y: '🧐', cRoicStable10Y: '🏛️', cRoce: '⚙️', cCapexToCfo5Y: '🏗️', cCapexToRevenue5Y: '🔧', cRevenueResilience10Y: '☔', cEbitResilience10Y: '⛑️',
   eMethod: '🧭', eTax: '📋', eQualified: '🎟️', eRule72: '⏱️', eVsSpy: '🥇', eVsQqq: '🥈', eNavErosion: '🕳️', eDivGrowth: '🌾', eStreak: '🔢', eNoCut10Y: '🪡', eCost: '🏷️', eDrawdown: '🌋',
 };
 export const STOP_ICONS: Record<string, string> = {
@@ -371,11 +411,15 @@ export const STOP_ICONS: Record<string, string> = {
   stopK1: '📑', stopNavErosion: '⛏️',
 };
 export const STOCK_DEFS: CriterionDef[] = SPECS.map((s) => ({ ...s.def, icon: CRITERION_ICONS[s.def.id] }));
+/** The nine compounder criteria in the shape of STOCK_DEFS (not part of it, so criteria.json keeps its columns) */
+export const COMPOUNDER_DEFS: CriterionDef[] = COMPOUNDER_SPECS.map((s) => ({ ...s.def, icon: CRITERION_ICONS[s.def.id] }));
 /** The lowest and highest integer a criterion can give: from its fixed levels, -3..+3 when the levels depend on the row */
-export const STOCK_RANGES: Record<string, [number, number]> = Object.fromEntries(SPECS.map((s) => {
+const rangesOf = (specs: Spec[]): Record<string, [number, number]> => Object.fromEntries(specs.map((s) => {
   const l = s.levelsStatic;
   return [s.def.id, l ? [Math.min(l.rest, l.first - l.bounds.length + 1), l.first] : [-3, 3]];
 }));
+export const STOCK_RANGES: Record<string, [number, number]> = rangesOf(SPECS);
+export const COMPOUNDER_RANGES: Record<string, [number, number]> = rangesOf(COMPOUNDER_SPECS);
 
 function judge(spec: Spec, c: Ctx): Judged {
   const id = spec.def.id, group = spec.def.group, name = spec.def.name;
@@ -450,7 +494,7 @@ export function scoreStock(input: StockInput, config: Config): Result {
   const gm = num(m.grossMargin), roic = num(m.roic), slope = num(m.grossMarginSlope3y);
   if (gm !== null && gm >= 50 && roic !== null && roic >= 15 && slope !== null && slope >= -0.3) tags.push('moatProxy3Y');
   tags.push('maturityUnknown');
-  return { criteria, groups, tags, stops, derived: d, btype: bt };
+  return { criteria, compounder: COMPOUNDER_SPECS.map((s) => judge(s, c)), groups, tags, stops, derived: d, btype: bt };
 }
 
 // ---- ETF (section 4) ----
@@ -585,10 +629,11 @@ export const CREDIT_RATINGS: Record<string, string> = {};
 /** The default rank terms of plan 2.6: the seven group sums, weight 1 each */
 export const DEFAULT_RANK_TERMS: Array<{ metric: string; weight: number }> = STOCK_GROUPS.map((g) => ({ metric: `${g}Sum`, weight: 1 }));
 export const BUY_CRITERION_IDS: string[] = STOCK_DEFS.map((d) => d.id);
+export const COMPOUNDER_CRITERION_IDS: string[] = COMPOUNDER_DEFS.map((d) => d.id);
 export const BUY_SUM_IDS: string[] = STOCK_GROUPS.map((g) => `${g}Sum`);
 export const BUY_DERIVED_IDS = ['payoutForType', 'fcfPerShareGrowth5y', 'divVsFcfGap5y', 'chowder5y', 'chowderMargin5y'];
 /** The base presets that belong to the buy criteria (screener/presets/<id>.json); criteria.json carries them for accounts */
-export const BUY_PRESET_IDS = ['balanced-compounder', 'capital-accelerator', 'safe-dividend-no-yield-trap', 'cheap-quality-entry'];
+export const BUY_PRESET_IDS = ['balanced-compounder', 'capital-accelerator', 'safe-dividend-no-yield-trap', 'cheap-quality-entry', 'compounder-quality', 'compounder-buyable'];
 export const BUY_TAG_IDS = ['yieldTrap1Y5Y', 'balancedCompounder10Y', 'capitalAccelerator10Y', 'moatProxy3Y'];
 /** Every id of `metrics` that scoreStock adds to a stock row (the registry has an entry for each) */
 export const BUY_METRIC_IDS: string[] = [...BUY_CRITERION_IDS, ...BUY_SUM_IDS, ...BUY_DERIVED_IDS, ...BUY_TAG_IDS, 'buyRank', 'buyStops', 'redFlagCount', 'redFlags'];
@@ -608,10 +653,11 @@ export function redFlagsText(flags: Judged[], name: (j: Judged) => string): stri
   return flags.map((j) => `${name(j)} ${j.score}`).join(', ');
 }
 
-/** The metrics a stock row gets: criterion integers (null = no data or not applicable), group sums, derived values, tags as booleans, rank and the number of active stops */
-export function buyMetrics(r: Result): Record<string, unknown> {
+/** The metrics a stock row gets: criterion integers (null = no data or not applicable), group sums, derived values, tags as booleans, rank and the number of active stops. `withCompounder` adds the nine compounder integers (the gate reads them; the screener row adapter leaves them out until the compounders-scores step S-C3) */
+export function buyMetrics(r: Result, withCompounder = true): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   r.criteria.forEach((j) => { out[j.id] = j.score; });
+  if (withCompounder) (r.compounder ?? []).forEach((j) => { out[j.id] = j.score; });
   r.groups.forEach((g) => { out[`${g.id}Sum`] = g.sum; });
   BUY_DERIVED_IDS.forEach((id) => { out[id] = r.derived[id] ?? null; });
   BUY_TAG_IDS.forEach((id) => { out[id] = r.tags.indexOf(id) >= 0; });

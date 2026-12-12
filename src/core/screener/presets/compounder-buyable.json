@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "id": "compounder-buyable",
+  "title": {
+    "en": "Compounder allowed by own history 10Y",
+    "ru": "Компаундер, допустимый по своей истории 10 лет"
+  },
+  "description": {
+    "en": "The ten conditions of Compounder quality 10Y, and the price passes the own-history rule: P/E and P/FCF are not above 25, or the company was always this expensive, or the multiple falls while the business grows. A stock well above its own 10 years, or expensive for no such reason, is left out",
+    "ru": "Десять условий пресета «Качество компаундера 10 лет», и цена проходит правило своей истории: P/E и P/FCF не выше 25, либо компания всегда была такой дорогой, либо мультипликатор падает, а бизнес растёт. Бумага заметно выше своих 10 лет или дорогая без такой причины не попадает"
+  },
+  "appliesTo": [
+    "stock"
+  ],
+  "match": "all",
+  "conditions": [
+    {
+      "metric": "businessType",
+      "op": "=",
+      "value": "regular",
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "roic",
+      "op": ">=",
+      "value": 15,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "revenueGrowth5y",
+      "op": ">=",
+      "value": 7,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "epsGrowth5y",
+      "op": ">=",
+      "value": 7,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfMargin",
+      "op": ">=",
+      "value": 15,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfGrowth5y",
+      "op": ">=",
+      "value": 5,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "capexToCfo5y",
+      "op": "<=",
+      "value": 25,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "opMarginDelta5y",
+      "op": ">=",
+      "value": -1,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfToNi",
+      "op": ">=",
+      "value": 0.8,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "revenueWorstYear10y",
+      "op": ">=",
+      "value": -10,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "cOwnHistory10Y",
+      "op": ">=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    }
+  ]
+}

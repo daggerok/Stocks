@@ -707,7 +707,7 @@ describe('pipeline', () => {
     expect(snapshot).not.toBeNull();
     expect(snapshot?.generatedAt).toBe(index.generatedAt);
     expect(snapshot?.rows.map((r) => r[0])).toEqual(index.companies.map((c: { ticker: string }) => c.ticker));
-    expect(snapshot?.presets.map((p) => p.id).sort()).toEqual(['balanced-compounder', 'capital-accelerator', 'cheap-quality-entry', 'safe-dividend-no-yield-trap']);
+    expect(snapshot?.presets.map((p) => p.id).sort()).toEqual(['balanced-compounder', 'capital-accelerator', 'cheap-quality-entry', 'compounder-buyable', 'compounder-quality', 'safe-dividend-no-yield-trap']);
     await run(controls());
     expect(await readText('criteria.json')).toBe(text);
   });

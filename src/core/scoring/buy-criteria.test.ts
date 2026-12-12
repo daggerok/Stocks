@@ -4,7 +4,12 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { orderRows, passes } from './buy-order';
-import { CRITERION_ICONS, ETF_DEFS, STOCK_DEFS, STOP_ICONS, STOP_TITLES, buyMetrics, redFlagsOf, scoreEtf, scoreStock, step, type Config, type EtfInput, type StockInput } from './buy-criteria';
+import { buildCriteriaSnapshot, CRITERIA_FIELDS, CRITERIA_VERSION } from './buy-snapshot';
+import { loadPresets } from '../screener/load-presets';
+import { validatePreset } from '../screener/validate';
+import { REGISTRY } from '../metrics';
+import { stockRow } from '../screener/rows';
+import { COMPOUNDER_CRITERION_IDS, COMPOUNDER_DEFS, CRITERION_ICONS, ETF_DEFS, STOCK_DEFS, STOP_ICONS, STOP_TITLES, buyMetrics, redFlagsOf, scoreEtf, scoreStock, scoreStockRow, step, type Config, type EtfInput, type StockInput } from './buy-criteria';
 
 const cfg: Config = { roicHurdle: 9, chowderHurdle: 12, chowderHurdleUtilitiesTelecom: 8, minMarketCap: 2e9, topN: 50 };
 const stock = (industry: string, metrics: Record<string, unknown>, sector = 'X'): StockInput => ({ ticker: 'T', sector, industry, metrics });
@@ -144,10 +149,10 @@ test('passes', () => {
 
 describe('icons and red flags', () => {
   test('every criterion and stop has a non-empty icon and no icon repeats', () => {
-    const all = [...STOCK_DEFS, ...ETF_DEFS].map((d) => d.icon ?? '').concat(Object.keys(STOP_TITLES).map((id) => STOP_ICONS[id] ?? ''));
+    const all = [...STOCK_DEFS, ...COMPOUNDER_DEFS, ...ETF_DEFS].map((d) => d.icon ?? '').concat(Object.keys(STOP_TITLES).map((id) => STOP_ICONS[id] ?? ''));
     expect(all.filter((i) => i.length === 0)).toEqual([]);
     expect(new Set(all).size).toBe(all.length);
-    expect(Object.keys(CRITERION_ICONS).length).toBe(STOCK_DEFS.length + ETF_DEFS.length);
+    expect(Object.keys(CRITERION_ICONS).length).toBe(STOCK_DEFS.length + COMPOUNDER_DEFS.length + ETF_DEFS.length);
     expect(CRITERION_ICONS.cDebtToEquity).toBe('💸');
     expect(CRITERION_ICONS.cNoCut10Y).toBe('✂️');
   });
@@ -175,5 +180,66 @@ describe('ETF data maps (used by the ETF criteria in phase E1)', () => {
     expect(Object.keys(tax).sort()).toEqual(Object.keys(method).sort());
     expect(Object.values(method).every((m) => m.status === 'draft') && Object.values(tax).every((t) => t.taxForm === 'unknown' && t.status === 'draft')).toBe(true);
     expect(Object.values(lists).flat().filter((t) => !method[t])).toEqual([]);
+  });
+});
+
+describe('compounder criteria (plan compounder-tools-da4f86e6, S-C2)', () => {
+  const run = (m: Record<string, unknown>, industry = 'Software - Application') => buyMetrics(scoreStockRow('T', 'Technology', industry, m));
+  const PE = { peOwn: 34, pePct10y: 30, peVsMedian10y: 0.9, peExpensiveShare10y: 100, peTrend10y: -5, epsGrowth5y: 15 };
+  const PFCF = { pFcfOwn: 39, pFcfPct10y: 95, pFcfVsMedian10y: 1.5, pFcfExpensiveShare10y: 40, pFcfTrend10y: 6 };
+
+  test('own history: the verdict of each multiple and the worse of the two', () => {
+    const a = run(PE);
+    expect([a.cOwnHistoryPe10Y, a.cOwnHistoryPFcf10Y, a.cOwnHistory10Y]).toEqual([1, null, 1]);
+    const b = run({ ...PE, ...PFCF });
+    expect([b.cOwnHistoryPFcf10Y, b.cOwnHistory10Y]).toEqual([-3, -3]);
+    const c = run({ peOwn: 18 });
+    expect([c.cOwnHistoryPe10Y, c.cOwnHistory10Y]).toEqual([2, 2]);
+    expect(run({ peOwn: 18 }, 'REIT - Retail').cOwnHistoryPe10Y).toBeNull();
+  });
+
+  test('capex, ROCE, lowest ROIC and the worst years', () => {
+    expect([8, 30, 60].map((v) => run({ capexToCfo5y: v }).cCapexToCfo5Y)).toEqual([2, 0, -2]);
+    expect(run({ capexToRevenue5y: 5 }).cCapexToRevenue5Y).toBe(1);
+    expect(run({ roce: 26 }).cRoce).toBe(3);
+    expect(run({ roicMin10y: 13 }).cRoicStable10Y).toBe(2);
+    expect([-4, -25].map((v) => run({ revenueWorstYear10y: v }).cRevenueResilience10Y)).toEqual([1, -2]);
+    expect(run({ ebitWorstYear10y: -15 }).cEbitResilience10Y).toBe(0);
+  });
+
+  test('the nine live next to the criteria: criteria.json columns, defs, group sums, rank, red flags and the version do not change', () => {
+    expect(COMPOUNDER_CRITERION_IDS).toEqual(['cOwnHistoryPe10Y', 'cOwnHistoryPFcf10Y', 'cOwnHistory10Y', 'cRoicStable10Y', 'cRoce', 'cCapexToCfo5Y', 'cCapexToRevenue5Y', 'cRevenueResilience10Y', 'cEbitResilience10Y']);
+    expect(COMPOUNDER_CRITERION_IDS.length).toBe(9);
+    expect(STOCK_DEFS.length).toBe(51);
+    expect(CRITERIA_FIELDS.length).toBe(124);
+    expect(CRITERIA_VERSION).toBe(2);
+    COMPOUNDER_CRITERION_IDS.forEach((id) => {
+      expect(STOCK_DEFS.some((d) => d.id === id)).toBe(false);
+      expect(CRITERIA_FIELDS.indexOf(id)).toBe(-1);
+    });
+    expect(buildCriteriaSnapshot([], 'now').defs.some((d) => COMPOUNDER_CRITERION_IDS.indexOf(d.id) >= 0)).toBe(false);
+    // the same stock with and without the values only the nine read: every integer of the 51, group sum, flag and the rank stay equal
+    const base = { pe: 14, roic: 20, revenueGrowth5y: 9, epsGrowth5y: 15, roicMin5y: 5 };
+    const only = { ...PE, ...PFCF, capexToCfo5y: 60, capexToRevenue5y: 20, roce: 26, revenueWorstYear10y: -25, ebitWorstYear10y: -50, roicMin10y: -3 };
+    const x = scoreStockRow('A', 'Technology', 'Software - Application', base), y = scoreStockRow('B', 'Technology', 'Software - Application', { ...base, ...only });
+    expect(y.criteria.length).toBe(51);
+    expect(y.criteria.map((j) => [j.id, j.score])).toEqual(x.criteria.map((j) => [j.id, j.score]));
+    expect(y.groups.map((g) => [g.id, g.sum, g.judged])).toEqual(x.groups.map((g) => [g.id, g.sum, g.judged]));
+    expect(redFlagsOf(y).map((j) => j.id)).toEqual(redFlagsOf(x).map((j) => j.id));
+    expect(buyMetrics(y, false)).toEqual(buyMetrics(x, false));
+    // the nine are judged all the same, in the order of COMPOUNDER_CRITERION_IDS
+    expect((y.compounder ?? []).map((j) => j.score)).toEqual([1, -3, -3, -2, 3, -2, -2, -2, -2]);
+    COMPOUNDER_CRITERION_IDS.forEach((id) => { expect(id in buyMetrics(y, false)).toBe(false); expect(id in buyMetrics(y)).toBe(true); });
+  });
+
+  test('the two presets load and validate; cOwnHistory10Y is registered as planned and a screener row does not carry it yet', () => {
+    const ids = ['compounder-quality', 'compounder-buyable'];
+    const presets = loadPresets().filter((p) => ids.indexOf(p.id) >= 0);
+    expect(presets.map((p) => p.id)).toEqual(['compounder-buyable', 'compounder-quality']);
+    expect(presets.flatMap((p) => validatePreset(p))).toEqual([]);
+    expect(presets.find((p) => p.id === 'compounder-buyable')!.conditions.some((c) => c.metric === 'cOwnHistory10Y')).toBe(true);
+    expect(REGISTRY.byId.cOwnHistory10Y.source).toBe('planned');
+    const row = stockRow({ ticker: 'DEMO', sector: 'Technology', industry: 'Software - Application', metrics: { ...PE, roce: 26 } });
+    COMPOUNDER_CRITERION_IDS.forEach((id) => expect(id in row.metrics).toBe(false));
   });
 });

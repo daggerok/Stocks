@@ -18,7 +18,7 @@ describe('criteria snapshot', () => {
     const back = parseCriteriaSnapshot(JSON.parse(text));
     expect(back).toEqual(snap);
     expect(criteriaText(buildCriteriaSnapshot(rows, NOW, { presets: snap.presets, priceAsOf: '2026-12-10' }))).toBe(text);
-    expect(snap.presets.length).toBe(4);
+    expect(snap.presets.length).toBe(6);
     expect(snap.asOf).toEqual({ feed: NOW, price: '2026-12-10' });
     expect(snap.rows.every((r) => r.length === snap.fields.length)).toBe(true);
     expect(text.split('\n').length).toBeGreaterThan(snap.rows.length); // one row per line
