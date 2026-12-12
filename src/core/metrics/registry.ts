@@ -5,7 +5,7 @@
  * Formulas follow scripts/update-data.ts (Stocks) and the brand updaters (ETFs). Families (growth, margins, performance
  * windows, issuer text companions) are generated from small tables so every entry gets a full name, short text and guide
  */
-import { GROUP_TITLES as BUY_GROUP_TITLES, STOCK_DEFS, STOCK_GROUPS, STOP_TITLES } from '../scoring/buy-criteria';
+import { COMPOUNDER_DEFS, GROUP_TITLES as BUY_GROUP_TITLES, STOCK_DEFS, STOCK_GROUPS, STOP_TITLES } from '../scoring/buy-criteria';
 import type { AssetType, Basis, Direction, MetricDef, Source, Text, Unit } from './types';
 
 export const REGISTRY_SCHEMA_VERSION = 1;
@@ -2217,7 +2217,15 @@ const BUY_OTHER: MetricDef[] = [
     guide: { en: 'The number of hard stops that fire for the row. A stop overrides any sum: a stopped ticker is shown red with the reason and is not worth buying. A missing input never fires a stop', ru: 'Число сработавших жёстких стопов строки. Стоп важнее любой суммы: тикер со стопом показан красным с причиной и не годится для покупки. Нет данных - стоп не срабатывает' },
   }),
 ];
-const BUY: MetricDef[] = [...BUY_CRITERIA, ...BUY_SUMS, ...BUY_OTHER];
+/** Registered ahead of the data (source 'planned'): the presets compounder-buyable and compounder-quality read it. The screener row gets it from the compounders-scores levels in step S-C3, until then the engine reports it as unavailable */
+const BUY_PLANNED: MetricDef[] = COMPOUNDER_DEFS.filter((d) => d.id === 'cOwnHistory10Y').map((d) => buy({
+  id: d.id, icon: d.icon, name: { en: `Buy: ${d.name.en}`, ru: `Покупка: ${d.name.ru}` }, formula: `integer -3..+3 from ${d.reads.join(', ')}`,
+  unit: 'count', basis: 'snapshot', source: 'planned', direction: 'higher-is-better', thresholds: { good: 1, bad: -1 },
+  nullWhen: { en: 'no history of the multiple, or P/E and P/FCF do not apply to the business type', ru: 'нет истории мультипликатора или P/E и P/FCF не применимы к типу бизнеса' },
+  short: d.tip,
+  guide: { en: `${d.tip.en}. Levels: +2 not above 25, +1 above 25 but falling while the business grows, 0 always this expensive, -1 expensive and unclear, -3 well above its own 10 years`, ru: `${d.tip.ru}. Уровни: +2 не выше 25, +1 выше 25, но падает при росте бизнеса, 0 всегда так дорого, -1 дорого и неясно, -3 заметно выше своих 10 лет` },
+}));
+const BUY: MetricDef[] = [...BUY_CRITERIA, ...BUY_SUMS, ...BUY_OTHER, ...BUY_PLANNED];
 
 const BASE: MetricDef[] = [...MARKET, ...VALUATION, ...DIVIDENDS, ...BALANCE, ...GROWTH, ...MARGINS, ...PERFORMANCE, ...TOTAL_RETURN, ...META, ...SWINGS, ...BENCHMARK_METRICS, ...SEC_DERIVED, ...OWN_VALUATION, ...FOREIGN, ...PLANNED, ...SCORE_INPUTS, ...FIELDS, ...SCORE_OUTPUTS, ...BUY];
 

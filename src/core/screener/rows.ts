@@ -43,7 +43,7 @@ export function stockRow(company: Feed, mineList?: ReadonlySet<string> | readonl
   metrics.businessType = business;
   Object.assign(metrics, dilutionFlags(metrics, business));
   // the buy criteria (integers, group sums, stops, rank, scoring/buy-criteria.ts) read the feed metrics as they are, before they are added
-  Object.assign(metrics, buyMetrics(scoreStockRow(ticker, text(company.sector), industry, metrics)));
+  Object.assign(metrics, buyMetrics(scoreStockRow(ticker, text(company.sector), industry, metrics), false));
   return { ticker, type: 'stock', sector: text(company.sector), industry, isMine: mine(company, ticker, mineList), size: num(metrics.marketCap), metrics };
 }
 

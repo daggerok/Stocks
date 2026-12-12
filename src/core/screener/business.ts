@@ -27,11 +27,11 @@ export function businessType(industry: string | null | undefined, metrics?: Reco
   return 'regular';
 }
 
-const FCF_KEYS = ['pFcf', 'pFcfPct5y', 'fcfMargin', 'fcfMarginDelta', 'fcfMarginDelta3y', 'fcfPayout', 'fcfToNi', 'fcfToEbitda', 'fcfGrowth', 'fcfGrowth3y',
+const FCF_KEYS = ['pFcf', 'pFcfPct5y', 'pFcfOwn', 'pFcfPct10y', 'pFcfVsMedian10y', 'pFcfExpensiveShare10y', 'pFcfTrend10y', 'fcfMargin', 'fcfMarginDelta', 'fcfMarginDelta3y', 'fcfPayout', 'fcfToNi', 'fcfToEbitda', 'fcfGrowth', 'fcfGrowth3y',
   'fcfGrowth5y', 'fcfVolatility5y', 'fcfNegativeYears'];
 const FINANCIAL_KEYS = FCF_KEYS.concat(['debtToEquity', 'netDebtToEbitda', 'currentRatio', 'quickRatio', 'grossMargin', 'grossMarginDelta', 'grossMarginDelta3y',
   'ebitdaMargin', 'ebitdaMarginDelta', 'ebitdaMarginDelta3y', 'evEbitda', 'altmanZ', 'piotroskiF', 'interestCoverage', 'capexToCfo', 'capexToRevenue',
-  'capexToRevenueDelta3y', 'cashRunwayMonths']);
+  'capexToRevenueDelta3y', 'capexToCfo5y', 'capexToRevenue5y', 'evEbit', 'evSales', 'cashRunwayMonths']);
 
 export type BusinessRule = {
   title: Text;
@@ -45,13 +45,13 @@ export type BusinessRule = {
 export const BUSINESS_RULES: Record<BusinessType, BusinessRule> = {
   reit: {
     title: { en: 'REIT', ru: 'REIT' },
-    notApplicable: ['pe', 'forwardPe', 'peg', 'pegHist', 'pePct5y', 'forwardToTtmPe', 'payoutRatio', 'fcfPayout', 'epsNiGrowthGap3y', 'altmanZ', 'piotroskiF'],
+    notApplicable: ['pe', 'forwardPe', 'peg', 'pegHist', 'pePct5y', 'peOwn', 'pePct10y', 'peVsMedian10y', 'peExpensiveShare10y', 'peTrend10y', 'forwardToTtmPe', 'payoutRatio', 'fcfPayout', 'epsNiGrowthGap3y', 'altmanZ', 'piotroskiF'],
     reason: { en: 'REIT: depreciation of buildings depresses earnings and EPS, and the law makes it pay out 90%; judge it by ffoApprox, ffoPayoutApprox and ffoGrowth3y', ru: 'REIT: амортизация зданий занижает прибыль и EPS, а закон обязывает раздавать 90%; оценивайте по ffoApprox, ffoPayoutApprox и ffoGrowth3y' },
     dilutionLimit: 4,
   },
   utility: {
     title: { en: 'Regulated utility', ru: 'Регулируемая коммунальная' },
-    notApplicable: FCF_KEYS.concat(['capexToCfo', 'capexToRevenue', 'capexToRevenueDelta3y', 'altmanZ', 'cashRunwayMonths', 'epsNiGrowthGap3y']),
+    notApplicable: FCF_KEYS.concat(['capexToCfo', 'capexToRevenue', 'capexToRevenueDelta3y', 'capexToCfo5y', 'capexToRevenue5y', 'altmanZ', 'cashRunwayMonths', 'epsNiGrowthGap3y']),
     reason: { en: 'Regulated utility: capex above the operating cash flow is the business (the regulator pays a return on it), so free cash flow is negative by design; judge it by EPS and dividend growth per share', ru: 'Регулируемая коммунальная компания: капзатраты больше операционного потока - это и есть бизнес (регулятор платит на них доходность), поэтому свободный поток отрицательный по природе; оценивайте по росту EPS и дивиденда на акцию' },
     dilutionLimit: 3,
   },
@@ -70,7 +70,7 @@ export const BUSINESS_RULES: Record<BusinessType, BusinessRule> = {
   bdc: {
     title: { en: 'BDC', ru: 'BDC' },
     notApplicable: FCF_KEYS.concat(['netDebtToEbitda', 'evEbitda', 'ebitdaMargin', 'ebitdaMarginDelta', 'ebitdaMarginDelta3y', 'grossMargin', 'grossMarginDelta', 'grossMarginDelta3y',
-      'currentRatio', 'quickRatio', 'altmanZ', 'piotroskiF', 'capexToCfo', 'capexToRevenue', 'capexToRevenueDelta3y', 'cashRunwayMonths', 'payoutRatio', 'epsNiGrowthGap3y']),
+      'currentRatio', 'quickRatio', 'altmanZ', 'piotroskiF', 'capexToCfo', 'capexToRevenue', 'capexToRevenueDelta3y', 'capexToCfo5y', 'capexToRevenue5y', 'cashRunwayMonths', 'payoutRatio', 'epsNiGrowthGap3y']),
     reason: { en: 'BDC (business development company): it lends to private companies and must pay out 90% of its taxable income; loans pass through the operating cash flow and the GAAP profit swings with unrealized gains, so free cash flow, EBITDA and the payout over net income mislead; judge it by pNav (price to NAV), navPerShare over the years, debtToEquity (the law caps it near 2) and the dividend coverage by net investment income (10-K)', ru: 'BDC (компания развития бизнеса): кредитует частные компании и обязана раздавать 90% налогооблагаемого дохода; кредиты проходят через операционный поток, а прибыль по GAAP скачет вместе с переоценкой, поэтому свободный поток, EBITDA и выплаты от чистой прибыли вводят в заблуждение; оценивайте по pNav (цена к NAV), динамике navPerShare, debtToEquity (закон ограничивает около 2) и покрытию дивиденда чистым инвестиционным доходом (10-K)' },
     dilutionLimit: 5,
   },
