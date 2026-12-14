@@ -16,8 +16,6 @@ open http://0:1234
 
 `bun run serve` is the Parcel dev server (it copies `api/`, the base presets `src/core/screener/presets`, `user-data/` and the scoring config `src/core/scoring/config.json` as `scoring.json` into `dist` first); `bun run build` writes the production site to `dist` and `bun run build-github-pages` does the same for the `/Stocks/` public URL
 
-The published application is available at <https://daggerok.github.io/Stocks/>
-
 ### Compounder presets
 
 How to find stocks with a long record of quality and a price the own 10 years allow:
