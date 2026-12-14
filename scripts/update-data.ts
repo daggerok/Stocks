@@ -38,6 +38,20 @@ import { feedMineSet, storeRows } from '../src/core/screener/rows';
 import type { Preset } from '../src/core/screener/types';
 import { validatePreset } from '../src/core/screener/validate';
 
+/** Run as the main script (not for --help), every console line starts with the repo column `[Stocks ...] `, so a run alone
+ *  prints the same columns as the workspace runs, where only `[hub]` comes in front (owner 2026-12-14). The width is the
+ *  longest repo name of the hub updaters (Northern-Trust), the same OUTPUT_REPO_WIDTH as the etf-std output block of the brands */
+const OUTPUT_REPO_WIDTH = 14;
+function outputPrefixConsole(repo: string): void {
+  const column = `[${repo.padEnd(OUTPUT_REPO_WIDTH)}] `;
+  const format: (...args: any[]) => string = require('node:util').format;
+  (['log', 'info', 'warn', 'error'] as const).forEach((level) => {
+    const write = console[level].bind(console);
+    console[level] = (...args: any[]) => write(format(...args).split('\n').map((line) => (line ? column + line : column.trimEnd())).join('\n'));
+  });
+}
+if (require.main === module && !process.argv.slice(2).some((arg) => ['-h', '--help', 'help'].includes(arg))) outputPrefixConsole('Stocks');
+
 // Stocks listed on Nasdaq, NYSE and Cboe: static ./api/stocks feed.
 //   universe      SEC company_tickers_exchange.json (ticker, CIK, exchange)
 //   fundamentals  SEC EDGAR XBRL companyfacts (annual 10-K series up to ~15 years; scripts/sec: 10-K and 10-Q quarters and TTM,
@@ -2109,9 +2123,10 @@ export function staleTickers(companies: JsonRecord[], sessions: number = STALE_S
   return { asOf, tickers: stale.map((c) => String(c.ticker)) };
 }
 
-/** One progress line of the update: `[ n/total ] TICKER status  detail`, the status word padded so every detail starts in one column */
+/** One progress line of the update: `[ n/total ] TICKER status detail` in the columns of every hub updater (etf-std OUTPUT.md,
+ *  owner 2026-12-14): the tag 13 wide, the ticker 6, the status 9 (`unchanged`), so every detail starts in one column */
 function progressLine(n: number, total: number, ticker: string, status: 'updated' | 'skipped' | 'failed', detail: string): string {
-  return `[ ${`${String(n).padStart(String(total).length)}/${total}`.padEnd(9)} ] ${ticker.padEnd(6)} ${status.padEnd(7)}  ${detail}`;
+  return `[ ${`${String(n).padStart(String(total).length)}/${total}`.padEnd(9)} ] ${ticker.padEnd(6)} ${status.padEnd(9)} ${detail}`;
 }
 
 export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; now?: Date } = {}): Promise<{ updated: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
