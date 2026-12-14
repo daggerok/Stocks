@@ -2,44 +2,49 @@
 
 Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder cares about, tick stocks into a Watchlist and open a page per stock. A client-side app (Bun, Parcel, Tailwind CSS 4) that reads a static feed built from SEC EDGAR and Yahoo Finance. Live: <https://daggerok.github.io/Stocks/>
 
-## Using Bun
+<!-- toc -->
+<a id="toc"></a>
 
-```bash
-bunx degit daggerok/Stocks#main ./12345 && cd $_
-bun install
-./scripts/update-data.ts --restore-from
-bun run serve
-open http://0:1234
-```
+**Оглавление**
 
-`api/stocks` is not in git: `./scripts/update-data.ts --restore-from` downloads the published feed from <https://daggerok.github.io/Stocks/api/stocks/> into an empty `api/stocks` once (see [Publishing](docs/updating-data.md#publishing)). Without it the app builds and shows an empty catalog
+- [User guide](#user-guide)
+- [Features](#features)
+- [Возможности](#vozmozhnosti)
+- [Using Bun](#using-bun)
+- [Updating the static Stocks data](#updating-the-static-stocks-data)
+- [TypeScript and verification](#typescript-and-verification)
+- [Exchanges table](#exchanges-table)
+- [Sibling applications](#sibling-applications)
+- [License](#license)
+<!-- /toc -->
 
-`bun run serve` is the Parcel dev server (it copies `api/`, the base presets `src/core/screener/presets`, `user-data/` and the scoring config `src/core/scoring/config.json` as `scoring.json` into `dist` first); `bun run build` writes the production site to `dist` and `bun run build-github-pages` does the same for the `/Stocks/` public URL
+<a id="user-guide"></a>
+## User guide
 
-### Compounder presets
+1. Open the live site. The table lists every stock; type in the search box, pick Exchanges and Sectors, sort by a column header
+2. Type a filter under a column header. A space means AND, a comma means OR, `!` means NOT, `?` matches an empty value
 
-How to find stocks with a long record of quality and a price the own 10 years allow:
+| Column type | Filter examples |
+| --- | --- |
+| Text | `bank`, `"two words"`, `!bank`, `=exact`, `^starts`, `ends$`, `/regex/`, `tech, health` |
+| Number, percentage, money | `>10`, `>=10 <50`, `10..50`, `..50`, `10..`, `>1B` (suffixes K M B T) |
+| Date | `>2024-06-01`, `2024`, `2024-06`, `2024-01..2024-06`, `-7d..`, `-1y` |
 
-1. Open <https://daggerok.github.io/Stocks/> and press 🔍 at the right end of the toolbar to show the Screener
-2. Click the chip `Compounder quality 10Y`: ten business conditions (ROIC, 5-year revenue, EPS and FCF growth, FCF margin, capex share, operating margin, cash conversion, the worst revenue year of 10)
-3. Click `Compounder allowed by own history 10Y` instead to add the price check: P/E and P/FCF not above 25, or always this expensive, or falling while the business grows (`Buy: Own 10Y history rule` is 0 or more)
-4. `▾` on a chip shows the funnel: how many stocks are left after each condition
-5. The columns `Buy: P/E by own 10Y rule` and the other eight `Buy:` compounder columns show the integer (-3 worst to +3 best), the value columns (`P/E on SEC 12 months`, `P/E percentile in 10 years`, `CapEx to operating cash flow 5Y`, `Worst revenue year in 10Y` and the rest) the numbers behind it; hover a header for the formula
+3. The badge in a header shows the column type: click to change it, Shift+click to detect it again
+4. Tick Use to put a stock into the Watchlist tab; a ticker opens its page with statements, charts, peers, DCF and similar stocks
+5. The `☰` menu copies tickers, exports .csv and .txt, edits the Blacklist and resets the page with Clear. `EN` and `RU` switch the language, the theme button cycles light, dark and system. Choices are kept in the browser
 
-More: [Compounder presets](docs/compounder-presets.md)
+### Screener and compounders
 
-### Sector P/E page
+Press 🔍 at the right end of the toolbar to show the Screener. Click a preset chip to use it, `¬` to exclude it, `▾` to see how many stocks are left after each condition. `Compounder quality 10Y` needs ten business conditions (ROIC, 5-year revenue, EPS and FCF growth, FCF margin, capex share, operating margin, cash conversion, the worst revenue year of 10); `Compounder allowed by own history 10Y` adds a price check (P/E and P/FCF not above 25, or always this expensive, or falling while the business grows). The `Buy:` columns show an integer from -3 (worst) to +3 (best); hover a header for its formula
 
-The Sectors button next to Signals (or the link `#sectors`) shows where each of the 11 S&P 500 sectors trades against its own past and against the S&P 500 and Nasdaq-100:
+### Sector P/E
 
-1. Read the chips first: cheap, normal or expensive against the S&P 500 and against the sector's own history, at most 10 years. Both agreeing is the strong signal
-2. Tick the periods in Compare with (-1Q to -10Y, several at once) to see the P/E of those dates as grey bars next to the blue bar of today
-3. Pick any month in Date to see the page as it was known then, or switch on Two dates to compare two months
-4. The arrow at a name shows the five largest members and Open in the Stocks table: the table is narrowed to that sector with the valuation columns. The Members chip on the toolbar removes the filter and brings your columns back
-5. The zoom button at a name opens the history chart of that sector
+The Sectors button (or `#sectors`) shows where each of the 11 S&P 500 sectors trades against its own past and against the S&P 500 and Nasdaq-100. Read the chips first: cheap, normal or expensive against both. Tick periods in Compare with to see older P/E as grey bars, pick a month in Date or switch on Two dates. The arrow at a name opens its five largest members and Open in the Stocks table
 
-More: [Sector P/E](docs/sector-pe.md)
+[к оглавлению](#toc)
 
+<a id="features"></a>
 ## Features
 
 **Catalog table**
@@ -97,6 +102,9 @@ More: [Sector P/E](docs/sector-pe.md)
 - Your own ticker list marks and refreshes your stocks first
 - Published scores, criteria, signals and sector P/E files for other apps
 
+[к оглавлению](#toc)
+
+<a id="vozmozhnosti"></a>
 ## Возможности
 
 **Таблица каталога**
@@ -154,6 +162,24 @@ More: [Sector P/E](docs/sector-pe.md)
 - Ваш список тикеров отмечает ваши акции и обновляет их первыми
 - Публикуются файлы оценок, критериев, сигналов и P/E секторов для других приложений
 
+[к оглавлению](#toc)
+
+<a id="using-bun"></a>
+## Using Bun
+
+```bash
+bunx degit daggerok/Stocks#main ./12345 && cd $_
+bun install
+./scripts/update-data.ts --restore-from
+bun run serve
+open http://0:1234
+```
+
+`api/stocks` is not in git: `--restore-from` downloads the published feed once; without it the app builds and shows an empty catalog. `bun run serve` is the Parcel dev server, `bun run build` writes the production site to `dist` and `bun run build-github-pages` does the same for the `/Stocks/` public URL
+
+[к оглавлению](#toc)
+
+<a id="updating-the-static-stocks-data"></a>
 ## Updating the static Stocks data
 
 ```bash
@@ -161,19 +187,53 @@ bun test
 ./scripts/update-data.ts
 ```
 
-`./scripts/update-data.ts -h` prints every setting with its default. Details, publishing and the watchlist file: [Updating data](docs/updating-data.md)
+`./scripts/update-data.ts -h` prints every setting with its default. The feed is not in git (`api/stocks/` is ignored): a data run restores it from the published site, updates it and publishes it
+
+- `./scripts/update-data.ts --restore-from` fills an empty `api/stocks` from the site; `-y` replaces an existing one
+- `--signals` also writes what changed since the last run; `--prune` removes folders of delisted stocks; `--publish` (or `bun run publish-local`) builds the site and force-pushes `dist` to the `gh-pages` branch as one commit, refusing an empty feed
+- The GitHub workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time and by hand: restore, update, compare the feed digest with the published one, then build and publish only when it differs. A push to `main` builds and publishes the site the same way
+- `scripts/All.txt` (or `All.csv`) is the owner's watchlist: it marks `isMine` and goes first in every full run, it never narrows the feed
 
 ### Data sources
 
-SEC EDGAR XBRL filings, the SEC company ticker table and Yahoo Finance. Details: [Data sources](docs/data-sources.md)
+- Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe rows only
+- Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM); foreign issuers from 20-F and 40-F, converted to USD; Yahoo fundamentals fill the gaps
+- Prices, dividends, returns: Yahoo Finance chart API; market cap, forward valuation, sector and analyst estimates: Yahoo quoteSummary
 
 ### Metrics and caveats
 
-What each metric means and where it can mislead: [Metrics and caveats](docs/metrics-and-caveats.md)
+Every stock has a `metrics` object, and every metric is a table column: valuation, dividends, growth, margins, balance sheet, SEC TTM, own valuation, performance, total return, price and swings. Hover a header for the formula
+
+- Percent values are plain numbers (`12.5` is 12.5%), money is USD, an unavailable value is empty and never `0`
+- Growth, margins and balance ratios describe the latest fiscal year of the 10-K; the quarter metrics use the SEC TTM
+- Banks, insurers and issuers without operating income or capex have those metrics empty; an annual-only TTM older than 12 months has no multiples
+- Share classes (GOOG and GOOGL) share fundamentals and differ in market data; NYSE Arca stocks, ETFs and funds are not covered
+- Price history is month-end rows plus daily rows for the last 31 days; `ranges.json`, `candles.json`, `scores.json`, `signals.json` and `sectors.json` sit next to `index.json`
 
 ### Update controls
 
-Environment variables of the updater (batch size, pacing, tickers, exchanges, ranges): [Update controls](docs/update-controls.md)
+Defaults live in `scripts/update-data.config.json`; an environment variable overrides them, in the workflow the inputs and the `advanced` JSON do. Invalid values are errors
+
+| Control | Default | Meaning |
+| --- | --: | --- |
+| `MAX_FETCHES` | `0` (all) | Stop after that many stocks; the next run continues after the saved cursor |
+| `REQUEST_SLEEP` | `1` | Seconds between request starts of one worker lane; `0` turns pacing off |
+| `CONCURRENCY` | `24` | Parallel workers, bound by the SEC gate of 8 requests per second |
+| `MAX_RETRIES` | `2` | Integer >= 1; network errors and HTTP 403, 408, 425, 429 and 5xx are retried |
+| `EXCHANGES` | `Nasdaq,NYSE,CBOE` | Listing exchanges to include |
+| `TICKERS` | empty (all) | Ticker allowlist; a run with it never moves the cursor |
+| `MARKET_CAP` | `:` | Market cap range in USD, bounds may use `K`, `M`, `B`, `T`, for example `10B:` |
+| `DIVIDEND_YIELD` | `:` | Dividend-yield range in % |
+| `HISTORY_RANGE` | `max` | Yahoo chart range (`max`, `10y`, `5y`, ...) |
+| `HISTORY_PAGE_SIZE` | `1000` | Rows in each history JSON page |
+| `SKIP_YAHOO` | `false` | Keep published market data while refreshing SEC fundamentals |
+| `SEC_UA` | required | SEC User-Agent with your contact (`<your name> <your email>`): the environment variable, else the line of `~/.config/daggerok/sec-ua`; never in a repo file. A data run without it stops before any request |
+| `VERBOSE` | `false` | Print per-stock retry and fallback notices |
+| `USE_SYSTEM_CA` | `auto` | `auto` restarts once with `--use-system-ca` on an untrusted-certificate error; set through `advanced` or the environment |
+| `PERFORMANCE_1D` to `PERFORMANCE_10Y` | `:` | Price change ranges in % (the windows of the `perf*` metrics) |
+| `TOTAL_RETURN_YTD`, `_1Y`, `_3Y`, `_5Y`, `_10Y` | `:` | Total return ranges in % |
+
+Filters combine with AND, and a stock without a value for an active range does not match. Filtered runs never shrink the feed: unselected or failed stocks keep their published data; only a stock gone from the SEC table with no price for 60 days is dropped
 
 ### Examples
 
@@ -186,9 +246,12 @@ SKIP_YAHOO=true ./scripts/update-data.ts
 ./scripts/update-data.ts --signals   # the update, then api/stocks/signals.json against the index before the run
 ```
 
+[к оглавлению](#toc)
+
+<a id="typescript-and-verification"></a>
 ## TypeScript and verification
 
-Source of the app: `src/` (Parcel build into `dist`). Layout of the screener core: [Development](docs/development.md)
+The app is in `src/` (Parcel build into `dist`); `src/core/` is the UI-independent core (i18n, metrics registry, scoring, screener engine and its panel, signals, DCF, similar stocks) with tests next to the code. The ETFs hub mounts the same screener panel as a git dependency. `user-data/` holds public presets, peer groups and DCF inputs
 
 Verification before every publish:
 
@@ -199,21 +262,9 @@ bun build --target=bun scripts/update-data.ts --outfile=/dev/null
 git diff --check
 ```
 
-`bun test` also covers the controls table in [Update controls](docs/update-controls.md), the config file, `--help` and the workflow
+[к оглавлению](#toc)
 
-## More docs
-
-- [Compounder presets](docs/compounder-presets.md)
-- [Column types and filters](docs/column-types-and-filters.md)
-- [Screener, guide and language](docs/screener.md)
-- [Sector P/E page](docs/sector-pe.md)
-- [Updating the static Stocks data](docs/updating-data.md)
-- [Data sources](docs/data-sources.md)
-- [Metrics and caveats](docs/metrics-and-caveats.md)
-- [Update controls](docs/update-controls.md)
-- [Development](docs/development.md)
-- [Overview](docs/overview.md)
-
+<a id="exchanges-table"></a>
 ## Exchanges table
 
 | Exchange | Where to get the data |
@@ -222,14 +273,22 @@ git diff --check
 | **NYSE** | [sec.gov company tickers](https://www.sec.gov/files/company_tickers_exchange.json) \| [Stocks](https://daggerok.github.io/Stocks/) |
 | **Cboe** | [sec.gov company tickers](https://www.sec.gov/files/company_tickers_exchange.json) \| [Stocks](https://daggerok.github.io/Stocks/) |
 
+[к оглавлению](#toc)
+
+<a id="sibling-applications"></a>
 ## Sibling applications
 
 | Application | Data provider | Repository |
 | --- | --- | --- |
 | ETFs | The generated `./api/<slug>` static feeds of the 29 ETF brand repositories (issuer pages, SEC EDGAR N-PORT-P and Yahoo Finance) | [ETFs](https://github.com/daggerok/ETFs) |
 
+[к оглавлению](#toc)
+
+<a id="license"></a>
 ## License
 
 [MIT - same as all sibling repositories.](./LICENSE)
 
 This is an independent, unofficial tool; it is not affiliated with, endorsed by, or sponsored by Nasdaq, NYSE, Cboe, the U.S. Securities and Exchange Commission, Yahoo or any listed company. All trademarks, company names and tickers referenced here are the property of their respective owners. All data is reproduced from public SEC EDGAR filings and Yahoo Finance for research purposes; nothing here is investment advice
+
+[к оглавлению](#toc)
