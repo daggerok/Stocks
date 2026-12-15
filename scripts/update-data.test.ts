@@ -12,7 +12,7 @@ import {
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, bookRatio, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
-  runHealth, staleTickers, weekdaysBetween,
+  runHealth, staleTickers, weekdaysBetween, outputColumns,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -1617,5 +1617,17 @@ describe('pipeline: sec sources', () => {
     expect(buildAnnualRows(lessor)[0].revenue).toBe(1520);
     const bank = { facts: { 'us-gaap': { ...lessor.facts['us-gaap'], InterestAndDividendIncomeOperating: units([fact('2025-12-31', 9000)]), NetCashProvidedByUsedInOperatingActivities: units([fact('2025-12-31', 900)]) } } };
     expect(buildAnnualRows(bank).map((r) => [r.end, r.revenue])).toEqual([['2025-12-31', null]]);
+  });
+});
+
+describe('output columns', () => {
+  test('counter and blank-tag lines pass, a word tag becomes the status, plain text gets a blank tag, idempotent', () => {
+    expect(outputColumns('[ 25/51     ] TROW   updated   cap')).toBe('[ 25/51     ] TROW   updated   cap');
+    expect(outputColumns('[           ]        done      x')).toBe('[           ]        done      x');
+    expect(outputColumns('[ done      ] 10 funds')).toBe('[           ]        done      10 funds');
+    expect(outputColumns('hello')).toBe('[           ]                  hello');
+    const once = outputColumns('[ catalog   ] a');
+    expect(once).toBe('[           ]        catalog   a');
+    expect(outputColumns(once)).toBe(once);
   });
 });
