@@ -1622,7 +1622,7 @@ describe('pipeline: sec sources', () => {
 
 describe('output columns', () => {
   test('counter and blank-tag lines pass, a word tag becomes the status, plain text gets a blank tag, idempotent', () => {
-    expect(outputColumns('[ 25/51     ] TROW   updated   cap')).toBe('[ 25/51     ] TROW   updated   cap');
+    expect(outputColumns('[   25/51   ] TROW   updated   cap')).toBe('[   25/51   ] TROW   updated   cap');
     expect(outputColumns('[           ]        done      x')).toBe('[           ]        done      x');
     expect(outputColumns('[ done      ] 10 funds')).toBe('[           ]        done      10 funds');
     expect(outputColumns('hello')).toBe('[           ]                  hello');
