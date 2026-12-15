@@ -2135,9 +2135,9 @@ export function staleTickers(companies: JsonRecord[], sessions: number = STALE_S
 }
 
 /** One progress line of the update: `[ n/total ] TICKER status detail` in the columns of every hub updater (etf-std OUTPUT.md,
- *  owner 2026-12-14): the tag 13 wide, the ticker 6, the status 9 (`unchanged`), so every detail starts in one column */
+ *  owner 2026-12-14): the tag 13 wide with the slash always in one column (n right-aligned to 4, N left-aligned to 4), the ticker 6, the status 9 (`unchanged`), so every detail starts in one column */
 function progressLine(n: number, total: number, ticker: string, status: 'updated' | 'skipped' | 'failed', detail: string): string {
-  return `[ ${`${String(n).padStart(String(total).length)}/${total}`.padEnd(9)} ] ${ticker.padEnd(6)} ${status.padEnd(9)} ${detail}`;
+  return `[ ${String(n).padStart(4)}/${String(total).padEnd(4)} ] ${ticker.padEnd(6)} ${status.padEnd(9)} ${detail}`;
 }
 
 export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; now?: Date } = {}): Promise<{ updated: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
