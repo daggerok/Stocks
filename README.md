@@ -184,6 +184,8 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 
 `./scripts/update-data.ts -h` prints every setting with its default (defaults live in `scripts/update-data.config.json`, an environment variable overrides them). The feed is not in git: a run restores it from the published site, updates it and publishes it
 
+`./scripts/update-data.ts -l 3` runs only 3 stocks for a test (same as `MAX_FETCHES=3`), `-p 4` runs 4 at the same time (`CONCURRENCY=4`)
+
 - `--restore-from` fills an empty `api/stocks` (`-y` replaces it); `--signals` also writes what changed; `--prune` removes delisted stocks; `--publish` builds the site and force-pushes `dist` to `gh-pages`, refusing an empty feed
 - The GitHub workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time and by hand, and publishes only when the feed digest differs; a push to `main` builds and publishes the site
 - `scripts/All.txt` is the owner's watchlist: it marks `isMine` and goes first in every run, it never narrows the feed
