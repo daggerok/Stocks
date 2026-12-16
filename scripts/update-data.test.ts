@@ -1624,12 +1624,12 @@ describe('pipeline: sec sources', () => {
 
 describe('output columns', () => {
   test('brackets go, counter keeps its slash column, a word tag becomes the status, no tag gets blank columns', () => {
-    expect(outputColumns('[   25/51   ] TROW   updated   cap')).toBe('  25/51    TROW   updated   cap');
-    expect(outputColumns('[ 3053/7118 ] HBNB   updated   cap')).toBe('3053/7118  HBNB   updated   cap');
-    expect(outputColumns('[           ]        done      x')).toBe(`${' '.repeat(18)}done      x`);
-    expect(outputColumns('[ done      ] 10 funds')).toBe(`${' '.repeat(18)}done      10 funds`);
-    expect(outputColumns('[ catalog   ] a')).toBe(`${' '.repeat(18)}catalog   a`);
-    expect(outputColumns('hello')).toBe(`${' '.repeat(28)}hello`);
-    expect(outputColumns('[main 1a2b3c4] msg')).toBe(`${' '.repeat(28)}[main 1a2b3c4] msg`);
+    expect(outputColumns('[   25/51   ] TROW   updated   cap')).toBe('  25/51   TROW   updated   cap');
+    expect(outputColumns('[ 3053/7118 ] HBNB   updated   cap')).toBe('3053/7118 HBNB   updated   cap');
+    expect(outputColumns('[           ]        done      x')).toBe(`${' '.repeat(17)}done      x`);
+    expect(outputColumns('[ done      ] 10 funds')).toBe(`${' '.repeat(17)}done      10 funds`);
+    expect(outputColumns('[ catalog   ] a')).toBe(`${' '.repeat(17)}catalog   a`);
+    expect(outputColumns('hello')).toBe(`${' '.repeat(27)}hello`);
+    expect(outputColumns('[main 1a2b3c4] msg')).toBe(`${' '.repeat(27)}[main 1a2b3c4] msg`);
   });
 });
