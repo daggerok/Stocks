@@ -211,7 +211,7 @@ describe('compounder criteria (plan compounder-tools-da4f86e6, S-C2)', () => {
     expect(COMPOUNDER_CRITERION_IDS).toEqual(['cOwnHistoryPe10Y', 'cOwnHistoryPFcf10Y', 'cOwnHistory10Y', 'cRoicStable10Y', 'cRoce', 'cCapexToCfo5Y', 'cCapexToRevenue5Y', 'cRevenueResilience10Y', 'cEbitResilience10Y']);
     expect(COMPOUNDER_CRITERION_IDS.length).toBe(9);
     expect(STOCK_DEFS.length).toBe(51);
-    expect(CRITERIA_FIELDS.length).toBe(124);
+    expect(CRITERIA_FIELDS.length).toBe(125);
     expect(CRITERIA_VERSION).toBe(2);
     COMPOUNDER_CRITERION_IDS.forEach((id) => {
       expect(STOCK_DEFS.some((d) => d.id === id)).toBe(false);

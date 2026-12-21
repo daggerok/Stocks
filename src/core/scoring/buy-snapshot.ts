@@ -5,7 +5,7 @@
  * (accounts) read the integers, stops and presets without the 27 MB index.json. No DOM, no fs: the updater and the tests call the
  * same functions. The why texts are not stored: a reader builds them from `defs`, the raw value and the integer
  *
- * - one row per stock in the order of `fields`: header values, the raw values the criteria read, the derived values, the integer of
+ * - one row per stock in the order of `fields` (a reader finds a column by its name in `fields`, never by a fixed index): header values (incl. shareholderYield, TTM percent, no criterion reads it), the raw values the criteria read, the derived values, the integer of
  *   every criterion (null = no data or not applicable), every group sum and judged count, tags, active stops, rank
  * - generatedAt is the feed clock the caller passes, so a rerun on the same feed writes the same text
  * - the text must stay within CRITERIA_MAX_BYTES, else criteriaText throws (the build fails instead of publishing a huge file)
@@ -23,11 +23,11 @@ export const CRITERIA_VERSION = 2;
 export const CRITERIA_FILE = 'criteria.json';
 /**
  * Size budget of the stock file. The plan said 3 MB on an unmeasured estimate of 2.1 MB; measured 2026-12-11 on 5982 stocks the plan's shape
- * (51 criteria, 42 raw values, 5 derived) is 3.4 MB raw (about 0.35 MB compressed on Pages), so the budget is 4 MB. Above it criteriaText throws
+ * (51 criteria, 42 raw values, 5 derived) is 3.4 MB raw (about 0.35 MB compressed on Pages), so the budget was 4 MB. 2026-12-20: the file was 4.19 MB, 4 KB under it, and the header column shareholderYield (accounts reads it like dividendYield) adds about 40 KB, so the budget is 5 MB (about 0.4 MB compressed on Pages). Above it criteriaText throws
  */
-export const CRITERIA_MAX_BYTES = 4 * 1024 * 1024;
+export const CRITERIA_MAX_BYTES = 5 * 1024 * 1024;
 
-const HEADER_FIELDS = ['ticker', 'name', 'sector', 'businessType', 'price', 'marketCap', 'dividendYield', 'range52w', 'pctFromAth', 'pFcfPct5y'];
+const HEADER_FIELDS = ['ticker', 'name', 'sector', 'businessType', 'price', 'marketCap', 'dividendYield', 'shareholderYield', 'range52w', 'pctFromAth', 'pFcfPct5y'];
 const STOCK_STOP_IDS = Object.keys(STOP_TITLES).filter((id) => id !== 'stopK1' && id !== 'stopNavErosion');
 /** The raw feed values the criteria read, once each, in definition order (an id the registry does not know, such as creditRating, is not a feed value; a derived id is written in its derived place only) */
 const RAW_FIELDS = Array.from(new Set(STOCK_DEFS.flatMap((d) => d.reads))).filter((id) => !!REGISTRY.byId[id] && REGISTRY.byId[id].source !== 'planned' && HEADER_FIELDS.indexOf(id) < 0 && BUY_DERIVED_IDS.indexOf(id) < 0);
@@ -73,7 +73,7 @@ export function buildCriteriaSnapshot(rows: readonly CriteriaInput[], now: strin
     const score = (id: string): number | null => { const j = r.criteria.filter((c) => c.id === id)[0]; return j ? j.score : null; };
     const header: Record<string, unknown> = {
       ticker: row.ticker, name: row.name ?? null, sector: row.sector, businessType: r.btype, price: numOrNull(row.price) ?? numOrNull(m.price), marketCap: numOrNull(m.marketCap),
-      dividendYield: numOrNull(m.dividendYield), range52w: numOrNull(m.range52w), pctFromAth: numOrNull(m.pctFromAth), pFcfPct5y: numOrNull(m.pFcfPct5y),
+      dividendYield: numOrNull(m.dividendYield), shareholderYield: numOrNull(m.shareholderYield), range52w: numOrNull(m.range52w), pctFromAth: numOrNull(m.pctFromAth), pFcfPct5y: numOrNull(m.pFcfPct5y),
     };
     const cells: unknown[] = [
       ...HEADER_FIELDS.map((id) => header[id]),
