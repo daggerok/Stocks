@@ -3,10 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { loadPresets } from '../screener/load-presets';
 import { stockRow } from '../screener/rows';
 import { BUY_PRESET_IDS } from './buy-criteria';
-import { buildCriteriaSnapshot, CRITERIA_FIELDS, criteriaText, parseCriteriaSnapshot } from './buy-snapshot';
+import { buildCriteriaSnapshot, CRITERIA_FIELDS, CRITERIA_MAX_BYTES, criteriaText, parseCriteriaSnapshot } from './buy-snapshot';
 
 const NOW = '2026-12-11T01:41:11Z';
-const demo = { ticker: 'Demo', name: 'Demo Corp', sector: 'Healthcare', industry: 'Drug Manufacturers - General', price: 100, metrics: { marketCap: 5e9, price: 100, pe: 18, pFcf: 22, dividendYield: 2.2, dividendCut10y: false, fcfVolatility5y: 20, fcfPayout: 40, range52w: 30, pFcfPct5y: 95 } };
+const demo = { ticker: 'Demo', name: 'Demo Corp', sector: 'Healthcare', industry: 'Drug Manufacturers - General', price: 100, metrics: { marketCap: 5e9, price: 100, shareholderYield: 3.1234567, pe: 18, pFcf: 22, dividendYield: 2.2, dividendCut10y: false, fcfVolatility5y: 20, fcfPayout: 40, range52w: 30, pFcfPct5y: 95 } };
 const bank = { ticker: '1111', name: 'Bank 1111', sector: 'Financial Services', industry: 'Banks - Diversified', price: 50, metrics: { marketCap: 9e9, pe: 12.67, pb: 2.29, roe: 17.72, payoutRatio: 29.14, dividendYield: 1.97, dividendStreak: 15, dividendCut10y: false, fcfNegativeYears: 3 } };
 const rows = [demo, bank].map((c) => ({ ...stockRow(c), name: c.name, price: c.price }));
 const at = (row: unknown[], id: string): unknown => row[CRITERIA_FIELDS.indexOf(id)];
@@ -27,6 +27,14 @@ describe('criteria snapshot', () => {
   test('every column is written once: no repeated field name', () => {
     expect(new Set(CRITERIA_FIELDS).size).toBe(CRITERIA_FIELDS.length);
     ['payoutForType', 'divVsFcfGap5y', 'chowderMargin5y'].forEach((id) => expect(CRITERIA_FIELDS.filter((f) => f === id).length).toBe(1));
+  });
+
+  test('shareholderYield is a header column once, rounded, null when the row has none', () => {
+    const snap = buildCriteriaSnapshot(rows, NOW);
+    expect(CRITERIA_FIELDS.filter((f) => f === 'shareholderYield').length).toBe(1);
+    expect(snap.fields.indexOf('shareholderYield')).toBe(snap.fields.indexOf('dividendYield') + 1);
+    expect(at(snap.rows[0], 'shareholderYield')).toBe(3.1234567);
+    expect(at(snap.rows[1], 'shareholderYield')).toBeNull();
   });
 
   test('a snapshot of two made-up rows: each row is as wide as the field list', () => {
@@ -72,8 +80,8 @@ describe('criteria snapshot', () => {
     expect(snap.stops.every((s) => s.icon.length > 0)).toBe(true);
   });
 
-  test('a file over 4 MB throws, a parse of another shape gives null', () => {
-    const huge = buildCriteriaSnapshot([{ ...rows[0], name: 'x'.repeat(4 * 1024 * 1024 + 10) }], NOW);
+  test('a file over the budget (5 MB) throws, a parse of another shape gives null', () => {
+    const huge = buildCriteriaSnapshot([{ ...rows[0], name: 'x'.repeat(CRITERIA_MAX_BYTES + 10) }], NOW);
     expect(() => criteriaText(huge)).toThrow(/above the budget/);
     const snap = buildCriteriaSnapshot(rows, NOW);
     expect(parseCriteriaSnapshot({ ...snap, schemaVersion: 2 })).toBeNull();

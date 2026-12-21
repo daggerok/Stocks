@@ -381,7 +381,7 @@ const SPECS: Spec[] = [
     },
   }),
 ];
-/** The nine compounder criteria (plan compounder-tools-da4f86e6, S-C2). Kept out of SPECS on purpose: scoreStock judges them into Result.compounder, so criteria.json (fields, defs, group sums, rank, red flags) and its 4 MB budget do not change; the compounders-scores levels part publishes them */
+/** The nine compounder criteria (plan compounder-tools-da4f86e6, S-C2). Kept out of SPECS on purpose: scoreStock judges them into Result.compounder, so criteria.json (fields, defs, group sums, rank, red flags) and its budget (5 MB since 2026-12-20) do not change; the compounders-scores levels part publishes them */
 const COMPOUNDER_SPECS: Spec[] = [
   ownHistory('cOwnHistoryPe10Y', T('P/E by own 10Y rule', 'P/E по правилу своей истории 10Y'), T('+2 not above 25; +1 above 25 but falling while EPS grows; 0 always this expensive; -1 expensive, unclear; -3 well above its own 10 years', '+2 не выше 25; +1 выше 25, но падает при росте EPS; 0 всегда так дорого; -1 дорого, неясно; -3 заметно выше своих 10 лет'), ['pe']),
   ownHistory('cOwnHistoryPFcf10Y', T('P/FCF by own 10Y rule', 'P/FCF по правилу своей истории 10Y'), T('+2 not above 25; +1 above 25 but falling while FCF per share grows; 0 always this expensive; -1 expensive, unclear; -3 well above its own 10 years', '+2 не выше 25; +1 выше 25, но падает при росте FCF на акцию; 0 всегда так дорого; -1 дорого, неясно; -3 заметно выше своих 10 лет'), ['pFcf']),
