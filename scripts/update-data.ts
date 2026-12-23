@@ -5,7 +5,7 @@ import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'nod
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
 import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
@@ -18,6 +18,7 @@ import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
+import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from './logos/logos';
 import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
 import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, unpackFacts, type StoredFiling } from './sec/filings';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
@@ -1698,6 +1699,51 @@ function branchFeed(): string | null {
   return ok ? dir : null;
 }
 
+/** logos/index.json of a feed folder, null when it has no logos */
+const logosIndexText = (dir: string): string | null => { try { return readFileSync(join(dir, 'logos', 'index.json'), 'utf8'); } catch { return null; } };
+
+/** Replaces the local feed through `swap` and keeps the local logos when the new feed has none or older ones */
+async function swapFeedKeepingLogos(swap: () => Promise<void>): Promise<void> {
+  const root = fileURLToPath(API_ROOT).replace(/\/$/, '');
+  const logos = join(root, 'logos');
+  const keep = `${root}.logos-keep`;
+  rmSync(keep, { recursive: true, force: true });
+  const localText = logosIndexText(root);
+  if (localText !== null) renameSync(logos, keep);
+  try { await swap(); }
+  finally {
+    if (localText !== null) {
+      if (pickLogos(localText, logosIndexText(root)) === 'local') {
+        rmSync(logos, { recursive: true, force: true });
+        mkdirSync(root, { recursive: true });
+        renameSync(keep, logos);
+      } else rmSync(keep, { recursive: true, force: true });
+    }
+  }
+}
+
+/** Only the logos out of the gh-pages branch, into a local feed that is kept; false when any step fails, the local folder is then untouched */
+function branchLogos(): boolean {
+  const repo = fileURLToPath(new URL('../', SCRIPTS_DIR));
+  const target = fileURLToPath(new URL('../stocks.restore/', API_ROOT));
+  const tar = join(target, 'logos.tar');
+  const unpacked = join(target, 'api', 'stocks', 'logos');
+  const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 }).status === 0;
+  try {
+    rmSync(target, { recursive: true, force: true });
+    mkdirSync(target, { recursive: true });
+    const ok = run('git', ['fetch', '--quiet', '--depth', '1', '--no-tags', 'origin', PAGES_BRANCH])
+      && run('git', ['archive', '--format=tar', '-o', tar, 'FETCH_HEAD', 'api/stocks/logos'])
+      && run('tar', ['-xf', tar, '-C', target]);
+    if (!ok || logosIndexText(join(target, 'api', 'stocks')) === null) return false;
+    const files = readdirSync(unpacked).length;
+    rmSync(logosDir(), { recursive: true, force: true });
+    renameSync(unpacked, fileURLToPath(logosDir()).replace(/\/$/, ''));
+    console.log(`[ restore   ] logos: ${files} files from the ${PAGES_BRANCH} branch`);
+    return true;
+  } catch { return false; } finally { rmSync(target, { recursive: true, force: true }); }
+}
+
 /**
  * --restore-from [url]: downloads a published feed (index.json, update-state.json, every company meta.json and the
  * history pages its meta lists) into api/stocks, so the updater starts from the previous published state. This repo's
@@ -1718,7 +1764,15 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   if (!Array.isArray(companies) || !companies.length) throw new Error(`--restore-from: ${root}index.json lists no companies`);
   // --if-newer: keep a local feed (the Actions cache) unless the site is newer, e.g. after a local `--publish`
   const localStamp = String(local?.generatedAt ?? '');
-  if (ifNewer && local && localStamp >= String(JSON.parse(indexText).generatedAt ?? '')) return { companies: Array.isArray(local.companies) ? local.companies.length : 0, files: 0 };
+  if (ifNewer && local && localStamp >= String(JSON.parse(indexText).generatedAt ?? '')) {
+    // logos have their own clock: a local --logos-only fill is published without a newer index.json, so the kept feed (the
+    // Actions cache) would otherwise publish its older logos over it
+    if (root === PUBLISHED_FEED_URL) {
+      const published = await fetchFeedFile(`${root}logos/index.json`).catch(() => null);
+      if (published !== null && pickLogos(logosIndexText(fileURLToPath(API_ROOT)), published) === 'restored') branchLogos();
+    }
+    return { companies: Array.isArray(local.companies) ? local.companies.length : 0, files: 0 };
+  }
   const tickers = companies.map((row: JsonRecord) => String(row?.ticker ?? ''));
   const bad = tickers.filter((t: string) => !RESTORE_TICKER.test(t));
   if (bad.length) throw new Error(`--restore-from: unexpected tickers in the index: ${listNames(bad)}`);
@@ -1727,12 +1781,14 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   const fromBranch = root === PUBLISHED_FEED_URL ? branchFeed() : null;
   if (fromBranch) {
     const files = readdirSync(fromBranch, { recursive: true }).length;
-    await rm(API_ROOT, { recursive: true, force: true });
-    await rename(fromBranch, fileURLToPath(API_ROOT).replace(/\/$/, ''));
+    await swapFeedKeepingLogos(async () => {
+      await rm(API_ROOT, { recursive: true, force: true });
+      await rename(fromBranch, fileURLToPath(API_ROOT).replace(/\/$/, ''));
+    });
     rmSync(join(fromBranch, '..', '..'), { recursive: true, force: true });
     return { companies: tickers.length, files };
   }
-  if (replace || ifNewer) await rm(API_ROOT, { recursive: true, force: true });
+  if (replace || ifNewer) await swapFeedKeepingLogos(() => rm(API_ROOT, { recursive: true, force: true }));
   let files = 0;
   let next = 0;
   let failure: unknown = null;
@@ -1969,6 +2025,37 @@ const rangesFile = () => new URL(RANGES_FILE, API_ROOT);
 const CANDLES_FILE = 'candles.json';
 const candlesFile = () => new URL(CANDLES_FILE, API_ROOT);
 
+const logosDir = () => new URL('logos/', API_ROOT);
+function logosIo(): LogosIo {
+  const dir = fileURLToPath(logosDir());
+  return {
+    fetch: (url, init) => fetch(url, init),
+    sleep,
+    now: () => Date.now(),
+    read: (name) => { try { return readFileSync(join(dir, name)); } catch { return null; } },
+    write: (name, bytes) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `${name}.tmp`), bytes); renameSync(join(dir, `${name}.tmp`), join(dir, name)); },
+    remove: (name) => rmSync(join(dir, name), { force: true }),
+    list: () => { try { return readdirSync(dir).filter((name) => !name.endsWith('.tmp')).sort(); } catch { return []; } },
+    log: (line) => console.log(line),
+  };
+}
+
+/** api/stocks/logos (scripts/logos/logos.ts): one bounded round, or everything with all. Extra data: a failure is one log line, never a red run */
+export async function refreshLogos(all: boolean, fresh = false): Promise<LogosReport | null> {
+  try {
+    const rows: JsonRecord[] = (await readJson(indexFile()))?.companies ?? [];
+    const companies = rows.map((row) => ({ ticker: String(row?.ticker ?? ''), cik: Number(row?.cik) })).filter((c) => RESTORE_TICKER.test(c.ticker) && Number.isFinite(c.cik) && c.cik > 0);
+    if (!companies.length) { console.log('[ logos     ] skipped: no index.json'); return null; }
+    const report = await runLogos(logosIo(), companies, { all, fresh });
+    console.log(`[ logos     ] ${logosLine(report)}`);
+    if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `- logos: ${logosLine(report)}\n`, 'utf8');
+    return report;
+  } catch (error) {
+    console.log(`[ logos     ] skipped: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+}
+
 /**
  * api/stocks/scores.json (perf plan stage 2): the scoring and base preset bits of every stock row, computed by the same core the
  * page runs, so the page skips computeScoring on load when the key matches. Stocks only: no ETF brand feed is read (the ETFs hub
@@ -2179,7 +2266,7 @@ function progressLine(n: number, total: number, ticker: string, status: 'updated
   return `[ ${String(n).padStart(4)}/${String(total).padEnd(4)} ] ${ticker.padEnd(6)} ${status.padEnd(9)} ${detail}`;
 }
 
-export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; now?: Date } = {}): Promise<{ updated: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
+export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; logos?: boolean; now?: Date } = {}): Promise<{ updated: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
   const config = readConfig(controls);
   if (!config.secUa) throw new Error(SEC_UA_MISSING); // fail fast: every data run reads the SEC ticker table first
   secUa = config.secUa;
@@ -2301,6 +2388,10 @@ export async function run(controls: Record<string, string | undefined>, options:
   if (rotate) await writeIfChanged(stateFile(), { cursor: queue.length ? lastTicker : null, savedAt: stamp() });
   await writeScores().catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
   await writeSectorsSafe();
+  if (options.logos) {
+    if (Date.now() - started > deadlineMs) console.log('[ logos     ] skipped: the run is past its soft deadline');
+    else await refreshLogos(false);
+  }
   const health = runHealth({ updated: results.length, failed, degraded: degradedRows });
   const sourceCounts = Object.keys(degradedBy).map((source) => `${source} ${degradedBy[source].length}`).join(', ');
   const stale = staleTickers(companies);
@@ -2454,6 +2545,15 @@ score changes against the index as it was before the run (last 12 weeks kept).
 The weekly issue text (signals of the last 7 days, links to the site):
   ./scripts/update-data.ts --signals-issue <dir> [siteUrl]
 
+Logos: api/stocks/logos holds one small PNG or JPEG per ticker (Wikidata logo ->
+Wikimedia Commons thumbnail, public domain and CC0 files only), index.json for the
+apps and attribution.json with the source page of every file. --logos adds one
+short round after a data run (new and changed logos, at most 40 downloads);
+--logos-only fills everything without a data run and can be stopped and started
+again (--fresh reads the Wikidata list again at once):
+  ./scripts/update-data.ts --signals --logos
+  ./scripts/update-data.ts --logos-only
+
 Examples:
   TICKERS="AAPL MSFT JPM" ./scripts/update-data.ts
   TICKERS= MARKET_CAP="10B:" DIVIDEND_YIELD="2:" ./scripts/update-data.ts
@@ -2518,6 +2618,10 @@ async function main(): Promise<void> {
     // local shortcut: sectors.json from the local feed, no data run (every data run and --publish do the same on their own)
     await writeSectors({ backfill: true }).then((done) => { if (!done) process.exitCode = 1; }).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
   }
+  else if (process.argv.includes('--logos-only')) {
+    const report = await refreshLogos(true, process.argv.includes('--fresh'));
+    if (!report || report.stopped) process.exitCode = 1;
+  }
   else if (process.argv.includes('--publish')) {
     try {
       const noBuild = process.argv.includes('--no-build');
@@ -2536,7 +2640,7 @@ async function main(): Promise<void> {
       ? (done.files ? `[ restore   ] ${done.companies} companies, ${done.files} files -> ${fileURLToPath(API_ROOT)}` : `[ restore   ] the local feed (${done.companies} companies) is as new as the site: kept`)
       : '[ restore   ] no published feed yet (index.json 404): the update starts from an empty state')).catch((error) => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
   }
-  else await runtimeControls().then((controls) => { installSystemCa(controls.USE_SYSTEM_CA ?? 'auto'); return run(controls, { signals: process.argv.includes('--signals') }); }).catch((error) => { console.error(error instanceof Error ? error.stack : String(error)); process.exitCode = 1; });
+  else await runtimeControls().then((controls) => { installSystemCa(controls.USE_SYSTEM_CA ?? 'auto'); return run(controls, { signals: process.argv.includes('--signals'), logos: process.argv.includes('--logos') }); }).catch((error) => { console.error(error instanceof Error ? error.stack : String(error)); process.exitCode = 1; });
 }
 
 if (require.main === module) main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
