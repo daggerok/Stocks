@@ -589,6 +589,38 @@ describe('pipeline', () => {
     expect((await readdir(join(dir, 'companies'))).sort()).toEqual(['AAA', 'BBB']); // skipped stocks (EEE no market cap, FFF no SEC facts) leave no history behind
   });
 
+  test('a line says updated only when a file of the stock changed, else unchanged; both count as processed', async () => {
+    const lines: string[] = [];
+    const realLog = console.log;
+    const summaryFile = join(dir, 'summary.md');
+    const realSummary = process.env.GITHUB_STEP_SUMMARY;
+    console.log = (...parts: unknown[]) => { lines.push(parts.join(' ')); };
+    process.env.GITHUB_STEP_SUMMARY = summaryFile;
+    const statuses = () => lines.filter((l) => /\] (AAA|BBB) /.test(l)).map((l) => l.replace(/^\[.*?\] /, '').slice(0, 21)).sort();
+    const again = async (extra: Record<string, string> = {}) => { lines.length = 0; await rm(summaryFile, { force: true }); return run(controls(extra)); };
+    try {
+      expect(await again()).toMatchObject({ updated: 2, unchanged: 0 });
+      expect(statuses()).toEqual(['AAA    updated   cap ', 'BBB    updated   cap ']);
+      expect(await again()).toMatchObject({ updated: 0, unchanged: 2, skipped: 3, health: { processed: 2, red: false } });
+      expect(statuses()).toEqual(['AAA    unchanged cap ', 'BBB    unchanged cap ']);
+      expect(lines.find((l) => l.startsWith('[ done'))).toContain('] 0 updated, 2 unchanged, 3 skipped, 0 failed, ');
+      expect(await readFile(summaryFile, 'utf8')).toContain('- updated: 0\n- unchanged: 2\n- skipped: 3\n');
+      // a published value differs for one stock only
+      const file = join(dir, 'companies', 'AAA', 'meta.json');
+      const meta = JSON.parse(await readFile(file, 'utf8'));
+      await writeFile(file, JSON.stringify({ ...meta, price: 1 }));
+      expect(await again()).toMatchObject({ updated: 1, unchanged: 1 });
+      expect(statuses()).toEqual(['AAA    updated   cap ', 'BBB    unchanged cap ']);
+      // a stale history page that goes away is a change too
+      await writeFile(join(dir, 'companies', 'BBB', 'history', '009.json'), '{}');
+      expect(await again()).toMatchObject({ updated: 1, unchanged: 1 });
+      expect(statuses()).toEqual(['AAA    unchanged cap ', 'BBB    updated   cap ']);
+    } finally {
+      console.log = realLog;
+      if (realSummary === undefined) delete process.env.GITHUB_STEP_SUMMARY; else process.env.GITHUB_STEP_SUMMARY = realSummary;
+    }
+  });
+
   test('a filtered one-ticker run and a market cap filter never shrink the index', async () => {
     await run(controls());
     expect((await run(controls({ TICKERS: 'AAA' }))).rows).toBe(2);
@@ -736,7 +768,7 @@ describe('pipeline', () => {
     again.companies[0].metrics.debtToEquity = 3;
     await writeFile(join(dir, 'index.json'), compactIndexText(again));
     failSummaryFor = 'AAA';
-    expect(await run(controls(), { signals: true, now })).toMatchObject({ updated: 2, signals: 0 });
+    expect(await run(controls(), { signals: true, now })).toMatchObject({ updated: 0, unchanged: 2, signals: 0 });
   });
 
   test('rotation: a bounded run resumes after its cursor, a deadline run saves it, TICKERS runs never move it', async () => {
@@ -780,7 +812,7 @@ describe('pipeline', () => {
     expect((await readIndex()).companies.map((c: any) => c.isMine)).toEqual([false, false]); // no list: nothing is the owner's
     expect((await readIndex()).mineTickers).toBeUndefined();
     await writeFile(join(dir, 'All.txt'), 'NASDAQ:bbb\nVOO\n'); // VOO is an ETF, absent from the SEC table
-    expect(await run(controls())).toMatchObject({ updated: 2, failed: 0, rows: 2 }); // the whole universe, not only the list (plan 1.1)
+    expect(await run(controls())).toMatchObject({ updated: 0, unchanged: 2, failed: 0, rows: 2 }); // the whole universe, not only the list (plan 1.1)
     expect(await tickers()).toEqual(['AAA', 'BBB']);
     expect((await readIndex()).companies.map((c: any) => c.isMine)).toEqual([false, true]); // the "Mine" preset reads isMine
     expect((await readIndex()).mineTickers).toEqual(['BBB', 'VOO']); // ETFs of the list come in mineTickers
@@ -788,11 +820,11 @@ describe('pipeline', () => {
     // a bounded run refreshes the owner's stocks first and leaves the rotation cursor where it was
     const cursor = async () => JSON.parse(await readText('update-state.json')).cursor;
     await writeFile(join(dir, 'update-state.json'), JSON.stringify({ cursor: null }));
-    expect(await run(controls({ MAX_FETCHES: '1' }))).toMatchObject({ updated: 1, rows: 2 });
+    expect(await run(controls({ MAX_FETCHES: '1' }))).toMatchObject({ updated: 0, unchanged: 1, rows: 2 });
     expect(await cursor()).toBeNull(); // BBB went first; refreshing AAA would have moved the cursor to AAA
-    expect(await run(controls({ MAX_FETCHES: '2' }))).toMatchObject({ updated: 2 });
+    expect(await run(controls({ MAX_FETCHES: '2' }))).toMatchObject({ updated: 0, unchanged: 2 });
     expect(await cursor()).toBe('AAA'); // the rotation part goes on after AAA next time
-    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, rows: 2 }); // TICKERS outside the list run too
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 0, unchanged: 1, rows: 2 }); // TICKERS outside the list run too
     await writeFile(join(dir, 'All.txt'), ' \n\n');
     await writeFile(join(dir, 'All.csv'), 'Symbol\nAAA\n'); // an empty All.txt falls through to All.csv
     await run(controls());
@@ -863,7 +895,7 @@ describe('pipeline', () => {
     await run(controls());
     const before = { meta: await readText('companies/AAA/meta.json'), row: (await readIndex()).companies[0], ranges: await readText('ranges.json'), candles: await readText('candles.json') };
     failChartFor = 'AAA';
-    expect(await run(controls())).toMatchObject({ updated: 1, failed: 1 });
+    expect(await run(controls())).toMatchObject({ updated: 0, unchanged: 1, failed: 1 });
     expect(await readText('companies/AAA/meta.json')).toBe(before.meta);
     expect((await readIndex()).companies[0]).toEqual(before.row);
     expect(await readText('ranges.json')).toBe(before.ranges); // AAA keeps its published price ranges
@@ -916,7 +948,7 @@ describe('pipeline', () => {
     expect((await readIndex()).companies.map((c: any) => c.ticker)).toEqual(['AAA']);
     // once published, the guard is the published history (joinTruncatedChart), not firstTradeDate
     firstTradeDaysBefore = 400;
-    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 1, failed: 0 });
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 0, unchanged: 1, failed: 0 });
   });
 
   test('the 52-week range comes from the closes, with or without a quoteSummary; a failed SEC download keeps the fundamentals basis', async () => {
@@ -926,7 +958,7 @@ describe('pipeline', () => {
     await writeFile(join(dir, 'companies', 'AAA', 'meta.json'), JSON.stringify(meta));
     failSummaryFor = 'AAA';
     failSecFor = 'CIK0000000001';
-    expect(await run(controls())).toMatchObject({ updated: 2, failed: 0 });
+    expect(await run(controls())).toMatchObject({ updated: 0, unchanged: 2, failed: 0 });
     const after = JSON.parse(await readText('companies/AAA/meta.json'));
     // closes are 50 + 0.05 i every 3 days: the last 52 weeks start at candle 278 and end at candle 399
     expect([after.metrics.week52Low, after.metrics.week52High]).toEqual([63.9, 69.95]);
@@ -939,7 +971,7 @@ describe('pipeline', () => {
     // SKIP_YAHOO: the swing metrics travel with the published market data, nothing is recomputed or lost
     const swingKeys = ['athPrice', 'athDate', 'athBasis', 'pctFromAth', 'volatility1y', 'sigmaFromMean60d', 'high60d', 'low60d', 'pctFrom52wHigh'];
     const pick = (m: any) => swingKeys.map((k) => m[k]);
-    expect(await run(controls({ SKIP_YAHOO: 'true' }))).toMatchObject({ updated: 2 }); // the unpublished candidates have no market data to keep and fail
+    expect(await run(controls({ SKIP_YAHOO: 'true' }))).toMatchObject({ updated: 0, unchanged: 2 }); // the unpublished candidates have no market data to keep and fail
     expect(pick(JSON.parse(await readText('companies/AAA/meta.json')).metrics)).toEqual(pick(after.metrics));
   });
 
@@ -1079,7 +1111,7 @@ describe('pipeline', () => {
       return new Response('boom', { status: 500 });
     }) as typeof fetch;
     const exitCode = process.exitCode;
-    expect(await run(controls(), { logos: true })).toMatchObject({ updated: 2, failed: 0 });
+    expect(await run(controls(), { logos: true })).toMatchObject({ updated: 0, unchanged: 2, failed: 0 });
     expect(asked).toBe(1);
     expect((await readIndex()).companies.map((c: any) => c.ticker)).toEqual(tickers);
     expect(process.exitCode).toBe(exitCode);
@@ -1389,9 +1421,9 @@ describe('pipeline 2', () => {
   });
 
   test('run health: red above 20% failed or degraded stocks; stale stocks lag the newest bar by more than 5 weekdays', () => {
-    expect(runHealth({ updated: 80, failed: 10, degraded: 8 })).toMatchObject({ red: false, processed: 90, share: 0.2 });
-    expect(runHealth({ updated: 80, failed: 10, degraded: 9 })).toMatchObject({ red: true, line: 'RED: 10 failed and 9 degraded of 90 processed stocks = 21.1% (red above 20%)' });
-    expect(runHealth({ updated: 0, failed: 0, degraded: 0 })).toMatchObject({ red: false, share: 0 });
+    expect(runHealth({ refreshed: 80, failed: 10, degraded: 8 })).toMatchObject({ red: false, processed: 90, share: 0.2 });
+    expect(runHealth({ refreshed: 80, failed: 10, degraded: 9 })).toMatchObject({ red: true, line: 'RED: 10 failed and 9 degraded of 90 processed stocks = 21.1% (red above 20%)' });
+    expect(runHealth({ refreshed: 0, failed: 0, degraded: 0 })).toMatchObject({ red: false, share: 0 });
     expect([weekdaysBetween('2026-12-04', '2026-12-07'), weekdaysBetween('2026-12-01', '2026-12-08'), weekdaysBetween('2026-12-08', '2026-12-08')]).toEqual([1, 5, 0]);
     const rows = [{ ticker: 'NEW', asOfDate: '2026-12-08' }, { ticker: 'OK', asOfDate: '2026-12-01' }, { ticker: 'OLD', asOfDate: '2026-11-30' }, { ticker: 'OLDER', asOfDate: '2026-10-01' }, { ticker: 'NONE', asOfDate: null }];
     expect(staleTickers(rows)).toEqual({ asOf: '2026-12-08', tickers: ['OLDER', 'OLD'] });
@@ -1545,7 +1577,7 @@ describe('pipeline: sec sources', () => {
     expect(meta.fundamentals.annual.map((r: any) => r.end)).toEqual(['2025-12-31', '2024-12-31']);
     expect(requests).toEqual({ own: 1, old: 1, submissions: 1, index: 1, instance: 1 });
     // the next run: the predecessor is known and read, the kept report completes the layer, so no submissions request; nothing is written
-    expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
+    expect(await run(controls)).toMatchObject({ updated: 0, unchanged: 1, failed: 0 });
     expect(await metaFile()).toBe(text);
     expect(requests).toEqual({ own: 2, old: 2, submissions: 1, index: 1, instance: 1 });
     // companyfacts catches up: the kept report leaves the feed, the numbers stay

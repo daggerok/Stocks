@@ -1265,11 +1265,13 @@ export function sampleHistory(days: ChartDay[]): { rows: ChartDay[]; dailyFrom: 
   return { rows, dailyFrom: days.find((d) => d.date > cutoff)?.date ?? null };
 }
 
-/** Stale history pages are removed only after the new meta.json is written. */
-async function pruneHistoryPages(dir: URL, keep: string[]): Promise<void> {
+/** Stale history pages are removed only after the new meta.json is written; true when a page was removed. */
+async function pruneHistoryPages(dir: URL, keep: string[]): Promise<boolean> {
+  let removed = false;
   try {
-    for (const file of await readdir(new URL('history/', dir))) if (/^\d{3}\.json$/.test(file) && !keep.includes(`history/${file}`)) await rm(new URL(`history/${file}`, dir));
+    for (const file of await readdir(new URL('history/', dir))) if (/^\d{3}\.json$/.test(file) && !keep.includes(`history/${file}`)) { await rm(new URL(`history/${file}`, dir)); removed = true; }
   } catch { /* no history dir yet */ }
+  return removed;
 }
 
 /** The date of the first published history row (pages are oldest first), or null when nothing is published. */
@@ -1376,12 +1378,13 @@ function closeRange52w(days: ChartDay[]): { low: number | null; high: number | n
   return { low: round(Math.min(...closes), 4), high: round(Math.max(...closes), 4) };
 }
 
-/** degraded: the sources that failed for this stock in this run (`summary` quoteSummary, `fundamentals` Yahoo annual statements,
+/** changed: a file of the stock's folder was written or removed (writeIfChanged ignores the clock keys), so its line says
+ * `updated`, else `unchanged`; degraded: the sources that failed for this stock in this run (`summary` quoteSummary, `fundamentals` Yahoo annual statements,
  * `sec`, `scale` withheld SEC values; it gives no signals, plan stage 8); spliced: Yahoo's chart starts after the published history
  * and the published rows before it were kept (spliceHistory); ranges: this run's price
  * ranges (null without a fresh chart: SKIP_YAHOO, so ranges.json keeps the published entry); candles: this run's candles of
  * five timeframes (null the same way, so candles.json keeps the published entry) */
-export type Outcome = { row: JsonRecord; checks?: JsonRecord; degraded?: string[]; spliced?: true; ranges: PriceRanges | null; candles: PriceCandles | null } | { skipped: string };
+export type Outcome = { row: JsonRecord; changed: boolean; checks?: JsonRecord; degraded?: string[]; spliced?: true; ranges: PriceRanges | null; candles: PriceCandles | null } | { skipped: string };
 
 /** Preferred shares, warrants, rights and units ("BAC-PB", "XYZ-WT", "ABC-R", "SPAC-UN") are not stocks of the catalog. */
 export function isOperatingTicker(ticker: string): boolean {
@@ -1590,20 +1593,21 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   if (reasons.length) return { skipped: `filtered by ${reasons.join(', ')}` };
 
   // 5. ordered writes of a published stock only: history pages, then meta.json, then stale pages removed
-  for (const file of historyFiles) await writeIfChanged(new URL(file.path, dir), file.page);
+  let changed = false;
+  for (const file of historyFiles) changed = (await writeIfChanged(new URL(file.path, dir), file.page)) || changed;
   const meta = {
     schemaVersion: FEED_SCHEMA_VERSION, ...row,
     sources: { universe: SEC_TICKERS_URL, fundamentals: `${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, market: 'Yahoo Finance chart API', snapshot: 'Yahoo Finance quoteSummary' },
     market, fundamentals: { asOf: rows[0]?.end ?? null, annual: rows, sec: secLayer, ...(usd ? { usd } : {}), ...secSources, checks }, history,
   };
-  await writeIfChanged(new URL('meta.json', dir), meta, metaText);
-  await pruneHistoryPages(dir, Array.isArray(history.pages) ? history.pages : []);
+  changed = (await writeIfChanged(new URL('meta.json', dir), meta, metaText)) || changed;
+  changed = (await pruneHistoryPages(dir, Array.isArray(history.pages) ? history.pages : [])) || changed;
   void previous;
   // a source that failed or was withheld: the row partly keeps its published state, so its changes are not signals (plan stage 8)
   const degraded = [secFailed ? 'sec' : '', withheld ? 'scale' : '', !config.skipYahoo && !snapshot ? 'summary' : '', yahooAnnualFailed ? 'fundamentals' : ''].filter(Boolean);
   const ranges = chart ? priceRanges(chart.days) : null;
   const candles = chart ? priceCandles(chart.days) : null;
-  return { row, checks, ...(degraded.length ? { degraded } : {}), ...(dailyFrom ? { spliced: true as const } : {}), ranges, candles };
+  return { row, changed, checks, ...(degraded.length ? { degraded } : {}), ...(dailyFrom ? { spliced: true as const } : {}), ranges, candles };
 }
 
 // ---------------------------------------------------------------------------
@@ -2230,9 +2234,9 @@ export const STALE_SESSIONS = 5;
 
 export type RunHealth = { red: boolean; processed: number; failed: number; degraded: number; share: number; line: string };
 
-/** Health of one run: processed = updated + failed stocks (skipped ETFs, warrants and filtered stocks are no stocks of the feed) */
-export function runHealth(counts: { updated: number; failed: number; degraded: number }): RunHealth {
-  const processed = counts.updated + counts.failed;
+/** Health of one run: processed = refreshed (updated or unchanged) + failed stocks (skipped ETFs, warrants and filtered stocks are no stocks of the feed) */
+export function runHealth(counts: { refreshed: number; failed: number; degraded: number }): RunHealth {
+  const processed = counts.refreshed + counts.failed;
   const share = processed ? (counts.failed + counts.degraded) / processed : 0;
   const red = share > HEALTH_RED_SHARE;
   const pct = Math.round(share * 1000) / 10;
@@ -2262,11 +2266,11 @@ export function staleTickers(companies: JsonRecord[], sessions: number = STALE_S
 
 /** One progress line of the update: `[ n/total ] TICKER status detail` in the columns of every hub updater (etf-std OUTPUT.md,
  *  owner 2026-12-14): the tag 13 wide with the slash always in one column (n right-aligned to 4, N left-aligned to 4), the ticker 6, the status 9 (`unchanged`), so every detail starts in one column */
-function progressLine(n: number, total: number, ticker: string, status: 'updated' | 'skipped' | 'failed', detail: string): string {
+function progressLine(n: number, total: number, ticker: string, status: 'updated' | 'unchanged' | 'skipped' | 'failed', detail: string): string {
   return `[ ${String(n).padStart(4)}/${String(total).padEnd(4)} ] ${ticker.padEnd(6)} ${status.padEnd(9)} ${detail}`;
 }
 
-export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; logos?: boolean; now?: Date } = {}): Promise<{ updated: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
+export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; logos?: boolean; now?: Date } = {}): Promise<{ updated: number; unchanged: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
   const config = readConfig(controls);
   if (!config.secUa) throw new Error(SEC_UA_MISSING); // fail fast: every data run reads the SEC ticker table first
   secUa = config.secUa;
@@ -2326,6 +2330,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   const started = Date.now();
   let processed = 0;
   let skipped = 0;
+  let updated = 0; // refreshed stocks with new data; the other rows of `results` are unchanged
   let lastTicker: string | null = cursor || null;
   const deadlineMs = options.deadlineMs ?? SOFT_DEADLINE_MS;
 
@@ -2341,6 +2346,7 @@ export async function run(controls: Record<string, string | undefined>, options:
         const out = await processCompany(listing, config, previous.get(listing.ticker) ?? null);
         if ('skipped' in out) { skipped += 1; console.log(progressLine(n, total, listing.ticker, 'skipped', out.skipped)); continue; }
         results.push(out.row);
+        if (out.changed) updated += 1;
         if (out.ranges) freshRanges.set(listing.ticker, out.ranges);
         if (out.candles) freshCandles.set(listing.ticker, out.candles);
         if (!out.degraded) clean.add(listing.ticker);
@@ -2349,7 +2355,7 @@ export async function run(controls: Record<string, string | undefined>, options:
         if (out.spliced) spliced.push(listing.ticker);
         for (const name of Object.keys(checkFails)) if (out.checks?.[name] && out.checks[name].ok === false) checkFails[name].push(`${listing.ticker} ${out.checks[name].diffPct}%${out.checks[name].scaleError ? ' withheld' : out.checks[name].bookRatio !== undefined ? ' book ok' : ''}`);
         const m = out.row.metrics;
-        console.log(progressLine(n, total, listing.ticker, 'updated', `cap ${m.marketCap === null ? '-' : `$${round(m.marketCap / 1e9, 1)}B`}  P/E ${m.pe ?? '-'}  FY ${out.row.fundamentalsAsOf ?? '-'}`));
+        console.log(progressLine(n, total, listing.ticker, out.changed ? 'updated' : 'unchanged', `cap ${m.marketCap === null ? '-' : `$${round(m.marketCap / 1e9, 1)}B`}  P/E ${m.pe ?? '-'}  FY ${out.row.fundamentalsAsOf ?? '-'}`));
       } catch (error) {
         failed += 1;
         const reason = error instanceof Error ? error.message : String(error);
@@ -2392,10 +2398,11 @@ export async function run(controls: Record<string, string | undefined>, options:
     if (Date.now() - started > deadlineMs) console.log('[ logos     ] skipped: the run is past its soft deadline');
     else await refreshLogos(false);
   }
-  const health = runHealth({ updated: results.length, failed, degraded: degradedRows });
+  const unchanged = results.length - updated;
+  const health = runHealth({ refreshed: results.length, failed, degraded: degradedRows });
   const sourceCounts = Object.keys(degradedBy).map((source) => `${source} ${degradedBy[source].length}`).join(', ');
   const stale = staleTickers(companies);
-  console.log(`[ done      ] ${results.length} updated, ${skipped} skipped, ${failed} failed, ${degradedRows} degraded (${sourceCounts}), ${spliced.length} spliced; index lists ${companies.length} companies`);
+  console.log(`[ done      ] ${updated} updated, ${unchanged} unchanged, ${skipped} skipped, ${failed} failed, ${degradedRows} degraded (${sourceCounts}), ${spliced.length} spliced; index lists ${companies.length} companies`);
   for (const source of Object.keys(degradedBy)) if (degradedBy[source].length) console.log(`[ degraded  ] ${source}: ${listNames(degradedBy[source].slice().sort())}`);
   if (spliced.length) console.log(`[ chart     ] spliced onto the published history (${spliced.length}): ${listNames(spliced.slice().sort())}`);
   if (stale.tickers.length) console.log(`[ stale     ] ${stale.tickers.length} stocks with a newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf}: ${listNames(stale.tickers)}`);
@@ -2409,7 +2416,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   for (const line of checkLines) console.log(`[ check     ] ${line}`);
   console.log(`[ check     ] ${adrCoverageLine(companies)}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### Stocks data update\n\n- health: ${health.line}\n- updated: ${results.length}\n- skipped: ${skipped}\n- failed: ${failed}\n- degraded: ${degradedRows} (${sourceCounts})\n- spliced: ${spliced.length}${spliced.length ? ` (${listNames(spliced.slice().sort(), 50)})` : ''}\n- stale (newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf ?? '-'}): ${stale.tickers.length}${stale.tickers.length ? ` (${listNames(stale.tickers, 50)})` : ''}\n- companies: ${companies.length}\n${checkLines.map((l) => `- ${l}\n`).join('')}\n`, 'utf8');
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### Stocks data update\n\n- health: ${health.line}\n- updated: ${updated}\n- unchanged: ${unchanged}\n- skipped: ${skipped}\n- failed: ${failed}\n- degraded: ${degradedRows} (${sourceCounts})\n- spliced: ${spliced.length}${spliced.length ? ` (${listNames(spliced.slice().sort(), 50)})` : ''}\n- stale (newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf ?? '-'}): ${stale.tickers.length}${stale.tickers.length ? ` (${listNames(stale.tickers, 50)})` : ''}\n- companies: ${companies.length}\n${checkLines.map((l) => `- ${l}\n`).join('')}\n`, 'utf8');
     if (failedRows.length) await appendFile(process.env.GITHUB_STEP_SUMMARY, `#### Failed stocks (${failedRows.length}${failedRows.length > 50 ? ', first 50' : ''})\n\n${failedRows.slice(0, 50).map((l) => `- ${l}\n`).join('')}\n`, 'utf8');
     await appendFile(process.env.GITHUB_STEP_SUMMARY, `${adrCoverageLine(companies)}\n\n`, 'utf8');
     await appendFile(process.env.GITHUB_STEP_SUMMARY, coverageMarkdown(companies), 'utf8');
@@ -2421,7 +2428,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   }
   // publish first, then turn red (owner answer Q33 a): the workflow reads health=red after the publish and fails its last job
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `health=${health.red ? 'red' : 'ok'}\nhealth_line=${health.line}\n`, 'utf8');
-  return { updated: results.length, skipped, failed, rows: companies.length, signals, health, spliced: spliced.slice().sort(), stale: stale.tickers };
+  return { updated, unchanged, skipped, failed, rows: companies.length, signals, health, spliced: spliced.slice().sort(), stale: stale.tickers };
 }
 
 export type AdrCoverage = { adr: number; secIfrs: number; secUsGaap: number; yahoo: number; none: number };
