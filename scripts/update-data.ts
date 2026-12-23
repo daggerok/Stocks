@@ -2553,8 +2553,9 @@ The weekly issue text (signals of the last 7 days, links to the site):
   ./scripts/update-data.ts --signals-issue <dir> [siteUrl]
 
 Logos: api/stocks/logos holds one small PNG or JPEG per ticker (Wikidata logo ->
-Wikimedia Commons thumbnail, public domain and CC0 files only), index.json for the
-apps and attribution.json with the source page of every file. --logos adds one
+Wikimedia Commons thumbnail; public domain, CC0, CC BY and CC BY-SA files only),
+index.json for the apps, attribution.json with the source page of every file and
+credits.html with the authors and licences of the CC BY ones. --logos adds one
 short round after a data run (new and changed logos, at most 40 downloads);
 --logos-only fills everything without a data run and can be stopped and started
 again (--fresh reads the Wikidata list again at once):

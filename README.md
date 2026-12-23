@@ -174,7 +174,7 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 - Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe only
 - Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM), foreign issuers from 20-F and 40-F in USD; Yahoo fills gaps
 - Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
-- Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain and CC0 files only; about a fifth of all tickers and most large companies have one. Files and their sources: `api/stocks/logos/index.json` and `attribution.json`
+- Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain, CC0, CC BY and CC BY-SA files only; about a fifth of all tickers and most large companies have one. Files, their sources and the credits: `api/stocks/logos/index.json`, `attribution.json` and `credits.html`
 - Percent values are plain numbers (`12.5` is 12.5%), money is USD, an unavailable value is empty and never `0`; banks and insurers have no operating income or capex metrics; NYSE Arca stocks, ETFs and funds are not covered
 - Every metric is a table column; hover a header for its formula
 
@@ -203,6 +203,6 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 
 This is an independent, unofficial tool; it is not affiliated with, endorsed by, or sponsored by Nasdaq, NYSE, Cboe, the U.S. Securities and Exchange Commission, Yahoo or any listed company. All data is reproduced from public SEC EDGAR filings and Yahoo Finance for research purposes; nothing here is investment advice
 
-Company logos under `api/stocks/logos` come from Wikimedia Commons (public domain or CC0, source page of each file in `attribution.json`); they are trademarks of their owners and are shown only to identify the company
+Company logos under `api/stocks/logos` come from Wikimedia Commons (public domain, CC0, CC BY or CC BY-SA; source page of each file in `attribution.json`, authors and licences in [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); they are trademarks of their owners and are shown only to identify the company
 
 [к оглавлению](#toc)
