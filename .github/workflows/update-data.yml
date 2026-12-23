@@ -231,7 +231,7 @@ jobs:
         id: update
         env:
           SEC_UA: ${{ secrets.SEC_UA }}
-        run: bun ./scripts/update-data.ts --signals
+        run: bun ./scripts/update-data.ts --signals --logos
       - name: Save api/stocks to the Actions cache
         # also after a failed update: every company is either fully updated or kept as before
         if: ${{ !cancelled() && hashFiles('api/stocks/index.json') != '' }}

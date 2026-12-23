@@ -174,6 +174,7 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 - Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe only
 - Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM), foreign issuers from 20-F and 40-F in USD; Yahoo fills gaps
 - Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
+- Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain and CC0 files only; about a fifth of all tickers and most large companies have one. Files and their sources: `api/stocks/logos/index.json` and `attribution.json`
 - Percent values are plain numbers (`12.5` is 12.5%), money is USD, an unavailable value is empty and never `0`; banks and insurers have no operating income or capex metrics; NYSE Arca stocks, ETFs and funds are not covered
 - Every metric is a table column; hover a header for its formula
 
@@ -187,6 +188,7 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 `./scripts/update-data.ts -l 3` runs only 3 stocks for a test (same as `MAX_FETCHES=3`), `-p 4` runs 4 at the same time (`CONCURRENCY=4`)
 
 - `--restore-from` fills an empty `api/stocks` (`-y` replaces it); `--signals` also writes what changed; `--prune` removes delisted stocks; `--publish` builds the site and force-pushes `dist` to `gh-pages`, refusing an empty feed
+- `--logos` adds a short logo round to a data run (the workflow does it); `--logos-only` fills all logos without a data run and can be stopped and started again
 - The GitHub workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time and by hand, and publishes only when the feed digest differs; a push to `main` builds and publishes the site
 - `scripts/All.txt` is the owner's watchlist: it marks `isMine` and goes first in every run, it never narrows the feed
 - Settings: `MAX_FETCHES`, `REQUEST_SLEEP`, `CONCURRENCY`, `EXCHANGES`, `TICKERS`, `MARKET_CAP`, `DIVIDEND_YIELD`, `HISTORY_RANGE`, `SKIP_YAHOO`, performance and total-return ranges; `SEC_UA` (SEC User-Agent with your contact, from the environment or `~/.config/daggerok/sec-ua`, never in a repo file) is required
@@ -200,5 +202,7 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 [MIT - same as all sibling repositories.](./LICENSE)
 
 This is an independent, unofficial tool; it is not affiliated with, endorsed by, or sponsored by Nasdaq, NYSE, Cboe, the U.S. Securities and Exchange Commission, Yahoo or any listed company. All data is reproduced from public SEC EDGAR filings and Yahoo Finance for research purposes; nothing here is investment advice
+
+Company logos under `api/stocks/logos` come from Wikimedia Commons (public domain or CC0, source page of each file in `attribution.json`); they are trademarks of their owners and are shown only to identify the company
 
 [к оглавлению](#toc)

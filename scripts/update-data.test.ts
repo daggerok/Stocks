@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1068,6 +1068,23 @@ describe('pipeline', () => {
     await restoreFeed(SITE, 1, true);
     expect(await readText('sectors.json')).toBe(text);
   });
+
+  test('a data run with --logos never fails on the logos source', async () => {
+    await run(controls());
+    const tickers = (await readIndex()).companies.map((c: any) => c.ticker);
+    let asked = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).host !== 'query.wikidata.org') return mockFetch(input);
+      asked += 1;
+      return new Response('boom', { status: 500 });
+    }) as typeof fetch;
+    const exitCode = process.exitCode;
+    expect(await run(controls(), { logos: true })).toMatchObject({ updated: 2, failed: 0 });
+    expect(asked).toBe(1);
+    expect((await readIndex()).companies.map((c: any) => c.ticker)).toEqual(tickers);
+    expect(process.exitCode).toBe(exitCode);
+    expect((await readdir(join(dir, 'logos'))).filter((name) => /\.(png|jpg)$/.test(name))).toEqual([]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1334,6 +1351,17 @@ describe('network 2', () => {
     await writeFile(join(dir, 'index.json'), '{"generatedAt": "2026-11-12T00:00:00Z", "companies": [{"ticker": "OLD"}]}');
     expect(await restoreFeed(SITE, 2, false, true)).toEqual({ companies: 2, files: 8 });
     expect(await readFile(join(dir, 'index.json'), 'utf8')).toContain('BRK-B');
+  });
+
+  test('--restore-from keeps the local logos when the restored feed has none', async () => {
+    await mkdir(join(dir, 'logos'), { recursive: true });
+    await writeFile(join(dir, 'index.json'), '{"companies": [{"ticker": "OLD"}]}');
+    await writeFile(join(dir, 'logos', 'index.json'), '{"schemaVersion":1,"generatedAt":"2026-12-20T00:00:00Z","rows":[["AAA","AAA.png",120,40]]}');
+    await writeFile(join(dir, 'logos', 'AAA.png'), 'png-bytes');
+    expect(await restoreFeed(SITE, 2, true)).toEqual({ companies: 2, files: 8 });
+    expect(await readFile(join(dir, 'logos', 'AAA.png'), 'utf8')).toBe('png-bytes');
+    expect(await readFile(join(dir, 'index.json'), 'utf8')).toBe(site[`${SITE}index.json`]);
+    expect(existsSync(`${dir}.logos-keep`)).toBe(false);
   });
 });
 
