@@ -3,7 +3,7 @@
 /// <reference lib="esnext" />
 import { describe, expect, test } from 'bun:test';
 import {
-  COMMONS_API, fileTitle, imageSize, joinLogos, licenceOk, LOGOS_UA, parseBindings, parseState, pickLogos, runLogos, SPARQL_URL, thumbUrlOk, tickerKey,
+  COMMONS_API, byLicenceUrl, creditsPage, fileTitle, imageSize, joinLogos, licenceOk, LOGOS_UA, parseBindings, parseState, pickLogos, runLogos, SPARQL_URL, thumbUrlOk, tickerKey,
   type Company, type LogosIo, type LogosState, type WikiRow,
 } from './logos';
 
@@ -37,7 +37,7 @@ function world() {
     json: (name: string): any => JSON.parse(w.text(name)),
     thumbRequests: () => requests.filter((r) => r.url !== SPARQL_URL && r.url !== COMMONS_API).map((r) => r.url),
     titles: () => requests.filter((r) => r.url === COMMONS_API).map((r) => new URLSearchParams(r.body).get('titles')),
-    images: () => Array.from(files.keys()).filter((name) => !name.endsWith('.json')).sort(),
+    images: () => Array.from(files.keys()).filter((name) => /\.(png|jpg)$/.test(name)).sort(),
     clear: () => { requests.length = 0; sleeps.length = 0; },
     run: (companies: Company[], all: boolean) => runLogos(io, companies, { all }),
   };
@@ -91,7 +91,7 @@ function fourWorld() {
   w.map = [{ item: 'Q1', cik: 1, logo: 'File:A.svg' }, { item: 'Q2', cik: 2, logo: 'File:B.svg' }, { item: 'Q3', cik: 3, logo: 'File:C.gif' }, { item: 'Q4', cik: 4, logo: 'File:A.svg' }];
   w.infos = {
     'File:A.svg': free('a1', 'https://thumb.wikimedia.org/a.png'),
-    'File:B.svg': { sha1: 'b1', license: 'cc-by-sa-4.0', copyrighted: 'True', thumb: 'https://thumb.wikimedia.org/b.png' },
+    'File:B.svg': { sha1: 'b1', license: 'cc-by-nc-4.0', copyrighted: 'True', thumb: 'https://thumb.wikimedia.org/b.png' },
     'File:C.gif': free('c1', 'https://thumb.wikimedia.org/c.gif'),
   };
   w.thumbs = { 'https://thumb.wikimedia.org/a.png': PNG_120x40, 'https://thumb.wikimedia.org/b.png': PNG_120x40, 'https://thumb.wikimedia.org/c.gif': GIF };
@@ -136,12 +136,16 @@ describe('logos: join', () => {
 });
 
 describe('logos: files', () => {
-  test('public domain and CC0 only', () => {
+  test('public domain, CC0, CC BY and CC BY-SA only', () => {
     expect(licenceOk({ License: 'pd', Copyrighted: 'False' })).toBe(true);
     expect(licenceOk({ License: 'PD', Copyrighted: 'false' })).toBe(true);
     expect(licenceOk({ License: 'cc0', Copyrighted: 'True' })).toBe(true);
     expect(licenceOk({ License: 'pd', Copyrighted: 'True' })).toBe(false);
-    expect(licenceOk({ License: 'cc-by-sa-4.0', Copyrighted: 'True' })).toBe(false);
+    for (const License of ['cc-by-4.0', 'cc-by-sa-4.0', 'cc-by-sa-3.0-de', 'CC-BY-2.5']) expect(licenceOk({ License, Copyrighted: 'True' })).toBe(true);
+    for (const License of ['cc-by-nc-4.0', 'cc-by-nd-4.0', 'cc-by-nc-sa-3.0', 'gfdl', 'fair use']) expect(licenceOk({ License, Copyrighted: 'True' })).toBe(false);
+    expect(byLicenceUrl('cc-by-sa-3.0-de', '')).toBe('https://creativecommons.org/licenses/by-sa/3.0/de/');
+    expect(byLicenceUrl('cc-by-4.0', 'http://creativecommons.org/licenses/by/4.0')).toBe('https://creativecommons.org/licenses/by/4.0');
+    expect(byLicenceUrl('pd', '')).toBeNull();
     expect(licenceOk({})).toBe(false);
   });
 
@@ -168,10 +172,36 @@ describe('logos: files', () => {
   });
 
   test('a broken state is empty and a foreign file name never gets out of it', () => {
-    const empty: LogosState = { schemaVersion: 1, checkedAt: null, wanted: {}, files: {}, rejected: {} };
+    const empty: LogosState = { schemaVersion: 1, rules: 2, checkedAt: null, wanted: {}, files: {}, rejected: {} };
     expect(parseState(null)).toEqual(empty);
     expect(parseState('{"schemaVersion":2}')).toEqual(empty);
     expect(parseState('{"schemaVersion":1,"checkedAt":null,"wanted":{},"files":{"AAAA":{"file":"../x.png"}},"rejected":{}}')).toEqual(empty);
+  });
+});
+
+describe('logos: credits', () => {
+  test('a CC BY-SA file is stored and credited, its author text is never markup', async () => {
+    const w = fourWorld();
+    w.infos['File:B.svg'].license = 'cc-by-sa-4.0';
+    expect(await w.run(FOUR, true)).toMatchObject({ added: 3, rejected: 1 });
+    expect(w.json('state.json').files.BBBB.by).toEqual({ url: 'https://creativecommons.org/licenses/by-sa/4.0/', credit: 'Demo Co' });
+    const page = w.text('credits.html');
+    expect(page).toContain('<a href="https://commons.wikimedia.org/wiki/File:B.svg" rel="noopener noreferrer">B.svg</a> by Demo Co, ');
+    expect(page).toContain('(BBBB)');
+    expect(page).not.toContain('AAAA');
+    const stored = { ...w.json('state.json').files.BBBB, by: { url: 'https://creativecommons.org/licenses/by-sa/4.0/', credit: '<img src=x>' } };
+    expect(creditsPage({ BBBB: stored })).toContain('by &lt;img src=x&gt;');
+  });
+
+  test('a file rejected for its licence under the earlier rules is asked again at once', async () => {
+    const w = fourWorld();
+    await w.run(FOUR, true);
+    const old = w.json('state.json');
+    delete old.rules;
+    w.files.set('state.json', new TextEncoder().encode(JSON.stringify(old)));
+    w.infos['File:B.svg'].license = 'cc-by-4.0';
+    expect(await w.run(FOUR, false)).toMatchObject({ added: 1, stored: 3 });
+    expect(w.json('state.json').rejected['File:C.gif']).toMatchObject({ reason: 'type' });
   });
 });
 
@@ -224,7 +254,7 @@ describe('logos: round', () => {
     w.thumbs['https://thumb.wikimedia.org/a9.jpg'] = JPEG_120x120;
     expect(await w.run(FOUR, false)).toMatchObject({ changed: 2, dropped: 0 });
     expect(w.images()).toEqual(['AAAA.jpg', 'DDDD.jpg']);
-    w.infos['File:A.svg'].license = 'cc-by-4.0';
+    w.infos['File:A.svg'].license = 'cc-by-nd-4.0';
     expect(await w.run(FOUR, false)).toMatchObject({ stored: 0, dropped: 2, rejected: 1 });
     expect(w.images()).toEqual([]);
   });

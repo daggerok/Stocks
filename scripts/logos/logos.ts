@@ -4,13 +4,17 @@
 /**
  * Ticker logos (api/stocks/logos/): one small PNG or JPEG per ticker. Wikidata names the logo file of a company (joined by SEC
  * CIK, by ticker only when the Wikidata item names no other CIK: a wrong logo is worse than no logo), Wikimedia Commons renders
- * it 120 px wide. Public domain and CC0 files only; an SVG is never stored, it could run script on the origin of the site
+ * it 120 px wide. Public domain, CC0, CC BY and CC BY-SA files only; an SVG is never stored, it could run script on the origin of
+ * the site
  *
- * index.json is the file apps read, attribution.json names the source page of every file, state.json lets a stopped run continue.
+ * index.json is the file apps read, attribution.json names the source page of every file, credits.html gives the authors and
+ * licences the CC BY and CC BY-SA files ask for, state.json lets a stopped run continue.
  * The module touches neither the disk nor the network itself: everything goes through LogosIo, one request at a time
  */
 
-export const LOGOS_UA = 'stocks-ticker-logos/1.0 (Bun)';
+export const LOGOS_UA = 'stocks-ticker-logos/1.0 (https://github.com/daggerok/Stocks; Bun)';
+/** raised when licenceOk accepts more: the files rejected for their licence before are looked at again at once */
+export const LICENCE_RULES = 2;
 export const SPARQL_URL = 'https://query.wikidata.org/sparql';
 export const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
 export const THUMB_HOSTS = ['upload.wikimedia.org', 'thumb.wikimedia.org'];
@@ -41,10 +45,12 @@ export type Company = { ticker: string; cik: number };
 /** One SPARQL binding; logo and icon are Commons titles */
 export type WikiRow = { item: string; ticker?: string; cik?: number; logo?: string; icon?: string };
 export type Wanted = { item: string; title: string; how: 'cik' | 'cik+ticker' | 'ticker' };
-export type Stored = { file: string; title: string; page: string; license: string; artist: string; item: string; how: string; sha1: string; bytes: number; width: number; height: number; checkedAt: string };
+export type Stored = { file: string; title: string; page: string; license: string; artist: string; item: string; how: string; sha1: string; bytes: number; width: number; height: number; checkedAt: string; by?: ByLicence };
+/** only for a CC BY or CC BY-SA file: the licence address and the authors to name */
+export type ByLicence = { url: string; credit: string };
 export type Rejected = { reason: 'licence' | 'type' | 'too-large' | 'size' | 'missing'; sha1: string; checkedAt: string };
 /** wanted and files by ticker, rejected by Commons title */
-export type LogosState = { schemaVersion: 1; checkedAt: string | null; wanted: Record<string, Wanted>; files: Record<string, Stored>; rejected: Record<string, Rejected> };
+export type LogosState = { schemaVersion: 1; rules: number; checkedAt: string | null; wanted: Record<string, Wanted>; files: Record<string, Stored>; rejected: Record<string, Rejected> };
 export type LogosReport = { stored: number; added: number; changed: number; dropped: number; rejected: number; pending: number; stopped: string | null };
 export type LogosIo = {
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -163,10 +169,23 @@ export function joinLogos(companies: Company[], listings: WikiRow[], byCik: Wiki
   return { wanted, counts };
 }
 
-/** Public domain (and marked as not copyrighted) or CC0; everything else needs a visible credit or more */
+// cc-by-4.0, cc-by-sa-3.0-de, never -nc or -nd
+const CC_BY = /^cc-by(-sa)?-([1-4]\.[05])(?:-([a-z]{2}))?(?:$|[-,])/;
+
+/** Public domain (and marked as not copyrighted), CC0, CC BY or CC BY-SA; the last two are named in credits.html */
 export function licenceOk(meta: { License?: string; Copyrighted?: string }): boolean {
   const license = String(meta.License ?? '').trim().toLowerCase();
+  if (CC_BY.test(license)) return !/-(nc|nd)(-|$)/.test(license);
   return license.startsWith('cc0') || (license.startsWith('pd') && String(meta.Copyrighted ?? '').trim().toLowerCase() === 'false');
+}
+
+/** The licence address of a CC BY or CC BY-SA file: the one Commons states, else built from the code; null for other licences */
+export function byLicenceUrl(license: string, stated: string): string | null {
+  const match = CC_BY.exec(license.trim().toLowerCase());
+  if (!match) return null;
+  const url = stated.trim().replace(/^http:/, 'https:');
+  if (url.startsWith('https://creativecommons.org/')) return url;
+  return `https://creativecommons.org/licenses/by${match[1] ?? ''}/${match[2]}/${match[3] ? `${match[3]}/` : ''}`;
 }
 
 /** Type and size from the bytes themselves, null for anything that is not a PNG or a JPEG */
@@ -200,7 +219,7 @@ export function thumbUrlOk(url: string): boolean {
 
 export const logoFile = (ticker: string, type: 'png' | 'jpeg'): string => `${ticker}.${type === 'png' ? 'png' : 'jpg'}`;
 
-export const emptyState = (): LogosState => ({ schemaVersion: 1, checkedAt: null, wanted: {}, files: {}, rejected: {} });
+export const emptyState = (): LogosState => ({ schemaVersion: 1, rules: LICENCE_RULES, checkedAt: null, wanted: {}, files: {}, rejected: {} });
 
 /** A missing, broken or foreign file gives the empty state; an entry whose file is not named after its ticker is left out */
 export function parseState(text: string | null): LogosState {
@@ -213,7 +232,9 @@ export function parseState(text: string | null): LogosState {
     const file = raw.files[ticker]?.file;
     if (LOGO_TICKER.test(ticker) && (file === logoFile(ticker, 'png') || file === logoFile(ticker, 'jpeg'))) files[ticker] = raw.files[ticker];
   }
-  return { schemaVersion: 1, checkedAt: typeof raw.checkedAt === 'string' ? raw.checkedAt : null, wanted: raw.wanted, files, rejected: raw.rejected };
+  const rejected: Record<string, Rejected> = {};
+  for (const title of Object.keys(raw.rejected)) if (raw.rules === LICENCE_RULES || raw.rejected[title]?.reason !== 'licence') rejected[title] = raw.rejected[title];
+  return { schemaVersion: 1, rules: LICENCE_RULES, checkedAt: typeof raw.checkedAt === 'string' ? raw.checkedAt : null, wanted: raw.wanted, files, rejected };
 }
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -246,7 +267,7 @@ export function indexDocument(files: Record<string, Stored>, previous: unknown, 
   const rows = Object.keys(files).sort().map((ticker) => [ticker, files[ticker].file, files[ticker].width, files[ticker].height]);
   return {
     schemaVersion: 1, generatedAt: keptStamp(rows, previous, stamp),
-    source: 'Wikidata (P154, P8972) and Wikimedia Commons thumbnails; public domain and CC0 files only',
+    source: 'Wikidata (P154, P8972) and Wikimedia Commons thumbnails; public domain, CC0, CC BY and CC BY-SA files; see credits.html',
     width: LOGO_WIDTH, count: rows.length, fields: ['ticker', 'file', 'width', 'height'], rows,
   };
 }
@@ -255,9 +276,47 @@ export function attributionDocument(files: Record<string, Stored>, previous: unk
   const rows = Object.keys(files).sort().map((ticker) => { const f = files[ticker]; return [ticker, f.file, f.title, f.page, f.license, f.artist, f.item]; });
   return {
     schemaVersion: 1, generatedAt: keptStamp(rows, previous, stamp),
-    notice: 'Logos are trademarks of their owners and are shown only to identify the listed company; no affiliation or endorsement. Image files: Wikimedia Commons, public domain or CC0 as stated on each file page',
+    notice: 'Logos are trademarks of their owners and are shown only to identify the listed company; no affiliation or endorsement. Image files: Wikimedia Commons, resized, each under the licence named here; authors and licence links in credits.html',
     fields: ['ticker', 'file', 'title', 'page', 'license', 'artist', 'item'], rows,
   };
+}
+
+const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const link = (url: string, text: string): string => (url.startsWith('https://') ? `<a href="${escapeHtml(url)}" rel="noopener noreferrer">${escapeHtml(text)}</a>` : escapeHtml(text));
+
+/** credits.html: title, authors, source, licence and the change made, for every CC BY and CC BY-SA file. No stamp: same files, same text */
+export function creditsPage(files: Record<string, Stored>): string {
+  const byTitle: Record<string, { file: Stored; tickers: string[] }> = {};
+  for (const ticker of Object.keys(files).sort()) {
+    const file = files[ticker];
+    if (file.by) (byTitle[file.title] ?? (byTitle[file.title] = { file, tickers: [] })).tickers.push(ticker);
+  }
+  const items = Object.keys(byTitle).sort().map((title) => {
+    const { file, tickers } = byTitle[title];
+    const by = file.by as ByLicence;
+    return `<li>${link(file.page, title.replace(/^File:/, ''))} by ${escapeHtml(by.credit || 'the author named on the file page')}, ${link(by.url, file.license)} (${escapeHtml(tickers.join(', '))})</li>`;
+  });
+  return [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<head>',
+    '<meta charset="utf-8">',
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    '<title>Logo credits</title>',
+    '<style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;max-width:60rem;margin:0 auto;padding:1rem;overflow-wrap:anywhere}li{margin:.3rem 0}</style>',
+    '</head>',
+    '<body>',
+    '<h1>Logo credits</h1>',
+    `<p>Company logos from Wikimedia Commons under Creative Commons licences. Change made to every file: resized to ${LOGO_WIDTH} px wide as PNG or JPEG. Copies under a ShareAlike licence are offered under the same licence. No warranty is given, and no author endorses this site. Logos are trademarks of their owners and only identify the listed company</p>`,
+    '<p>The other logos are public domain or CC0: <a href="attribution.json">source of every file</a></p>',
+    '<ul>',
+    ...items,
+    '</ul>',
+    '</body>',
+    '</html>',
+    '',
+  ].join('\n');
 }
 
 export const documentText = (doc: unknown): string => `${JSON.stringify(doc)}\n`;
@@ -289,7 +348,7 @@ class Again { constructor(readonly seconds: number) {} }
 
 type Kind = 'api' | 'thumb';
 type Session = { io: LogosIo; lastStart: Record<Kind, number | null>; slowApi: boolean; guard: () => void };
-type FileInfo = { thumb: string; page: string; sha1: string; license: string; artist: string; ok: boolean };
+type FileInfo = { thumb: string; page: string; sha1: string; license: string; artist: string; ok: boolean; by?: ByLicence };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -346,13 +405,16 @@ async function sparql(session: Session, query: string): Promise<WikiRow[]> {
   return rows;
 }
 
-const plainText = (html: unknown): string => String(html ?? '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' };
+const plainText = (html: unknown, max = 200): string => String(html ?? '').replace(/<[^>]*>/g, ' ')
+  .replace(/&(?:#(\d{1,6})|(amp|lt|gt|quot|nbsp));/g, (_, code, name) => (code ? String.fromCodePoint(Number(code)) : ENTITIES[name]))
+  .replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** The file facts by asked title: null for a file Commons does not have, no entry when the answer left the title out */
 async function imageInfo(session: Session, titles: string[]): Promise<Record<string, FileInfo | null>> {
   const body = new URLSearchParams({
     action: 'query', format: 'json', formatversion: '2', redirects: '1', maxlag: '5', prop: 'imageinfo', titles: titles.slice().sort().join('|'),
-    iiprop: 'url|size|mime|sha1|extmetadata', iiextmetadatafilter: 'License|LicenseShortName|Copyrighted|Artist', iiurlwidth: String(LOGO_WIDTH),
+    iiprop: 'url|size|mime|sha1|extmetadata', iiextmetadatafilter: 'License|LicenseShortName|LicenseUrl|Copyrighted|Artist|Attribution|Credit', iiurlwidth: String(LOGO_WIDTH),
   }).toString();
   const json: any = await request(session, 'api', COMMONS_API, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body }, async (response) => {
     const answer: any = await response.json();
@@ -370,10 +432,13 @@ async function imageInfo(session: Session, titles: string[]): Promise<Record<str
     const page = pages[name];
     const info = page?.imageinfo?.[0];
     if (info) {
-      const meta = (key: string): string => plainText(info.extmetadata?.[key]?.value);
+      const meta = (key: string, max?: number): string => plainText(info.extmetadata?.[key]?.value, max);
+      const licenceUrl = byLicenceUrl(meta('License'), meta('LicenseUrl', 500));
       out[title] = {
         thumb: String(info.thumburl ?? ''), page: String(info.descriptionurl ?? ''), sha1: String(info.sha1 ?? ''),
         license: meta('LicenseShortName') || meta('License'), artist: meta('Artist'), ok: licenceOk({ License: meta('License'), Copyrighted: meta('Copyrighted') }),
+        // the attribution text the author asks for, else the author, else the credit line of the file page
+        ...(licenceUrl ? { by: { url: licenceUrl, credit: meta('Attribution', 500) || meta('Artist', 500) || meta('Credit', 500) } } : {}),
       };
     } else if (page && !json.continue) out[title] = null; // with `continue` the answer was cut: the title is asked again later
   }
@@ -466,7 +531,7 @@ export async function runLogos(io: LogosIo, companies: Company[], options: { all
       const other = logoFile(ticker, image.type === 'png' ? 'jpeg' : 'png');
       if (io.list().includes(other)) io.remove(other);
       const wanted = state.wanted[ticker];
-      state.files[ticker] = { file, title, page: info.page, license: info.license, artist: info.artist, item: wanted.item, how: wanted.how, sha1: info.sha1, bytes: image.bytes.length, width: image.width, height: image.height, checkedAt: stamp() };
+      state.files[ticker] = { file, title, page: info.page, license: info.license, artist: info.artist, item: wanted.item, how: wanted.how, sha1: info.sha1, bytes: image.bytes.length, width: image.width, height: image.height, checkedAt: stamp(), ...(info.by ? { by: info.by } : {}) };
       if (old) report.changed += 1; else report.added += 1;
       unsaved += 1;
       if (unsaved >= STATE_EVERY) { saveState(); unsaved = 0; }
@@ -532,7 +597,13 @@ export async function runLogos(io: LogosIo, companies: Company[], options: { all
           continue;
         }
         const stale = tickers.filter((ticker) => state.files[ticker].sha1 !== info.sha1);
-        for (const ticker of tickers) if (!stale.includes(ticker)) state.files[ticker].checkedAt = stamp();
+        for (const ticker of tickers) {
+          if (stale.includes(ticker)) continue;
+          // the same picture may get another licence or author on its page: the credits follow
+          const file = state.files[ticker];
+          Object.assign(file, { page: info.page, license: info.license, artist: info.artist, checkedAt: stamp() });
+          if (info.by) file.by = info.by; else delete file.by;
+        }
         if (!stale.length || !(await store(title, info, stale))) continue;
         if (state.rejected[title]) stale.forEach(drop); // the new version of the file is not usable
       }
@@ -545,6 +616,7 @@ export async function runLogos(io: LogosIo, companies: Company[], options: { all
   for (const company of companies) if (state.files[company.ticker]) listed[company.ticker] = state.files[company.ticker];
   writeText('index.json', documentText(indexDocument(listed, readDocument('index.json'), stamp())));
   writeText('attribution.json', documentText(attributionDocument(listed, readDocument('attribution.json'), stamp())));
+  writeText('credits.html', creditsPage(listed));
   saveState();
   report.stored = Object.keys(state.files).length;
   report.pending = pending.length;
