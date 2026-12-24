@@ -33,6 +33,7 @@ import { revenueTagsOf, TAGS } from './sec/tags';
 import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, type SignalsResult } from '../src/core/signals';
 import { loadSignalSources } from '../src/core/signals/load';
 import { BUY_PRESET_IDS } from '../src/core/scoring/buy-criteria';
+import { yearsApart } from '../src/core/fiscal';
 import { buildCriteriaSnapshot, CRITERIA_FILE, criteriaText, type CriteriaSnapshot } from '../src/core/scoring/buy-snapshot';
 import { buildScoresSnapshot, SCORES_FILE, scoresText, type ScoresSnapshot } from '../src/core/scoring/snapshot';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
@@ -706,8 +707,7 @@ function growthPct(rows: AnnualRow[], key: NumKey, back: number): number | null 
   const cur = rows[0]?.[key];
   const prev = rows[back]?.[key];
   if (cur === null || cur === undefined || prev === null || prev === undefined || prev === 0) return null;
-  const gap = dayDiff(rows[0].end, rows[back].end) / 365.25;
-  if (Math.abs(gap - back) > 0.2) return null;
+  if (!yearsApart(rows[0].end, rows[back].end, back)) return null;
   if (back === 1) return rounded(((cur - prev) / Math.abs(prev)) * 100);
   if (cur <= 0 || prev <= 0) return null; // CAGR needs two positive endpoints
   return rounded(((cur / prev) ** (1 / back) - 1) * 100);
@@ -717,7 +717,7 @@ const margin = (value: number | null, revenue: number | null) => (value === null
 type MarginKey = 'netIncome' | 'grossProfit' | 'ebitda' | 'fcf';
 const marginDelta = (rows: AnnualRow[], key: MarginKey, back: number): number | null => {
   if (!rows[back]) return null;
-  if (Math.abs(dayDiff(rows[0].end, rows[back].end) / 365.25 - back) > 0.2) return null;
+  if (!yearsApart(rows[0].end, rows[back].end, back)) return null;
   const a = margin(rows[0][key], rows[0].revenue);
   const b = margin(rows[back][key], rows[back].revenue);
   return a === null || b === null ? null : rounded(a - b);
