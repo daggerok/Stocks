@@ -478,7 +478,7 @@ export function buildAnnualRows(facts: JsonRecord, limit = 15): AnnualRow[] {
   if (!facts?.facts?.['us-gaap']) return [];
   const flow = (tags: string[]) => annualSeries(facts, tags, 'flow');
   const inst = (tags: string[]) => annualSeries(facts, tags, 'instant');
-  const revenue = annualSeries(facts, revenueTagsOf(TAGS.revenue, facts), 'flow', 'USD', true); // a bank's lease income is not its revenue
+  const revenue = annualSeries(facts, revenueTagsOf([...TAGS.revenue, 'RevenuesNetOfInterestExpense'], facts), 'flow', 'USD', true); // a bank's lease income is not its revenue
   const cost = flow(TAGS.costOfRevenue);
   const gross = flow(TAGS.grossProfit);
   const op = flow(TAGS.operatingIncome);
@@ -507,7 +507,9 @@ export function buildAnnualRows(facts: JsonRecord, limit = 15): AnnualRow[] {
   const cp = inst(TAGS.commercialPaper);
   const equity = inst(TAGS.equity);
 
-  const ends = Array.from(revenue.size ? revenue.keys() : ocf.keys()).sort().reverse().slice(0, limit);
+  // years come from revenue and net income together: a filer whose newer revenue tag we do not know keeps its latest years
+  const years = new Set(Array.from(revenue.keys()).concat(Array.from(net.keys())));
+  const ends = Array.from(years.size ? years : ocf.keys()).sort().reverse().slice(0, limit);
   return ends.map((end): AnnualRow => {
     const rev = revenue.get(end);
     const gp = gross.get(end) ?? (rev !== undefined && cost.has(end) ? rev - cost.get(end)! : undefined);
