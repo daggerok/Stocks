@@ -17,7 +17,7 @@
  * - a fiscal year starts the day after the previous one ends, so the fiscal year starts are the starts of the 52/53-week facts
  *   and the day after their ends; a quarter end belongs to the latest fiscal start before it, its number is the elapsed quarters
  * - a discrete quarter is the 3-month fact when the filing has one, else year-to-date minus the previous year-to-date
- *   (cash flow statements are cumulative); Q4 = fiscal year minus 9 months
+ *   (cash flow statements are cumulative); Q4 = fiscal year minus 9 months, also when the 10-K tags the year as its fourth quarter
  * - TTM of a flow = last fiscal year + current year-to-date - the same year-to-date a year earlier; balance lines at TTM are
  *   the last quarter; per-share values the same formula on the per-share facts, share counts those of the last quarter.
  *   Where that formula has no ground (no fiscal year right before this one, or a stub in the year so far) the TTM is the sum
@@ -63,6 +63,10 @@ export const ANNUAL_FORMS = ['10-K', '10-K/A', '10-KT', '20-F', '20-F/A', '40-F'
 export const TAXONOMIES = ['us-gaap', 'ifrs-full'];
 const ANNUAL = { min: 340, max: 380 };
 const QUARTER = { min: 70, max: 120 };
+/** nine months above this part of the year are not "nothing before the fourth quarter" (FieldReader.isFullYear) */
+const NINE_MONTHS_FLOOR = 0.01;
+/** per-share values are rounded to a cent each and divided by other share counts: nine months this small prove nothing */
+const PER_SHARE_NOISE = 0.05;
 /**
  * The `total` tag of a field (FieldDef) displaces a larger amount of another tag of the same filing only when it is at least this
  * share of that amount; a smaller one is a part or a scale error, and the largest amount wins as before (General Electric's 10-K
@@ -252,9 +256,27 @@ class FieldReader {
   cumFact(fy: FiscalYear, q: Quarter): Value | null {
     return pick(this.ending(q), (start) => near(start, fy.s, 3) && days(start, q.end) > 60 && days(start, q.end) <= ANNUAL.max);
   }
-  /** a 3-month fact ending at the quarter end and starting right after the previous quarter */
-  direct(q: Quarter): Value | null {
+  /** a 3-month fact ending at the quarter end and starting right after the previous quarter, as tagged */
+  private tagged(q: Quarter): Value | null {
     return pick(this.ending(q), (start) => near(start, q.start, 10) && days(start, q.end) >= QUARTER.min && days(start, q.end) <= QUARTER.max);
+  }
+  /** the 3-month fact of the quarter; a fourth quarter that carries the amount of the whole year is no quarter fact */
+  private direct(fy: FiscalYear, q: Quarter): Value | null {
+    const own = this.tagged(q);
+    return own && !this.isFullYear(fy, q, own) ? own : null;
+  }
+  /**
+   * Some 10-Ks tag the amount of the year a second time with the dates of the last three months (Tractor Supply 2025). The two
+   * can be equal only when the first nine months add up to nothing, so with nine months reported above that the fact is the year.
+   * Nine months nobody reports prove nothing: the fact stays
+   */
+  private isFullYear(fy: FiscalYear, q: Quarter, own: Value): boolean {
+    const third = fy.quarters[3];
+    if (q.n !== 4 || !third || own.val === 0 || (this.d.kind !== 'flow' && this.d.kind !== 'perShare')) return false;
+    if (this.year(fy)?.val !== own.val) return false;
+    const parts = [1, 2, 3].map((n) => { const p = fy.quarters[n]; return p ? this.tagged(p) : null; });
+    const nine = this.cumFact(fy, third)?.val ?? (parts.every((v) => v !== null) ? parts.reduce((s, v) => s + (v as Value).val, 0) : null);
+    return nine !== null && Math.abs(nine) > (this.d.kind === 'perShare' ? Math.max(PER_SHARE_NOISE, NINE_MONTHS_FLOOR * Math.abs(own.val)) : NINE_MONTHS_FLOOR * Math.abs(own.val));
   }
   /** the stub in front of the quarter as reported (FedEx tags its one-month transition period) */
   private stub(q: Quarter): Value | null {
@@ -270,7 +292,7 @@ class FieldReader {
     const reported = this.cumFact(fy, q);
     if (reported || this.d.kind !== 'flow') return reported;
     const before = this.cumAt(fy, n - 1);
-    const own = this.direct(q);
+    const own = this.direct(fy, q);
     const stub = this.stub(q);
     if (before && own && stub) return { val: before.val + stub.val + own.val, filed: maxFiled(before.filed, own.filed) };
     return this.cumBefore(fy, n + 1);
@@ -282,7 +304,7 @@ class FieldReader {
   private cumBefore(fy: FiscalYear, n: number): Value | null {
     const q = fy.quarters[n];
     if (!q || q.stub || n > 4) return null;
-    const own = this.direct(q);
+    const own = this.direct(fy, q);
     const through = own ? this.cumFact(fy, q) ?? this.cumBefore(fy, n + 1) : null;
     return own && through ? { val: through.val - own.val, filed: maxFiled(through.filed, own.filed) } : null;
   }
@@ -290,7 +312,7 @@ class FieldReader {
     const q = fy.quarters[n];
     if (!q) return null;
     if (this.d.kind === 'instant' || this.d.kind === 'perShareInstant') return this.instant(q);
-    const own = this.direct(q);
+    const own = this.direct(fy, q);
     if (own || this.d.kind !== 'flow') return own;
     const a = this.cumAt(fy, n);
     const b = this.cumAt(fy, n - 1);
