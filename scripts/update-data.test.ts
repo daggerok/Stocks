@@ -509,6 +509,7 @@ describe('pipeline', () => {
   let yahooRevenue = 0; // financialData.totalRevenue of the snapshot (0: not reported)
   let yahooPb = 0; // defaultKeyStatistics.priceToBook of the snapshot (0: not reported)
   let secScale = 1; // a tagging error that multiplies every SEC value
+  let failTtm = false; // the trailing series of Yahoo do not answer
   let foreignBbb = false; // BBB as a German 20-F filer in EUR (plan 1.3)
 
   // one series (close 50 + 0.05 i at candle i, every 3 days from 2020-01-02); a trimmed answer drops its first `skip` candles
@@ -539,6 +540,9 @@ describe('pipeline', () => {
       if (foreignBbb && url.includes('/BBB?')) {
         (body.quoteSummary.result[0].financialData as any).financialCurrency = 'EUR';
         (body.quoteSummary.result[0].assetProfile as any).country = 'Germany';
+        (body.quoteSummary.result[0].financialData as any).totalRevenue = { raw: 161_100_000 };
+        (body.quoteSummary.result[0].defaultKeyStatistics as any).forwardEps = { raw: 5.6 };
+        (body.quoteSummary.result[0].earningsTrend.trend[0] as any).earningsEstimate = { avg: { raw: 5 }, growth: { raw: 0.1 }, earningsCurrency: 'EUR' };
       }
       return json(body);
     }
@@ -548,6 +552,11 @@ describe('pipeline', () => {
       return json({ chart: { result: [{ meta: { currency: 'USD' }, timestamp, indicators: { quote: [{ close: timestamp.map(() => 1.1) }] } }] } });
     }
     if (url.includes('/v8/finance/chart/')) { chartUrls.push(url); return failChartFor && url.includes(`/${failChartFor}?`) ? new Response('boom', { status: 500 }) : json(chartPayload(url)); }
+    if (url.includes('fundamentals-timeseries') && url.includes('trailingNetIncome')) {
+      if (failTtm) return new Response('boom', { status: 500 });
+      const point = (type: string, value: number) => ({ meta: { type: [type] }, [type]: [{ asOfDate: '2022-12-31', currencyCode: 'EUR', reportedValue: { raw: value } }] });
+      return json({ timeseries: { result: [point('trailingOperatingRevenue', 160_000_000), point('trailingNetIncome', 24_000_000), point('trailingCapitalExpenditure', -4_000_000)] } });
+    }
     if (url.includes('fundamentals-timeseries')) return json({ timeseries: { result: [] } });
     if (url.includes('companyfacts') && failSecFor && url.includes(failSecFor)) return new Response('boom', { status: 500 });
     if (url.includes('companyfacts') && foreignBbb && url.includes('CIK0000000002')) return json(ifrsFacts());
@@ -573,6 +582,7 @@ describe('pipeline', () => {
     yahooPb = 0;
     secScale = 1;
     foreignBbb = false;
+    failTtm = false;
   });
   afterEach(async () => {
     globalThis.fetch = realFetch;
@@ -910,6 +920,20 @@ describe('pipeline', () => {
     expect([row.metrics.revenueGrowth, row.metrics.niGrowth3y, row.metrics.pePct5y]).toEqual([10, 10, null]); // EUR growth; no own-history P/E for an ADR
     const aaa = (await readIndex()).companies.find((c: any) => c.ticker === 'AAA');
     expect([aaa.metrics.pe, aaa.metrics.isAdr, aaa.metrics.ttmIsAnnual, aaa.fundamentalsBasis]).toEqual([15, null, true, FUNDAMENTALS_BASIS.sec]); // a US filer keeps Yahoo's P/E; the mock has no country
+  });
+
+  test('a foreign issuer: forward P/E and PEG from the EUR estimate, the last 12 months from Yahoo survive a failed request', async () => {
+    foreignBbb = true;
+    await run(controls());
+    const meta = async (t: string) => JSON.parse(await readText(`companies/${t}/meta.json`));
+    const first = await meta('BBB');
+    expect([first.metrics.forwardPe, first.metrics.peg, first.metrics.pegGrowthSource]).toEqual([Math.round((first.price / 5.5) * 100) / 100, Math.round((first.metrics.forwardPe / 10) * 100) / 100, 'next-year']);
+    expect(first.fundamentals.yahooTtm).toEqual({ end: '2022-12-31', currency: 'EUR', revenue: 161_100_000, netIncome: 24_000_000, capex: 4_000_000 });
+    const us = await meta('AAA');
+    expect([us.metrics.forwardPe, us.fundamentals.yahooTtm]).toEqual([12, undefined]); // a US filer keeps Yahoo's own multiple
+    failTtm = true;
+    await run(controls());
+    expect((await meta('BBB')).fundamentals.yahooTtm).toEqual(first.fundamentals.yahooTtm);
   });
 
   test('a failed source keeps the stock exactly as published', async () => {

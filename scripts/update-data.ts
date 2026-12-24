@@ -9,6 +9,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSyn
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
 import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withoutZeroMultiples, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
+import { foreignForwardPe, parseYahooTtm, YAHOO_TTM_TYPES, type YahooTtm } from './metrics/foreign';
 import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './metrics/own-history';
 import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from './metrics/compounder';
@@ -22,7 +23,7 @@ import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from '
 import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, latestFiled, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
 import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, unpackFacts, type StoredFiling } from './sec/filings';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
-import { fxPairs, fxPoints, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
+import { fxPairs, fxPoints, rateAt, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
 import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, ttmAccession, withClassShares } from './sec/shares';
 import { revenueTagsOf, TAGS } from './sec/tags';
 import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, type SignalsResult } from '../src/core/signals';
@@ -881,6 +882,8 @@ export type Snapshot = {
   freeCashflow: number | null; ebitda: number | null;
   totalRevenue?: number | null; // TTM revenue (financialData.totalRevenue): the scale check of the SEC layer
   estimates?: Estimates | null; // earningsTrend: EPS consensus, expected growth and revisions (plan 1.4)
+  epsCurrency?: string | null; // currency of the next year EPS estimate (earningsTrend +1y)
+  forwardEps?: number | null; // Yahoo's own conversion of that estimate, only used to confirm ours
 };
 
 export function parseSummary(payload: JsonRecord): Snapshot {
@@ -902,6 +905,7 @@ export function parseSummary(payload: JsonRecord): Snapshot {
     freeCashflow: numberOrNull(fd.freeCashflow), ebitda: numberOrNull(fd.ebitda),
     totalRevenue: numberOrNull(fd.totalRevenue),
     estimates: parseEstimates(r),
+    epsCurrency: trend?.earningsEstimate?.earningsCurrency ?? null, forwardEps: numberOrNull(ks.forwardEps),
   };
 }
 
@@ -919,6 +923,34 @@ async function fetchSummary(ticker: string, config: UpdaterConfig): Promise<Snap
     }
   }
   return null;
+}
+
+/** A price in USD and a report in another currency: Yahoo's own multiples mix the two */
+const mixesCurrencies = (s: Snapshot): boolean => s.currency === 'USD' && !!s.financialCurrency && s.financialCurrency !== 'USD';
+
+/** The forward P/E of such a company from the analysts' estimate at the market rate of `date`; a failed rate download keeps the published value */
+async function foreignForward(ticker: string, s: Snapshot, price: number, date: string, published: number | null, config: UpdaterConfig): Promise<number | null> {
+  const eps = s.estimates?.epsNextYear ?? null;
+  if (!s.epsCurrency || eps === null || eps <= 0) return null;
+  try {
+    const rate = s.epsCurrency === 'USD' ? 1 : rateAt((await fxSeries(s.epsCurrency, config)).points, date);
+    return foreignForwardPe(price, eps, rate, s.forwardEps ?? null);
+  } catch (error) {
+    note(`[ fx        ] ${ticker}: ${error instanceof Error ? error.message : String(error)} - keeping the published forward P/E`);
+    return published;
+  }
+}
+
+/** The last 12 months of an annual-only filer; a failed request keeps the published block, its age is judged by the reader */
+async function fetchYahooTtm(ticker: string, s: Snapshot, published: YahooTtm | null, config: UpdaterConfig): Promise<YahooTtm | null> {
+  const now = Math.floor(Date.now() / 1000);
+  const query = new URLSearchParams({ type: YAHOO_TTM_TYPES.join(','), period1: String(now - 2 * 366 * 86_400), period2: String(now + 86_400) });
+  try {
+    return parseYahooTtm(await fetchJson(`${YAHOO_TIMESERIES_URL}/${encodeURIComponent(ticker)}?${query}`, `[ yahoo ttm ] ${ticker}`, config, { 'User-Agent': BROWSER_UA }), s.totalRevenue, s.financialCurrency);
+  } catch (error) {
+    note(`[ yahoo ttm ] ${ticker}: ${error instanceof Error ? error.message : String(error)} - keeping the published amounts`);
+    return published;
+  }
 }
 
 /** Valuation multiples from the Yahoo snapshot; anything mixing a USD price with non-USD financials is dropped (ADRs). */
@@ -1543,6 +1575,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     const price = chart.price ?? last.close;
     const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date);
     const valuation = snapshot ? valuationMetrics(snapshot) : (prevMarket?.valuation ?? {});
+    if (snapshot && mixesCurrencies(snapshot)) valuation.forwardPe = await foreignForward(ticker, snapshot, price, last.date, numberOrNull(prevMarket?.valuation?.forwardPe), config);
     const range = closeRange52w(chart.days); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
     market = {
       price, asOfDate: last.date, valuation, returns: priceReturns(chart.days), dividends: div.metrics, annualDps: div.annual,
@@ -1560,6 +1593,9 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   const secLayer = sec ? (secStored as SecFundamentals) : null;
   // a USD filer's annual EPS from the split-restated SEC layer (N18); a foreign layer's rows are already built from it
   if (secLayer && !isForeignLayer(secLayer)) rows = restateAnnualEps(rows, secLayer);
+  // an annual-only filer: its last 12 months from Yahoo, kept apart from the SEC layer (compounders-scores reads them)
+  let yahooTtm: YahooTtm | null = prevMeta?.fundamentals?.yahooTtm ?? null;
+  if (snapshot && !keepPublished) yahooTtm = mixesCurrencies(snapshot) && secLayer?.ttmIsAnnual === true ? await fetchYahooTtm(ticker, snapshot, yahooTtm, config) : null;
   const fundamentals = fundamentalsMetrics(rows);
   const marketCap = numberOrNull(market.valuation?.marketCap);
   // foreign issuer: formulas that mix market cap (USD) with amounts read the USD layer, multiples go over market cap (plan 1.3)
@@ -1618,7 +1654,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   const meta = {
     schemaVersion: FEED_SCHEMA_VERSION, ...row,
     sources: { universe: SEC_TICKERS_URL, fundamentals: `${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, market: 'Yahoo Finance chart API', snapshot: 'Yahoo Finance quoteSummary' },
-    market, fundamentals: { asOf: rows[0]?.end ?? null, annual: rows, sec: secLayer, ...(usd ? { usd } : {}), ...secSources, checks }, history,
+    market, fundamentals: { asOf: rows[0]?.end ?? null, annual: rows, sec: secLayer, ...(usd ? { usd } : {}), ...(yahooTtm ? { yahooTtm } : {}), ...secSources, checks }, history,
   };
   changed = (await writeIfChanged(new URL('meta.json', dir), meta, metaText)) || changed;
   changed = (await pruneHistoryPages(dir, Array.isArray(history.pages) ? history.pages : [])) || changed;
