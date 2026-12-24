@@ -23,6 +23,7 @@ import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from '
 import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, latestFiled, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
 import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, unpackFacts, type StoredFiling } from './sec/filings';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
+import { HOME_LISTING, withHomeDividends } from './home-dividends';
 import { fxPairs, fxPoints, rateAt, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
 import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, ttmAccession, withClassShares } from './sec/shares';
 import { withWholeRevenue } from './sec/bank-revenue';
@@ -1526,6 +1527,13 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
       // nothing published to join: a `max` answer that starts more than 31 days after Yahoo's own first trade date is a truncated
       // one (M10 of the 2026-12-09 review, ACHV first published from 2026-11-11): a failed source, never a first publish
       throw new Error(`the Yahoo max chart starts ${chart.days[0].date}, more than 31 days after its first trade date ${chart.firstTradeDate}: a truncated answer, not published`);
+    }
+    const homeShare = HOME_LISTING[ticker];
+    if (homeShare) {
+      // a failed home chart is a failed source: the stock keeps its published state instead of a yield of 0
+      const range = new URLSearchParams({ period1: String(Math.floor(Date.now() / 1000) - 3 * 366 * 86_400), period2: String(period2), interval: '1d', events: 'div,split' });
+      const home = parseChart(await fetchJson(`${YAHOO_CHART_URL}/${encodeURIComponent(homeShare.symbol)}?${range}`, `[ dividends ] ${ticker} ${homeShare.symbol}`, config, { 'User-Agent': BROWSER_UA }));
+      chart = { ...chart, dividends: withHomeDividends(chart, home, await fxSeries(homeShare.currency, config)) };
     }
   }
 
