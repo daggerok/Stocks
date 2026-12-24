@@ -89,7 +89,7 @@ export const ru: Record<string, string> = {
   'screener.funnel.empty': 'здесь пусто',
   'screener.funnel.off': 'выкл',
   'screener.skippedFor': 'пропуск для: {types}',
-  'screener.skippedFor.tip': 'Метрика не подходит к этим типам бизнеса, поэтому их строки пропускают условие, а не проваливают его (Guide: Отрасли)',
+  'screener.skippedFor.tip': 'Метрика не подходит к этим типам бизнеса, поэтому их строки пропускают условие, а не проваливают его; строка, у которой не осталось ни одного условия для проверки, не подходит (Guide: Отрасли)',
   'screener.notInFeed': 'пока нет в фиде',
   'screener.save': 'Сохранить',
   'screener.share': 'Скопировать ссылку',

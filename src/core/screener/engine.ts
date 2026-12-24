@@ -4,7 +4,8 @@
  * gives every row PASS, FAIL or SKIP; a preset combines its conditions ("all" or the soft "N of M"), reports the funnel and
  * the metrics that are not in the feed yet. Rules: null is never 0; a relative scope reads the share of the group (rows with
  * a value) that is strictly lower, 0-100; a group with fewer than MIN_GROUP values behaves as missing; a condition on a metric
- * that does not apply to the row type (quickRatio for an ETF) is skipped; a row of a type the preset does not apply to fails;
+ * that does not apply to the row type (quickRatio for an ETF) is skipped; a row of a type the preset does not apply to fails, and so
+ * does a row left with no condition to check when one of them does not apply to its business type (P/E of a REIT);
  * the peers scope of a ticker without a peer group compares it with its industry (plan stage 6); the benchmark scope compares a
  * row's value minus the value of a named ticker of the universe (benchmark plan 4.1)
  */
@@ -234,6 +235,8 @@ export function evaluatePreset(universe: Universe, preset: Preset): PresetResult
     for (let k = m - 1; k >= 0; k -= 1) applicableAfter[k][i] = applicableAfter[k + 1][i] + (results[k].states[i] === SKIP ? 0 : 1);
     const applicable = applicableAfter[0][i];
     needed[i] = preset.match === 'all' ? applicable : Math.min(preset.match, applicable);
+    // nothing left to check because of the business type: nothing shows the row matches, so it does not (ST-18)
+    if (applicable === 0 && conditions.some((c) => isNotApplicable(rows[i].metrics.businessType as string, c.metric))) needed[i] = 1;
   }
   const passedSoFar = new Int32Array(n);
   const funnel: FunnelStep[] = [];

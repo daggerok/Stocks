@@ -286,3 +286,34 @@ describe('rows', () => {
     expect(PASS).toBe(1);
   });
 });
+
+describe('nothing to check for the business type (ST-18)', () => {
+  const rows = [
+    stockRow({ ticker: 'DLR', industry: 'REIT - Specialty', metrics: { forwardPe: 57.25 } }),
+    stockRow({ ticker: 'JPM', industry: 'Banks - Diversified', metrics: { debtToEquity: 9, netDebtToEbitda: 9 } }),
+    stockRow({ ticker: 'KO', industry: 'Beverages - Non-Alcoholic', metrics: { forwardPe: 10, debtToEquity: 3 } }),
+  ];
+  const cheap = { ...preset([{ metric: 'forwardPe', op: '<=', value: 20 }]), id: 'cheap' };
+  const debt = { ...preset([{ metric: 'debtToEquity', op: '>', value: 2 }, { metric: 'netDebtToEbitda', op: '>', value: 3 }], 1), id: 'debt' };
+
+  test('a REIT is not cheap by P/E and a bank has no high debt', () => {
+    const u = createUniverse(rows);
+    const c = evaluatePreset(u, cheap);
+    expect(tickersOf(u, c.pass)).toEqual(['KO']);
+    expect(c.funnel.map((f) => f.left)).toEqual([1]);
+    const d = evaluatePreset(u, debt);
+    expect(tickersOf(u, d.pass)).toEqual(['KO']);
+    expect(d.funnel.map((f) => f.left)).toEqual([2, 1]); // DLR can still pass by the second condition after the first
+  });
+
+  test('NOT of a screen keeps the rows it could not check', () => {
+    const u = createUniverse(rows);
+    expect(tickersOf(u, evaluateExpression(u, { not: 'debt' }, { debt }))).toEqual(['DLR', 'JPM']);
+  });
+
+  test('a missing value set to skip still passes (No dilution)', () => {
+    const u = createUniverse([stockRow({ ticker: 'JPM', industry: 'Banks - Diversified', metrics: { dilutionOkSector: null } }), stockRow({ ticker: 'KO', metrics: { dilutionOkSector: true } })]);
+    const r = evaluatePreset(u, preset([{ metric: 'dilutionOkSector', op: '=', value: true, missing: 'skip' }]));
+    expect(tickersOf(u, r.pass)).toEqual(['JPM', 'KO']);
+  });
+});
