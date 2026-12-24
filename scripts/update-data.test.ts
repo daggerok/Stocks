@@ -213,6 +213,15 @@ describe('parsing', () => {
     expect([row.netIncome, row.revenue, row.cash]).toEqual([1620000, 103800000, 159613000]);
   });
 
+  test('XBRL: the latest years stay when the revenue tag stops (BFH net of interest, LHX unknown tag)', () => {
+    const facts = (tags: Record<string, number[]>) => ({ facts: { 'us-gaap': Object.fromEntries(Object.entries(tags).map(([tag, years]) =>
+      [tag, { units: { USD: years.map((y) => ({ start: `${y}-01-01`, end: `${y}-12-31`, val: y, form: '10-K', filed: `${y + 1}-02-20` })) } }])) } });
+    const bfh = buildAnnualRows(facts({ Revenues: [2020], RevenuesNetOfInterestExpense: [2024, 2025], NetIncomeLoss: [2020, 2024, 2025] }));
+    expect(bfh.map((r) => [r.end, r.revenue])).toEqual([['2025-12-31', 2025], ['2024-12-31', 2024], ['2020-12-31', 2020]]);
+    const lhx = buildAnnualRows(facts({ Revenues: [2024], NetIncomeLoss: [2024, 2025] }));
+    expect(lhx.map((r) => [r.end, r.revenue, r.netIncome])).toEqual([['2025-12-31', null, 2025], ['2024-12-31', 2024, 2024]]);
+  });
+
   test('XBRL: annual 10-K facts only, tags merged across eras, D&A fallback, derived EBITDA and FCF', () => {
     const facts = syntheticFacts();
     facts.facts['us-gaap'].SalesRevenueNet.units.USD.push({ start: '2026-01-01', end: '2026-03-31', val: 1, form: '10-Q', filed: '2026-04-30' });
