@@ -32,6 +32,13 @@ describe('a quarter tagged with the dates of the year', () => {
   test('a restated year stays, whatever its size', () => {
     [40, 95].forEach((val) => { const facts = doc({ Revenues: [quarter(2025, 21), year(2025, 100), late(val)] }); expect(withoutMisdatedQuarters(facts)).toBe(facts); });
   });
+  test('a restated year that an 8-K repeats stays, also when a later 10-Q gives it to a quarter', () => {
+    const rows = [year(2025, 100), late(95), row('2025-01-01', '2025-12-31', 95, '8-K', '2026-08-31'), row('2026-01-01', '2026-03-31', 95, '10-Q', '2026-10-29')];
+    const facts = doc({ Revenues: rows });
+    expect(withoutMisdatedQuarters(facts)).toBe(facts);
+    // without the 8-K nothing speaks for the amount
+    expect(withoutMisdatedQuarters(doc({ Revenues: [rows[0], rows[1], rows[3]] })).facts['us-gaap'].Revenues.units.USD).toEqual([rows[0], rows[3]]);
+  });
   test('an amount of a quarter of another time is chance', () => {
     const facts = doc({ Revenues: [quarter(2019, 95), year(2025, 100), late(95)] });
     expect(withoutMisdatedQuarters(facts)).toBe(facts);
