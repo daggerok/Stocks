@@ -10,6 +10,7 @@
  *   up to 3% off the reported total of Barclays, so nothing is made up
  * - ifrs-full insurer: a Revenue below the insurance revenue of the same period is one line of it (Manulife since 2022), not a total
  */
+import { EXCISE_TAG, netOfExcise } from './excise-revenue';
 import { SEC_FIELDS } from './tags';
 
 type Row = { start?: string; end?: string; val?: number; form?: string; filed?: string; accn?: string };
@@ -22,7 +23,7 @@ const IFRS_NET_INTEREST = 'InterestRevenueExpense';
 const IFRS_INSURANCE = 'InsuranceRevenue';
 const IFRS_TOTAL = 'Revenue';
 /** the lines this file reads beside the revenue tags (scripts/sec/filings.ts keeps them of a report it reads itself) */
-export const WHOLE_REVENUE_TAGS: Record<string, string[]> = { 'us-gaap': [NET_INTEREST, NONINTEREST], 'ifrs-full': [IFRS_NET_INTEREST, IFRS_INSURANCE] };
+export const WHOLE_REVENUE_TAGS: Record<string, string[]> = { 'us-gaap': [NET_INTEREST, NONINTEREST, EXCISE_TAG], 'ifrs-full': [IFRS_NET_INTEREST, IFRS_INSURANCE] };
 /** a tagged revenue below this part of the two lines together is a part of the revenue, not another definition of it */
 export const PART_OF_REVENUE = 0.9;
 
@@ -83,7 +84,7 @@ function ifrs(tags: Json): Json {
 export function withWholeRevenue(facts: Json): Json {
   const us = facts?.facts?.['us-gaap'];
   const foreign = facts?.facts?.['ifrs-full'];
-  const nextUs = us ? usBank(us) : us;
+  const nextUs = us ? usBank(netOfExcise(us)) : us; // sales with excise taxes: excise-revenue.ts
   const nextForeign = foreign ? ifrs(foreign) : foreign;
   if (nextUs === us && nextForeign === foreign) return facts;
   return { ...facts, facts: { ...facts.facts, ...(us ? { 'us-gaap': nextUs } : {}), ...(foreign ? { 'ifrs-full': nextForeign } : {}) } };
