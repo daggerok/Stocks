@@ -32,12 +32,18 @@ function series(value: unknown): SecSeries | null {
   return s && Array.isArray(s.end) && Array.isArray(s.netIncome) ? { end: s.end, period: s.period, filed: s.filed, netIncome: s.netIncome, sharesDiluted: s.sharesDiluted } : null;
 }
 
-/** One company of the feed (`companies/<T>/meta.json` and its history pages); null when it is not in the feed */
+const noIncome = (s: SecSeries | null): SecSeries | null => (s ? { ...s, netIncome: s.end.map(() => null) } : null);
+
+/**
+ * One company of the feed (`companies/<T>/meta.json` and its history pages); null when it is not in the feed. The market cap is in
+ * dollars, so a layer reported in another currency gives no amounts of its own: the fiscal years come from `fundamentals.usd` (it has
+ * no quarters), without it the company has no past earnings. Its quarters stay for the share counts only
+ */
 export function readCompany(apiRoot: string, ticker: string): SectorCompany | null {
   const dir = join(apiRoot, 'companies', ticker);
   const metaFile = join(dir, 'meta.json');
   if (!existsSync(metaFile)) return null;
-  const meta = readJson(metaFile) as { cik?: unknown; asOfDate?: unknown; metrics?: Record<string, unknown>; fundamentals?: { annual?: unknown; sec?: { quarters?: unknown; fy?: unknown; priceBasis?: SectorCompany['priceBasis'] } } };
+  const meta = readJson(metaFile) as { cik?: unknown; asOfDate?: unknown; metrics?: Record<string, unknown>; fundamentals?: { annual?: unknown; sec?: { currency?: unknown; quarters?: unknown; fy?: unknown; priceBasis?: SectorCompany['priceBasis'] }; usd?: { fy?: unknown } | null } };
   const closes: Close[] = [];
   for (let n = 1; existsSync(join(dir, 'history', page(n))); n++) {
     const doc = readJson(join(dir, 'history', page(n))) as { rows?: Array<{ Date?: string; Close?: string }> };
@@ -50,6 +56,8 @@ export function readCompany(apiRoot: string, ticker: string): SectorCompany | nu
   const metrics = meta.metrics ?? {};
   const sec = meta.fundamentals && meta.fundamentals.sec ? meta.fundamentals.sec : {};
   const annual = meta.fundamentals && Array.isArray(meta.fundamentals.annual) ? (meta.fundamentals.annual as AnnualRow[]) : [];
+  const foreign = typeof sec.currency === 'string' && sec.currency !== 'USD';
+  const usdFy = foreign ? series(meta.fundamentals?.usd?.fy) : null;
   return {
     ticker,
     cik: num(meta.cik),
@@ -57,9 +65,9 @@ export function readCompany(apiRoot: string, ticker: string): SectorCompany | nu
     cap: num(metrics.marketCap),
     pe: num(metrics.pe),
     forwardPe: num(metrics.forwardPe),
-    quarters: series(sec.quarters),
-    fy: series(sec.fy),
-    annual: annual.map((r) => ({ end: r.end, netIncome: num(r.netIncome), eps: num(r.eps) })),
+    quarters: foreign ? noIncome(series(sec.quarters)) : series(sec.quarters),
+    fy: foreign ? usdFy ?? noIncome(series(sec.fy)) : series(sec.fy),
+    annual: foreign ? [] : annual.map((r) => ({ end: r.end, netIncome: num(r.netIncome), eps: num(r.eps) })),
     closes,
     ...(Array.isArray(sec.priceBasis) ? { priceBasis: sec.priceBasis } : {}),
   };
