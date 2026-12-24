@@ -4,7 +4,8 @@
  * fiscal year: the 10-Q of Colony Bankcorp (CBAN) of 2026-05-08 tags the first quarter of 2025 as 2025-01-01 to 2025-12-31, a
  * net income of 6.6M where the 10-K has 28.3M. The latest filing of a period wins (latestFiled), so the quarter replaced the year.
  * Such a row is dropped before anything is read. It is proven by two facts, a restated year has neither:
- * - an annual report carries the same period of the same tag, and none of them has this amount
+ * - an annual report carries the same period of the same tag, and no filing but a 10-Q or 6-K has this amount for it (Stagwell,
+ *   STGW: an 8-K of 2020-08-31 repeats the restated 2017 of the 10-Q, there the quarter of a later 10-Q is the wrong row)
  * - the amount is the one of a quarter of the same tag that starts in that year or later and ends before the filing
  * Share counts stay: the average of a quarter may be the one of the year, and after a split the later filing is the right one
  */
@@ -20,10 +21,10 @@ const isQuarter = (r: Row): boolean => { const d = daysOf(r); return d >= 70 && 
 /** the rows of one tag in one unit without the misdated quarters; the same array when there are none */
 function cleaned(rows: Row[]): Row[] {
   const years = rows.filter((r) => isYear(r) && typeof r.val === 'number' && r.val !== 0);
-  const annual = years.filter((r) => ANNUAL_FORM.test(String(r.form)));
-  const suspects = years.filter((r) => INTERIM_FORM.test(String(r.form)) && annual.length > 0).filter((r) => {
-    const same = annual.filter((a) => a.start === r.start && a.end === r.end);
-    return same.length > 0 && same.every((a) => a.val !== r.val);
+  const settled = years.filter((r) => !INTERIM_FORM.test(String(r.form)));
+  const suspects = years.filter((r) => INTERIM_FORM.test(String(r.form)) && settled.length > 0).filter((r) => {
+    const same = settled.filter((a) => a.start === r.start && a.end === r.end);
+    return same.some((a) => ANNUAL_FORM.test(String(a.form))) && same.every((a) => a.val !== r.val);
   });
   if (!suspects.length) return rows;
   const quarters = rows.filter(isQuarter);
