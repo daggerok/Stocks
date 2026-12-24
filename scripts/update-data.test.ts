@@ -201,6 +201,18 @@ describe('parsing', () => {
     expect(resolveWatchlist(['BRKB'], [])).toEqual(new Set(['BRK-B'])); // TICKER_ALIASES is the default
   });
 
+  test('XBRL: a 10-K with a scale error does not replace the annual values of two earlier ones (INVE, IPAR), a restatement does', () => {
+    const year = { start: '2021-01-01', end: '2021-12-31' };
+    const rows = (vals: number[], period: { start?: string; end: string }) => ({ units: { USD: vals.map((val, i) => ({ ...period, val, form: i === 3 ? '10-K/A' : '10-K', filed: `202${i + 2}-03-01` })) } });
+    const facts = { facts: { 'us-gaap': {
+      NetIncomeLoss: rows([1620000, 1620000, 1620000, 1620000000000], year),
+      Revenues: rows([103769000, 103769000, 103800000], year),
+      CashAndCashEquivalentsAtCarryingValue: rows([159613000, 159613000, 159613000000], { end: '2021-12-31' }),
+    } } };
+    const row = buildAnnualRows(facts)[0];
+    expect([row.netIncome, row.revenue, row.cash]).toEqual([1620000, 103800000, 159613000]);
+  });
+
   test('XBRL: annual 10-K facts only, tags merged across eras, D&A fallback, derived EBITDA and FCF', () => {
     const facts = syntheticFacts();
     facts.facts['us-gaap'].SalesRevenueNet.units.USD.push({ start: '2026-01-01', end: '2026-03-31', val: 1, form: '10-Q', filed: '2026-04-30' });

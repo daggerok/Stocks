@@ -19,7 +19,7 @@ import { publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splic
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
 import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from './logos/logos';
-import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
+import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, latestFiled, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
 import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, unpackFacts, type StoredFiling } from './sec/filings';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
 import { fxPairs, fxPoints, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
@@ -433,27 +433,29 @@ function factList(facts: JsonRecord, tag: string, unit: string): Fact[] {
   return Array.isArray(node?.units?.[unit]) ? node.units[unit] : [];
 }
 
-/** One value per fiscal period end: annual 10-K facts only, the latest filing wins, earlier tags in `tags` win over later ones (`largest`: the total among a total and its parts). */
+/** One value per fiscal period end: annual 10-K facts only, the latest filing wins unless it is a scale error (latestFiled), earlier tags in `tags` win over later ones (`largest`: the total among a total and its parts). */
 export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | 'instant', unit = 'USD', largest = false): Series {
   const out: Series = new Map();
   const filedOf = new Map<string, string>();
   for (const tag of tags) {
-    const best = new Map<string, Fact>();
-    for (const fact of factList(facts, tag, unit)) {
+    const byEnd = new Map<string, Fact[]>();
+    const all = factList(facts, tag, unit);
+    for (const fact of all) {
       if (!ANNUAL_FORMS.has(String(fact.form)) || !Number.isFinite(fact.val) || !fact.end) continue;
       if (kind === 'flow') {
         if (!fact.start) continue;
         const days = dayDiff(fact.end, fact.start);
         if (days < 340 || days > 380) continue;
       } else if (fact.start) continue;
-      const seen = best.get(fact.end);
-      if (!seen || String(fact.filed) >= String(seen.filed)) best.set(fact.end, fact);
+      const list = byEnd.get(fact.end);
+      if (list) list.push(fact); else byEnd.set(fact.end, [fact]);
     }
-    best.forEach((fact, end) => {
-      const filed = String(fact.filed ?? '');
+    byEnd.forEach((list, end) => {
+      const val = latestFiled(list, unit, all).val;
+      const filed = list.reduce((latest, f) => (String(f.filed ?? '') > latest ? String(f.filed) : latest), '');
       const seen = filedOf.get(end);
       // largest: the same rule as the SEC layer (tags.ts FieldDef): the latest filing, and inside one filing the largest amount
-      if (seen === undefined || (largest && (filed > seen || (filed === seen && Math.abs(fact.val) > Math.abs(out.get(end) as number))))) { out.set(end, fact.val); filedOf.set(end, filed); }
+      if (seen === undefined || (largest && (filed > seen || (filed === seen && Math.abs(val) > Math.abs(out.get(end) as number))))) { out.set(end, val); filedOf.set(end, filed); }
     });
   }
   return out;

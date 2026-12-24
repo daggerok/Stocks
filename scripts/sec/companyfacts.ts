@@ -7,6 +7,8 @@
  *   `us-gaap`, then `ifrs-full` (plan 1.3): inside one taxonomy the first tag of a field with a value wins; a period present in
  *   both taxonomies takes the value of the latest `filed` (owner answer N27: Toyota's IFRS restatement of FY2020, filed with the
  *   first IFRS 20-F, wins over the earlier US GAAP value), a tie keeps us-gaap
+ * - an amount 1000 or 1000000 times off the ones of two or more earlier filings of the same period, and further than they are from
+ *   the usual size of its tag, is a scale error of that filing and does not replace them (latestFiled)
  * - the reporting currency is the majority monetary unit of the revenue, net income and assets facts of the latest annual filing
  *   (TSM tags TWD and a USD convenience translation of one year: TWD wins); every amount is read in that unit only, per-share
  *   values in <currency>/shares. Conversion to USD is scripts/sec/fx.ts, growth and margins stay in the reporting currency
@@ -124,6 +126,50 @@ function tagFacts(facts: Json, taxonomy: string, tag: string, unit: string, spli
   return out;
 }
 
+/** How many times one filing mistypes an amount: thousands or millions applied twice, or not at all */
+const FILING_SCALES = [1e3, 1e6];
+/** two amounts are a scale apart within this part: rounding only, a restatement of BANC is 1009 times the old amount by chance */
+const FILING_SCALE_TOLERANCE = 0.001;
+/** a filing is only overruled by this many earlier filings of the same period */
+const FILING_SCALE_WITNESSES = 2;
+
+/** true when one amount is 1000 or 1000000 times the other */
+function scaleApart(a: number, b: number): boolean {
+  const ratio = Math.abs(a) > Math.abs(b) ? a / b : b / a;
+  return FILING_SCALES.some((scale) => Math.abs(ratio / scale - 1) <= FILING_SCALE_TOLERANCE);
+}
+
+/** The usual size of a tag: the median of its amounts, without signs and zeros (0: no amounts) */
+export function usualSize(facts: Array<{ val: number }>): number {
+  const sizes = facts.map((f) => Math.abs(f.val)).filter((v) => v > 0 && Number.isFinite(v)).sort((a, b) => a - b);
+  return sizes.length ? sizes[Math.floor(sizes.length / 2)] : 0;
+}
+
+/**
+ * The value of one period of one tag among its facts: the latest filed (of one filing the last listed), except a scale error.
+ * That is a value 1000 or 1000000 times off the one of at least FILING_SCALE_WITNESSES earlier filings, when more filings say so
+ * than repeat the value and theirs is nearer to the usual size of the tag (`ofTag`: its facts of every period), both over all
+ * filings and over the later ones, when there are any: a filer can mistype a tag for years before correcting it (the lease cost of
+ * CDE) or go on mistyping it (the goodwill of BGSF), and in doubt the latest filing stays. Then the latest of their values counts: the INVE 10-K/A of 2024-04-29 tags the net income of 2021 a million times too large, three 10-Ks
+ * before it agree. The size tells an error from its correction: three 10-Qs of BGSF tag its assets as 178517, the next 10-K as
+ * 178517000, and the 10-K is right.
+ * Amounts only: share counts and per-share values also move by a scale in a reverse split (counts: see withShareScale)
+ */
+export function latestFiled<T extends { val: number; filed?: string }>(facts: T[], unit: string, ofTag: Array<{ val: number; filed?: string }>): T {
+  const filedOf = (f: { filed?: string }) => String(f.filed ?? '');
+  const last = (list: T[]) => list.reduce((best, f) => (filedOf(f) >= filedOf(best) ? f : best));
+  const latest = last(facts);
+  if (facts.length <= FILING_SCALE_WITNESSES || /shares$/.test(unit)) return latest;
+  const filings = (list: T[]) => new Set(list.map(filedOf)).size;
+  const against = facts.filter((f) => filedOf(f) < filedOf(latest) && scaleApart(f.val, latest.val));
+  if (filings(against) < FILING_SCALE_WITNESSES || filings(against) <= filings(facts.filter((f) => f.val === latest.val))) return latest;
+  const earlier = last(against);
+  const later = ofTag.filter((f) => filedOf(f) > filedOf(latest));
+  const off = (f: T, usual: number) => Math.abs(Math.log(Math.abs(f.val) / usual));
+  const sizes = [usualSize(ofTag), usualSize(later)].filter((usual) => usual > 0);
+  return sizes.every((usual) => off(earlier, usual) < off(latest, usual)) ? earlier : latest;
+}
+
 /** A tag of one taxonomy */
 export type TagSource = { taxonomy: string; tag: string };
 /** The us-gaap tags of a field first, then its ifrs-full synonyms, limited to the taxonomies read */
@@ -185,12 +231,18 @@ function taxonomySeries(facts: Json, sources: TagSource[], unit: string, splits:
     const tag = sources[t].tag;
     const ownDur = new Map<string, Value>();
     const ownInst = new Map<string, Value>();
-    for (const f of tagFacts(facts, sources[t].taxonomy, sources[t].tag, unit, splits)) {
-      const map = f.start ? ownDur : ownInst;
+    const byPeriod = new Map<string, Fact[]>();
+    const all = tagFacts(facts, sources[t].taxonomy, sources[t].tag, unit, splits);
+    for (const f of all) {
       const key = f.start ? `${f.start}|${f.end}` : f.end;
-      const seen = map.get(key);
-      if (!seen || f.filed >= seen.filed) map.set(key, { val: abs ? Math.abs(f.val) : f.val, filed: f.filed, annual: f.annual || !!seen?.annual });
+      const list = byPeriod.get(key);
+      if (list) list.push(f); else byPeriod.set(key, [f]);
     }
+    // `filed` stays the latest filing of the period, also when its value is a scale error: across tags the order of the filings counts
+    byPeriod.forEach((list, key) => {
+      const val = latestFiled(list, unit, all).val;
+      (list[0].start ? ownDur : ownInst).set(key, { val: abs ? Math.abs(val) : val, filed: list.reduce((m, f) => maxFiled(m, f.filed), ''), annual: list.some((f) => f.annual) });
+    });
     if (ownDur.size || ownInst.size) any = true;
     const wins = (v: Value, seen: Value | undefined, seenTag: string | undefined) => {
       if (!seen) return true;
