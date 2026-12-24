@@ -570,12 +570,13 @@ describe('sec companyfacts: share counts typed in millions or thousands', () => 
     expect(sec.ttm.sharesDiluted).toBe(711000000);
   });
 
-  test('shareScale: 1000000 or 1000 when |net income / EPS| is that many times the count, else 1', () => {
+  test('shareScale: how many times |net income / EPS| is the count, null when the EPS cannot tell', () => {
     expect(shareScale(8000000000, 11.25, 711)).toBe(1e6);
     expect(shareScale(-24615000, -2.47, 9961)).toBe(1e3);
     expect(shareScale(8000000000, 11.25, 711100000)).toBe(1);
-    expect(shareScale(8000000000, 11.25, 7111)).toBe(1); // 100 times off: no scale a filer types in
-    expect([shareScale(null, 11.25, 711), shareScale(8000000000, null, 711), shareScale(0, 11.25, 711), shareScale(8000000000, 0, 711), shareScale(8000000000, 11.25, null)]).toEqual([1, 1, 1, 1, 1]);
+    expect(shareScale(14125000, 3.95, 3587229000)).toBe(1e-3);
+    expect(shareScale(8000000000, 11.25, 7111)).toBe(null); // 100 times off: no scale a filer types in
+    expect([shareScale(null, 11.25, 711), shareScale(8000000000, null, 711), shareScale(0, 11.25, 711), shareScale(8000000000, 0, 711), shareScale(8000000000, 11.25, null)]).toEqual([null, null, null, null, null]);
   });
 
   test('withShareScale: quarters in thousands, a TTM without its own EPS takes the scale of its quarter, a second pass changes nothing', () => {
@@ -591,5 +592,58 @@ describe('sec companyfacts: share counts typed in millions or thousands', () => 
     expect(out.ttm.sharesDiluted).toBe(35209000);
     expect(withShareScale(out)).toBe(out);
     expect(column(layer.quarters, 'sharesDiluted')).toEqual([35209, 9961, null]); // the input is not changed
+  });
+
+  type Row = [end: string, netIncome: number | null, eps: number | null, shares: number | null];
+  /** a layer with these quarters (newest first), its TTM count copied from the newest quarter */
+  const quartersOf = (rows: Row[], ttm: { netIncome: number; epsDiluted: number | null } = { netIncome: 0, epsDiluted: null }): SecFundamentals => ({
+    currency: 'USD', units: {}, checks: { balance: null, grossProfit: null, quarterSum: null }, fy: { end: [] },
+    quarters: { end: rows.map((r) => r[0]), netIncome: rows.map((r) => r[1]), epsDiluted: rows.map((r) => r[2]), sharesDiluted: rows.map((r) => r[3]) },
+    ttm: { end: rows[0][0], ...ttm, sharesDiluted: rows[0][3] },
+  } as unknown as SecFundamentals);
+  const counts = (sec: SecFundamentals) => column(withShareScale(sec).quarters, 'sharesDiluted');
+
+  test('withShareScale: a count 1000 times too many goes down by its EPS, the TTM with it (F&M Bank)', () => {
+    const sec = quartersOf([
+      ['2026-09-30', 2643000, 0.74, 3587229000], ['2026-06-30', 5369000, 1.5, 3584485000], ['2025-12-31', 2888000, null, null],
+      ['2024-09-30', 792000, 0.23, 3519182], ['2024-06-30', 3015000, 0.86, 3517122],
+    ], { netIncome: 14125000, epsDiluted: 3.95 });
+    const out = withShareScale(sec);
+    expect(column(out.quarters, 'sharesDiluted')).toEqual([3587229, 3584485, null, 3519182, 3517122]);
+    expect(out.ttm.sharesDiluted).toBe(3587229);
+    expect(withShareScale(out)).toBe(out);
+  });
+
+  test('withShareScale: without an EPS the proven counts next to it decide (Horace Mann)', () => {
+    expect(counts(quartersOf([['2018-03-31', 16000000, 0.38, 41600000], ['2017-09-30', 26551000, null, 41575000000], ['2017-03-31', 15318000, 0.37, 41342000]]))).toEqual([41600000, 41575000, 41342000]);
+    // nobody proves a count within 400 days: it stays
+    expect(counts(quartersOf([['2020-03-31', 16000000, null, 41600000000], ['2017-03-31', 15318000, 0.37, 41342000]]))).toEqual([41600000000, 41342000]);
+  });
+
+  test('withShareScale: a count and an EPS mistyped together are restated by the nearby counts, the TTM too (Taboola)', () => {
+    const sec = quartersOf([
+      ['2026-09-30', 18365000, 60, 285802613000], ['2026-06-30', 4317000, 0.01, 291392907000], ['2026-03-31', 59066000, 0.2, 288764244], ['2025-03-31', -8750000, -0.03, 341960999],
+    ], { netIncome: 131883000, epsDiluted: 300.13 });
+    expect(counts(sec)).toEqual([285802613, 291392907, 288764244, 341960999]);
+    expect(withShareScale(sec).ttm.sharesDiluted).toBe(285802613);
+  });
+
+  test('withShareScale: a right count next to a mistyped EPS or net income stays (BioCryst)', () => {
+    const rows: Row[] = [['2020-06-30', -30000000, -0.2, 150000000], ['2019-12-31', -108900000, -940, 115600000], ['2019-06-30', -33000000, -0.3, 110100000]];
+    expect(withShareScale(quartersOf(rows))).toEqual(quartersOf(rows));
+    const bank: Row[] = [['2021-06-30', 3220000, 0.93, 3413305], ['2021-03-31', 3801, 1.11, 3433192], ['2020-09-30', 2206000, 0.65, 3404378]];
+    expect(withShareScale(quartersOf(bank))).toEqual(quartersOf(bank));
+  });
+
+  test('withShareScale: a real split, a share class, an IPO and a wiped out company keep their counts', () => {
+    const same = (rows: Row[]) => { const sec = quartersOf(rows); expect(withShareScale(sec)).toBe(sec); };
+    // 50 for 1, not restated by the caller
+    same([['2024-06-30', 1300000000, 0.95, 1370000000], ['2024-03-31', 350000000, null, 1370000000], ['2023-12-31', 280000000, 10.2, 27400000]]);
+    // a small class next to the count of the company, no EPS anywhere (Molson Coors A)
+    same([['2026-06-30', 400000000, null, 2563000], ['2026-03-31', 380000000, null, 2563034], ['2025-12-31', 300000000, null, 213000000]]);
+    // founders' shares before the listing
+    same([['2021-06-30', -9000000, -0.09, 100000000], ['2021-03-31', -8000000, -0.08, 100000000], ['2020-12-31', -500000, null, 100000]]);
+    // the EPS fits no scale but is nearer to the reported count than to the restated one
+    same([['2025-12-31', -30074000, -3376, 2922], ['2024-12-31', -69005000, -8317392, 6], ['2023-12-31', -98501000, -12380952, 6]]);
   });
 });
