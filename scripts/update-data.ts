@@ -155,6 +155,10 @@ const SCRIPTS_DIR = new URL(`${pathToFileURL(__dirname).href}/`);
 const CONFIG_FILE_URL = new URL('./update-data.config.json', SCRIPTS_DIR);
 let API_ROOT = new URL('../api/stocks/', SCRIPTS_DIR);
 export function useApiRoot(root: URL): URL { const previous = API_ROOT; API_ROOT = root; return previous; }
+
+/** Tickers the owner published from TradingView (`update-data.sh --tradingview --publish` of investments): `{version: 1, tickers: {AAPL: <ISO time>}}` */
+export const HOLD_FILE = 'tradingview.json';
+export const HOLD_MS = 60 * 60_000;
 const indexFile = () => new URL('index.json', API_ROOT);
 const stateFile = () => new URL('update-state.json', API_ROOT);
 const signalsFile = () => new URL(SIGNALS_FILE, API_ROOT);
@@ -1082,6 +1086,13 @@ async function writeIfChanged(file: URL, value: unknown, format: (value: unknown
   return true;
 }
 
+/** The tickers stamped under HOLD_MS ago (a clock up to 5 minutes ahead is fine); no or an unreadable file is none. */
+export async function heldTickers(now: Date = new Date()): Promise<Set<string>> {
+  const stamps = (await readJson(new URL(HOLD_FILE, API_ROOT)).catch(() => null))?.tickers;
+  const young = (stamp: unknown): boolean => { const age = now.getTime() - Date.parse(String(stamp)); return age >= -5 * 60_000 && age < HOLD_MS; };
+  return new Set(Object.entries((stamps ?? {}) as JsonRecord).filter(([, stamp]) => young(stamp)).map(([ticker]) => ticker));
+}
+
 async function readJson(file: URL): Promise<JsonRecord | null> {
   try { return JSON.parse(await readFile(file, 'utf8')) as JsonRecord; } catch { return null; }
 }
@@ -1947,6 +1958,9 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
   // the candles (pattern candles-feed): optional the same way
   const candlesJson = await fetchFeedFile(`${root}${CANDLES_FILE}`).catch(() => null);
   if (candlesJson !== null) { await writeFeedFile(candlesFile(), candlesJson); files += 1; }
+  // the TradingView stamps (heldTickers): optional, only after a --publish from TradingView
+  const holdJson = await fetchFeedFile(`${root}${HOLD_FILE}`).catch(() => null);
+  if (holdJson !== null) { await writeFeedFile(new URL(HOLD_FILE, API_ROOT), holdJson); files += 1; }
   await writeFeedFile(indexFile(), indexText);
   return { companies: tickers.length, files: files + 1 };
 }
@@ -2474,10 +2488,15 @@ export async function run(controls: Record<string, string | undefined>, options:
   const allowed = watchlist ? resolveWatchlist(watchlist.tickers, Array.from(table.keys()).concat(Array.from(previous.keys()))) : null;
   if (watchlist && allowed) console.log(`[ universe  ] watchlist scripts/${watchlist.file}: ${allowed.size} tickers (isMine)`);
   const wanted = Array.from(config.tickers ?? table.keys());
+  // a run on GitHub leaves a ticker just published from TradingView alone; a run on the owner's machine refreshes it
+  const held = process.env.GITHUB_ACTIONS ? await heldTickers(options.now ?? new Date()) : new Set<string>();
+  const kept = wanted.filter((ticker) => held.has(ticker)).sort();
+  if (kept.length) console.log(`[ universe  ] published from TradingView under 60 minutes ago, kept as published: ${listNames(kept)}`);
   const universe: Listing[] = [];
   let failed = 0;
   const failedRows: string[] = []; // `TICKER (reason)` of every failed stock, for the step summary
   for (const ticker of wanted.sort()) {
+    if (held.has(ticker)) continue;
     const listing = table.get(ticker);
     if (!listing) { if (config.tickers) { failed += 1; failedRows.push(`${ticker} (not in the SEC exchange table)`); console.warn(`[ universe  ] ${ticker}: not found in the SEC exchange table`); } continue; }
     if (!config.exchanges.has(listing.exchange.toUpperCase())) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, listed on ${listing.exchange}`); continue; }
