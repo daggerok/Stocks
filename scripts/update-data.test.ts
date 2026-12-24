@@ -1454,6 +1454,7 @@ describe('pipeline: sec sources', () => {
   let lastDay = '2026-12-01'; // the last close: the run's today
   let yahooRevenue: number | null = null;
   let emptyInstance = false;
+  let noteListed = false; // ANOTE: a note of the same registrant, before NEW in the queue, with no market cap at Yahoo
   // a source that answers 404, 429 or times out, by request kind (submissions, index, instance, old)
   let failing: Record<string, '404' | '429' | 'timeout' | undefined> = {};
 
@@ -1505,10 +1506,10 @@ describe('pipeline: sec sources', () => {
       if (failure) return new Response('', { status: Number(failure) });
       return ok();
     };
-    if (url.includes('company_tickers_exchange')) return json({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [[2115, 'NEW HOLDINGS', 'NEW', 'NYSE']] });
+    if (url.includes('company_tickers_exchange')) return json({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [...(noteListed ? [[2115, 'NEW HOLDINGS', 'ANOTE', 'NYSE']] : []), [2115, 'NEW HOLDINGS', 'NEW', 'NYSE']] });
     if (url.startsWith('https://fc.yahoo.com')) return new Response('', { status: 404, headers: { 'set-cookie': 'A3=abc; Path=/' } });
     if (url.includes('getcrumb')) return new Response('crumb123', { status: 200 });
-    if (url.includes('quoteSummary')) return json({ quoteSummary: { result: [{ price: { quoteType: 'EQUITY', longName: 'New Holdings', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: {}, financialData: { financialCurrency: 'USD', ...(yahooRevenue ? { totalRevenue: { raw: yahooRevenue } } : {}) }, assetProfile: { sector: 'Energy', industry: 'Oil & Gas Integrated' } }] } });
+    if (url.includes('quoteSummary')) return json({ quoteSummary: { result: [{ price: { quoteType: 'EQUITY', longName: 'New Holdings', currency: 'USD', ...(url.includes('ANOTE') ? {} : { marketCap: { raw: 2e9 } }) }, summaryDetail: { trailingPE: { raw: 15 } }, defaultKeyStatistics: {}, financialData: { financialCurrency: 'USD', ...(yahooRevenue ? { totalRevenue: { raw: yahooRevenue } } : {}) }, assetProfile: { sector: 'Energy', industry: 'Oil & Gas Integrated' } }] } });
     if (url.includes('/v8/finance/chart/')) { // a candle every third day from 2023-08-25 to lastDay
       const start = Date.parse('2023-08-25T00:00:00Z') / 1000;
       const end = Date.parse(`${lastDay}T00:00:00Z`) / 1000;
@@ -1547,6 +1548,7 @@ describe('pipeline: sec sources', () => {
     lastDay = '2026-12-01';
     yahooRevenue = null;
     emptyInstance = false;
+    noteListed = false;
     failing = {};
   });
   afterEach(async () => {
@@ -1636,6 +1638,37 @@ describe('pipeline: sec sources', () => {
       expect(Object.keys((await fundamentals()).filings).sort()).toEqual([MISSING, ANNUAL].sort());
       expect(requests.instance).toBe(2);
     } finally { MISSING_FILINGS.perRun = limit; }
+  });
+
+  test('a note of the same CIK without a market cap, earlier in the queue, asks the SEC nothing: the stock gets the only read of the run', async () => {
+    const limit = MISSING_FILINGS.perRun;
+    MISSING_FILINGS.perRun = 1;
+    noteListed = true;
+    try {
+      expect(await run({ ...controls, CONCURRENCY: '1' })).toMatchObject({ updated: 1, skipped: 1, failed: 0 });
+      expect(Object.keys((await fundamentals()).filings)).toEqual([MISSING]);
+      expect(requests).toEqual({ own: 1, old: 1, submissions: 1, index: 1, instance: 1 });
+    } finally { MISSING_FILINGS.perRun = limit; }
+  });
+
+  test('a failed read gives its place back: the next report is read in the same run; as many failures as reads stop the reads', async () => {
+    const limit = MISSING_FILINGS.perRun;
+    lastDay = '2027-04-20'; // two reports are missing, the 10-K of 2026 is asked first
+    const mocked = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).includes(ANNUAL.replace(/-/g, '')) ? new Response('', { status: 404 }) : mocked(input))) as typeof fetch;
+    const lines: string[] = [];
+    const realLog = console.log;
+    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
+    try {
+      MISSING_FILINGS.perRun = 1; // one failure allowed: it was used by the 10-K
+      await run(controls);
+      expect((await fundamentals()).filings).toBeUndefined();
+      expect(lines.some((line) => line.includes('0 of 1 reads used, 1 failed, 2 left for the next runs'))).toBe(true);
+      MISSING_FILINGS.perRun = 2;
+      await run(controls);
+      expect(Object.keys((await fundamentals()).filings)).toEqual([MISSING]);
+      expect(lines.some((line) => line.includes('1 of 2 reads used, 1 failed, 1 left for the next runs'))).toBe(true);
+    } finally { MISSING_FILINGS.perRun = limit; console.log = realLog; }
   });
 
   test('an instance with no rows is kept empty and read again after emptyRetryDays, not before', async () => {

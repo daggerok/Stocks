@@ -9,7 +9,7 @@
  * (`packFacts`, `unpackFacts`) so the instance is downloaded once, and dropped when companyfacts has the report. Pure
  * functions, no IO
  */
-import { column, QUARTER_GAP, type SecFundamentals } from './companyfacts';
+import { column, QUARTER_GAP, TAXONOMIES, type SecFundamentals } from './companyfacts';
 import { DEBT_PRESENCE_TAGS, HELPER_IFRS, HELPER_TAGS, SEC_FIELDS, TAGS } from './tags';
 
 type Json = Record<string, any>;
@@ -79,21 +79,26 @@ export function periodicFilings(submissions: Json, forms: string[]): Filing[] {
   return out.sort((a, b) => b.filed.localeCompare(a.filed) || b.accn.localeCompare(a.accn));
 }
 
-/** Accession numbers of every fact row of a companyfacts document */
+/**
+ * Accession numbers of the reports a companyfacts document carries: those with a fact of the statements (us-gaap, ifrs-full). A
+ * report with cover facts only (`dei`, `srt`: the 20-F of TSM filed 2026-04-16) is not carried. An amendment is, by any fact: many
+ * of them restate no statement, so there is nothing to read
+ */
 export function factAccessions(facts: Json): Record<string, boolean> {
   const out: Record<string, boolean> = {};
   const taxonomies = facts?.facts ?? {};
   Object.keys(taxonomies).forEach((taxonomy) => {
+    const statements = TAXONOMIES.indexOf(taxonomy) >= 0;
     const tags = taxonomies[taxonomy] ?? {};
     Object.keys(tags).forEach((tag) => {
       const units = tags[tag]?.units ?? {};
-      Object.keys(units).forEach((unit) => { if (Array.isArray(units[unit])) for (const row of units[unit]) if (row?.accn) out[String(row.accn)] = true; });
+      Object.keys(units).forEach((unit) => { if (Array.isArray(units[unit])) for (const row of units[unit]) if (row?.accn && (statements || /\/A$/.test(String(row.form ?? '')))) out[String(row.accn)] = true; });
     });
   });
   return out;
 }
 
-/** Reports of the index that companyfacts has no fact of, filed within MISSING_FILINGS.maxAgeDays before `today`, newest first */
+/** Reports of the index that companyfacts does not carry (factAccessions), filed within MISSING_FILINGS.maxAgeDays before `today`, newest first */
 export function missingFilings(submissions: Json, facts: Json, forms: string[], today: string): Filing[] {
   const have = factAccessions(facts);
   return periodicFilings(submissions, forms).filter((f) => !have[f.accn] && !!f.filed && days(f.filed, today) <= MISSING_FILINGS.maxAgeDays);

@@ -1196,15 +1196,20 @@ async function withPredecessorFacts(facts: JsonRecord, listing: Listing, prevMet
   return { facts: out, lineage };
 }
 
-/** Instance reads left in this run over all companies (MISSING_FILINGS.perRun, reset by run) */
-let instanceReadsLeft: number = MISSING_FILINGS.perRun;
+/**
+ * Instance reads of this run over all companies (reset by run). `left`: reads still allowed (MISSING_FILINGS.perRun), a failed read
+ * gives its place back, so failures at the head of the queue never keep the rest of it waiting; `failed` has the same limit of its
+ * own (EDGAR refusing every request must not cost four of them per company); `waiting`: missing reports not read in this run
+ */
+const newInstanceReads = () => ({ left: MISSING_FILINGS.perRun as number, read: 0, failed: 0, waiting: 0 });
+let instanceReads = newInstanceReads();
 
 /**
  * The facts with the periodic reports companyfacts does not carry, read from their own instance documents
  * (scripts/sec/filings.ts), and the SEC layer parsed from them. The reports kept in `fundamentals.filings` are merged first; only
  * when that layer still looks behind: one submissions request, then two requests for each missing report that needs a read
  * (`needsRead`: never read, or read empty long enough ago), at most MISSING_FILINGS.perCompany for this company and
- * MISSING_FILINGS.perRun in the run. A failed download changes nothing: the kept reports stay and the rest is asked again on the
+ * MISSING_FILINGS.perRun successful ones in the run. A failed download changes nothing: the kept reports stay and the rest is asked again on the
  * next run
  */
 async function withMissingFilings(facts: JsonRecord, cik: number, kept: unknown, today: string, splits: Split[], ticker: string, config: UpdaterConfig): Promise<{ facts: JsonRecord; filings: Record<string, StoredFiling>; sec: SecFundamentals | null }> {
@@ -1223,20 +1228,25 @@ async function withMissingFilings(facts: JsonRecord, cik: number, kept: unknown,
   let added = false;
   try {
     const missing = missingFilings(await fetchJson(`${SEC_SUBMISSIONS_URL}/CIK${toCik(cik)}.json`, `[ sec       ] ${ticker} submissions`, config), facts, SEC_FORMS, today);
-    let read = 0;
-    for (const filing of missing) {
-      if (!needsRead(filings[filing.accn], today) || read >= MISSING_FILINGS.perCompany) continue;
-      if (instanceReadsLeft <= 0) { note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed} is not in companyfacts, left for the next run (${MISSING_FILINGS.perRun} instance reads a run)`); break; }
-      instanceReadsLeft -= 1;
-      read += 1;
+    const due = missing.filter((filing) => needsRead(filings[filing.accn], today));
+    instanceReads.waiting += due.length;
+    for (const filing of due.slice(0, MISSING_FILINGS.perCompany)) {
+      if (instanceReads.left <= 0 || instanceReads.failed >= MISSING_FILINGS.perRun) { note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed} is not in companyfacts, left for the next run (${MISSING_FILINGS.perRun} instance reads a run)`); break; }
+      instanceReads.left -= 1; // taken before the download: the workers run side by side
       const folder = `${SEC_SITE}/Archives/edgar/data/${cik}/${filing.accn.replace(/-/g, '')}`;
       try {
         const file = instanceFile(await fetchJson(`${folder}/index.json`, `[ sec       ] ${ticker} filing index`, config));
         const rows = file ? instanceFacts(await fetchText(`${folder}/${file}`, `[ sec       ] ${ticker} instance`, config), cik) : [];
         filings[filing.accn] = { form: filing.form, filed: filing.filed, read: today, facts: rows };
         added = true;
+        instanceReads.read += 1;
+        instanceReads.waiting -= 1;
         note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed} is not in companyfacts, ${rows.length} facts read from its instance`);
-      } catch (error) { note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed}: ${error instanceof Error ? error.message : String(error)}`); }
+      } catch (error) {
+        instanceReads.left += 1;
+        instanceReads.failed += 1;
+        note(`[ sec       ] ${ticker}: ${filing.form} of ${filing.filed}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
   } catch (error) { note(`[ sec       ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
   if (added) { out = merged(); sec = parseCompanyFacts(out, { splits }); }
@@ -1401,6 +1411,8 @@ function publishedSecSources(prevMeta: JsonRecord | null): JsonRecord {
   return out;
 }
 
+const NO_MARKET_CAP = 'no market cap (unit, warrant, preferred share or note)';
+
 export async function processCompany(listing: Listing, config: UpdaterConfig, previous: JsonRecord | null): Promise<Outcome> {
   const ticker = listing.ticker;
   const dir = companyDir(ticker);
@@ -1432,6 +1444,10 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
       throw new Error(`the Yahoo max chart starts ${chart.days[0].date}, more than 31 days after its first trade date ${chart.firstTradeDate}: a truncated answer, not published`);
     }
   }
+
+  // a security without a market cap is never published, so it asks the SEC nothing: a note or a preferred share carries the CIK of
+  // its issuer, and the issuer's missing reports read for it were dropped with it and read again on every run
+  if (chart && numberOrNull(snapshot ? snapshot.marketCap : prevMeta?.market?.valuation?.marketCap) === null) return { skipped: NO_MARKET_CAP };
 
   // 2. SEC fundamentals
   let rows: AnnualRow[] = [];
@@ -1572,7 +1588,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // banks and insurers first, then the revenue sanity (owner 2026-11-15: no margin above 100% is published)
   const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(parts, market.asOfDate ?? null), industry)) as JsonRecord;
   metrics.franchiseChecks10y = franchiseChecks10y(metrics);
-  if (metrics.marketCap === null) return { skipped: 'no market cap (unit, warrant, preferred share or note)' };
+  if (metrics.marketCap === null) return { skipped: NO_MARKET_CAP };
   if (secMissing && !rows.length) return { skipped: 'no SEC company facts and no statements (fund, trust or non-filer)' };
 
   const row: JsonRecord = {
@@ -2280,7 +2296,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   yahooSession = null;
   yahooSessionRetryAt = 0;
   fxCache = new Map<string, Promise<FxSeries>>();
-  instanceReadsLeft = MISSING_FILINGS.perRun;
+  instanceReads = newInstanceReads();
 
   const table = parseSecTickers(await fetchJson(SEC_TICKERS_URL, '[ universe  ] SEC ticker table', config));
   const previous = await readPreviousRows(table);
@@ -2404,6 +2420,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   const stale = staleTickers(companies);
   console.log(`[ done      ] ${updated} updated, ${unchanged} unchanged, ${skipped} skipped, ${failed} failed, ${degradedRows} degraded (${sourceCounts}), ${spliced.length} spliced; index lists ${companies.length} companies`);
   for (const source of Object.keys(degradedBy)) if (degradedBy[source].length) console.log(`[ degraded  ] ${source}: ${listNames(degradedBy[source].slice().sort())}`);
+  if (instanceReads.read || instanceReads.failed || instanceReads.waiting) console.log(`[ filings   ] reports missing from companyfacts: ${instanceReads.read} of ${MISSING_FILINGS.perRun} reads used, ${instanceReads.failed} failed, ${instanceReads.waiting} left for the next runs`);
   if (spliced.length) console.log(`[ chart     ] spliced onto the published history (${spliced.length}): ${listNames(spliced.slice().sort())}`);
   if (stale.tickers.length) console.log(`[ stale     ] ${stale.tickers.length} stocks with a newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf}: ${listNames(stale.tickers)}`);
   console.log(`[ health    ] ${health.line}`);
