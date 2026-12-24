@@ -13,6 +13,7 @@
  * - the statistics need at least 96 monthly values (OWN_HISTORY_WINDOW); today's multiples need none
  */
 import { column, withShareScale, type SecFundamentals } from '../sec/companyfacts';
+import { closeBasis } from '../sec/splits';
 import { monthEnds, ttmAt, ttmSeries, ttmToday, REPORT_LAG_DAYS, type Point } from './history';
 import { EXPENSIVE_BOUNDS, OWN_HISTORY_WINDOW, ownHistoryStats, type MonthValue } from '../../src/core/scoring/own-history';
 
@@ -61,7 +62,7 @@ function valuer(raw: SecFundamentals, today: string): (kind: Kind, close: number
   return (kind, close, date) => {
     const s = at(shares, date);
     if (s === null) return null;
-    const cap = close * s;
+    const cap = close * (date === null ? 1 : closeBasis(sec.priceBasis, date)) * s;
     if (kind === 'pe') { const t = sum(ni, date); return t !== null && t > 0 ? cap / t : null; }
     if (kind === 'pFcf') { const t = sum(fcf, date); return t !== null && t > 0 ? cap / t : null; }
     const nd = at(netDebt, date);

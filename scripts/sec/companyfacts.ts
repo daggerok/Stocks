@@ -26,7 +26,8 @@
  *   of the four latest quarters when they follow each other (basis `4q`)
  * - which 12-month periods are fiscal years, period ends under two dates and stubs after a fiscal year change: see fiscalYears
  * - the fiscal year label is the year of the end date (a 52/53-week year ending in the first days of January belongs to the
- *   year before); share counts and per-share values filed before a stock split are restated with the split ratio
+ *   year before); share counts and per-share values filed before a stock split are restated with the split ratio, the splits of
+ *   Yahoo checked against the filings first (scripts/sec/splits.ts: a spin-off is no split of the shares)
  * - the valuation inputs of FY_TTM_ONLY (share-based compensation, leases, ...) are stored for fiscal years and TTM only, never for
  *   quarters, and do not take part in finding fiscal years and quarter ends (so adding them cannot move a period)
  * - values are stored in the SEC unit of the field with scale 1 (currency, currency/shares, shares); share counts a filer typed
@@ -36,6 +37,7 @@
  *   DEBT_PRESENCE_TAGS)
  */
 import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, FY_TTM_ONLY, HELPER_IFRS, HELPER_TAGS, kindUnit, revenueTagsOf, SEC_FIELDS, type FieldKind } from './tags';
+import { shareSplits } from './splits';
 
 type Json = Record<string, any>;
 export type Split = { date: string; ratio: number };
@@ -58,6 +60,8 @@ export type SecFundamentals = {
   quarters: Columns;
   ttm: TtmValues;
   checks: SecChecks;
+  /** Yahoo's closes before `date` were divided by `ratio` beyond the split of the shares (a spin-off): scripts/sec/splits.ts closeBasis */
+  priceBasis?: Split[];
 };
 
 export const SEC_FORMS = ['10-K', '10-K/A', '10-KT', '10-Q', '10-Q/A', '20-F', '20-F/A', '40-F', '40-F/A', '6-K', '6-K/A'];
@@ -567,10 +571,10 @@ export type ParseOptions = { splits?: Split[]; taxonomies?: string[] };
 /** The SEC layer of one company, or null when the response has no usable facts in the taxonomies */
 export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecFundamentals | null {
   const taxonomies = options.taxonomies ?? TAXONOMIES;
-  const splits = (options.splits ?? []).slice().sort((a, b) => a.date.localeCompare(b.date));
   if (!taxonomies.some((t) => facts?.facts?.[t])) return null;
   const basis = reportingBasis(facts, taxonomies);
   if (!basis) return null;
+  const { splits, price } = shareSplits(facts, options.splits ?? [], SEC_FORMS);
   const currency = basis.currency;
   const keys = Object.keys(SEC_FIELDS);
   const data: Record<string, FieldData> = {};
@@ -749,7 +753,7 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
 
   const units: Record<string, string> = {};
   keys.forEach((k) => { units[k] = kindUnit(SEC_FIELDS[k].kind, currency); });
-  return withShareScale({ currency, taxonomy: basis.taxonomy, annualForm: basis.annualForm, ttmIsAnnual, units, fy, quarters, ttm, checks: { balance, grossProfit: gross, quarterSum } });
+  return withShareScale({ currency, taxonomy: basis.taxonomy, annualForm: basis.annualForm, ttmIsAnnual, units, fy, quarters, ttm, checks: { balance, grossProfit: gross, quarterSum }, ...(price.length ? { priceBasis: price } : {}) });
 }
 
 /** the share counts with an EPS of the same period to check them against */

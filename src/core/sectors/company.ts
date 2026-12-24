@@ -4,7 +4,8 @@
  * - a quarter counts from min(filed, end + lagQuarterDays), a Q4 or FY row from min(filed, end + lagAnnualDays)
  * - TTM = 4 consecutive quarters, the newest at most ttmMaxAgeDays old; otherwise the latest fiscal year at most annualMaxAgeDays old
  *   (SEC fiscal years first, then the Yahoo annual rows)
- * - past cap = cap now x close(date) / close(now) x dilutedShares(date) / dilutedShares(now); closes are split adjusted and reported
+ * - past cap = cap now x close(date) / close(now) x dilutedShares(date) / dilutedShares(now); a close before a spin-off is taken back
+ *   to the price of that day (priceBasis of the SEC layer); closes are split adjusted and reported
  *   shares are not, so a ratio outside sharesRatioClamp is a split or a merger and is left out
  */
 import { addDays, daysBetween } from './dates';
@@ -97,6 +98,7 @@ export function capAt(company: SectorCompany, date: string, config: SectorsConfi
   const sharesNow = sharesAt(company, nowDate, config);
   const sharesThen = sharesAt(company, date, config);
   const ratio = sharesNow && sharesThen ? sharesThen / sharesNow : null;
+  const basis = (company.priceBasis ?? []).reduce((p, s) => (s.date > date && s.date <= nowDate ? p * s.ratio : p), 1);
   const adjusted = ratio != null && ratio > config.sharesRatioClamp[0] && ratio < config.sharesRatioClamp[1];
-  return { cap: (cap * then) / last.c * (adjusted ? (ratio as number) : 1), sharesAdjusted: adjusted };
+  return { cap: (cap * then * basis) / last.c * (adjusted ? (ratio as number) : 1), sharesAdjusted: adjusted };
 }

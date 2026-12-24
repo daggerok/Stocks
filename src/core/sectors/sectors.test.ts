@@ -202,6 +202,8 @@ describe('point in time', () => {
     // 2014-05-31: half the price, 125 shares known then against 100 now
     expect(capAt(buyback, '2014-05-31', CONFIG)).toEqual({ cap: 625, sharesAdjusted: true });
     expect(capAt(buyback, '2003-11-30', CONFIG)).toBeNull();
+    // a spin-off after the date: the close goes back to the price of that day, one after today's date does not count
+    expect(capAt({ ...buyback, priceBasis: [{ date: '2014-12-01', ratio: 1.2 }, { date: '2099-01-01', ratio: 2 }] }, '2014-05-31', CONFIG)).toEqual({ cap: 750, sharesAdjusted: true });
     expect(capAt({ ...buyback, cap: null }, '2014-05-31', CONFIG)).toBeNull();
   });
   test('a split-like jump of the share count is left out: closes are split adjusted already', () => {

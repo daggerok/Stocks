@@ -18,6 +18,13 @@ function quarters(ni: number, cfo = 15, capex = 5): SecFundamentals {
 }
 
 describe('own 5-year history', () => {
+  test('closes before a spin-off are valued at the price of that day', () => {
+    // flat price of 100 after a spin-off, Yahoo divided the 100 before it by 1.25: today is where the company always was
+    const days = months((i) => (i < 60 ? 80 : 100)), spun = { ...quarters(10), priceBasis: [{ date: '2025-01-01', ratio: 1.25 }] };
+    expect(historyMetrics(days, 100, quarters(10), [], null).pePct5y).toBeGreaterThan(50);
+    expect(historyMetrics(days, 100, spun, [], null).pePct5y).toBe(0);
+  });
+
   test('month ends, TTM of 4 consecutive quarters known 60 days after the end, percentile strictly below', () => {
     expect(monthEnds([{ date: '2025-01-02', close: 1 }, { date: '2025-01-31', close: 2 }, { date: '2025-02-03', close: 3 }], '2025-01-01')).toEqual([{ date: '2025-01-31', close: 2 }, { date: '2025-02-03', close: 3 }]);
     const sec = quarters(10);
