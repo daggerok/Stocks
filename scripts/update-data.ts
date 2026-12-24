@@ -16,6 +16,7 @@ import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from '.
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
 import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
+import { changedGroups, type PublishedStock } from './metrics/changed';
 import { publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
@@ -2440,6 +2441,19 @@ function progressLine(n: number, total: number, ticker: string, status: 'updated
   return `[ ${String(n).padStart(4)}/${String(total).padEnd(4)} ] ${ticker.padEnd(6)} ${status.padEnd(9)} ${detail}`;
 }
 
+/** The stock as published: meta.json and the rows of its history pages, for `changed=` of the progress line */
+async function publishedStock(ticker: string): Promise<PublishedStock> {
+  const dir = companyDir(ticker);
+  const meta = await readJson(new URL('meta.json', dir));
+  const pages: unknown = meta?.history && (meta.history as JsonRecord).pages;
+  let history: unknown[] = [];
+  for (const page of Array.isArray(pages) ? pages : []) {
+    const rows = (await readJson(new URL(String(page), dir)))?.rows;
+    if (Array.isArray(rows)) history = history.concat(rows);
+  }
+  return { meta, history };
+}
+
 export async function run(controls: Record<string, string | undefined>, options: { deadlineMs?: number; signals?: boolean; logos?: boolean; now?: Date } = {}): Promise<{ updated: number; unchanged: number; skipped: number; failed: number; rows: number; signals: number | null; health: RunHealth; spliced: string[]; stale: string[] }> {
   const config = readConfig(controls);
   if (!config.secUa) throw new Error(SEC_UA_MISSING); // fail fast: every data run reads the SEC ticker table first
@@ -2513,6 +2527,7 @@ export async function run(controls: Record<string, string | undefined>, options:
       if (!mineSet.has(listing.ticker)) lastTicker = listing.ticker; // the cursor follows the rotation only
       const n = ++processed;
       try {
+        const published = await publishedStock(listing.ticker);
         const out = await processCompany(listing, config, previous.get(listing.ticker) ?? null);
         if ('skipped' in out) { skipped += 1; console.log(progressLine(n, total, listing.ticker, 'skipped', out.skipped)); continue; }
         results.push(out.row);
@@ -2525,7 +2540,8 @@ export async function run(controls: Record<string, string | undefined>, options:
         if (out.spliced) spliced.push(listing.ticker);
         for (const name of Object.keys(checkFails)) if (out.checks?.[name] && out.checks[name].ok === false) checkFails[name].push(`${listing.ticker} ${out.checks[name].diffPct}%${out.checks[name].scaleError ? ' withheld' : out.checks[name].bookRatio !== undefined ? ' book ok' : ''}`);
         const m = out.row.metrics;
-        console.log(progressLine(n, total, listing.ticker, out.changed ? 'updated' : 'unchanged', `cap ${m.marketCap === null ? '-' : `$${round(m.marketCap / 1e9, 1)}B`}  P/E ${m.pe ?? '-'}  FY ${out.row.fundamentalsAsOf ?? '-'}`));
+        const changed = out.changed ? changedGroups(published, await publishedStock(listing.ticker)) : '';
+        console.log(progressLine(n, total, listing.ticker, out.changed ? 'updated' : 'unchanged', `cap ${m.marketCap === null ? '-' : `$${round(m.marketCap / 1e9, 1)}B`}  P/E ${m.pe ?? '-'}  FY ${out.row.fundamentalsAsOf ?? '-'}${changed ? `  changed=${changed}` : ''}`));
       } catch (error) {
         failed += 1;
         const reason = error instanceof Error ? error.message : String(error);
