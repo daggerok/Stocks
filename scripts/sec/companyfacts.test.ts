@@ -83,6 +83,40 @@ describe('sec companyfacts', () => {
     expect(sec.checks.quarterSum).toEqual({ ok: true, diffPct: 0 });
   });
 
+  // Tractor Supply FY2025 (CIK 0000916365, real values): the 10-K tags the year again with the dates of the fourth quarter
+  const TSCO = ['2024-12-29', '2025-12-27'] as const;
+  const tsco = (nineMonths: unknown[], q4 = 1096087000) => ({
+    facts: { 'us-gaap': { NetIncomeLoss: { units: { USD: [K(...TSCO, 1096087000, '2026-02-19'), K('2025-09-28', TSCO[1], q4, '2026-02-19'), ...nineMonths] } } } },
+  });
+  const tscoYtd = [
+    Q(TSCO[0], '2025-03-29', 179369000, '2025-05-01'),
+    Q(TSCO[0], '2025-06-28', 609412000, '2025-07-31'), Q('2025-03-30', '2025-06-28', 430043000, '2025-07-31'),
+    Q(TSCO[0], '2025-09-27', 868680000, '2025-10-30'), Q('2025-06-29', '2025-09-27', 259268000, '2025-10-30'),
+  ];
+
+  test('the amount of the year tagged as the fourth quarter (Tractor Supply 2025) is not the quarter: Q4 = FY - 9M', () => {
+    const sec = parseCompanyFacts(tsco(tscoYtd));
+    expect(sec?.quarters.end).toEqual(['2025-12-27', '2025-09-27', '2025-06-28', '2025-03-29']);
+    expect(sec?.quarters.netIncome).toEqual([227407000, 259268000, 430043000, 179369000]);
+    expect(sec?.fy.netIncome).toEqual([1096087000]);
+    expect(sec?.ttm.netIncome).toBe(1096087000);
+  });
+
+  test('the same without year-to-date facts of nine months: the three quarters are the nine months', () => {
+    const sec = parseCompanyFacts(tsco(tscoYtd.filter((f) => f.start !== TSCO[0] || f.end === '2025-03-29')));
+    expect(sec?.quarters.netIncome).toEqual([227407000, 259268000, 430043000, 179369000]);
+  });
+
+  test('a fourth quarter equal to the year stays when the first nine months are empty or nobody reports them', () => {
+    const empty = tscoYtd.map((f) => ({ ...f, val: 0 }));
+    expect(parseCompanyFacts(tsco(empty))?.quarters.netIncome).toEqual([1096087000, 0, 0, 0]);
+    expect(parseCompanyFacts(tsco([]))?.quarters.netIncome[0]).toBe(1096087000);
+  });
+
+  test('a fourth quarter close to the year and not equal to it stays as reported', () => {
+    expect(parseCompanyFacts(tsco(tscoYtd, 1096086000))?.quarters.netIncome[0]).toBe(1096086000);
+  });
+
   test('TTM = last fiscal year + current year-to-date - the same year-to-date a year earlier; balance lines of the last quarter', () => {
     const sec = parseCompanyFacts(apple());
     if (!sec) throw new Error('no SEC layer');
