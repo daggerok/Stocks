@@ -32,6 +32,16 @@ describe('ticker', () => {
     expect(yoyChange(-5, -10)).toBe(50);
   });
 
+  test('YoY only against the year before: a missing year gives none, a 53-week year counts as one', () => {
+    const table = (end: string[], revenue: number[]) => statementTable({ fundamentals: { sec: { currency: 'USD', fy: { end, revenue } } } });
+    // EXE: 2021 is not in the data, so 2022 has nothing to compare with (not +124.1% against 2020)
+    expect(table(['2023-12-31', '2022-12-31', '2020-12-31'], [90, 120, 60]).yoy.revenue).toEqual([-25, null, null]);
+    // 2023-01-28 -> 2024-02-03 is 371 days
+    expect(table(['2024-02-03', '2023-01-28', '2022-01-29'], [110, 100, 80]).yoy.revenue).toEqual([10, 25, null]);
+    const old = statementTable({ fundamentals: { annual: [{ end: '2022-12-31', revenue: 120 }, { end: '2020-12-31', revenue: 60 }] } });
+    expect(old.yoy.revenue).toEqual([null, null]);
+  });
+
   test('USD view of a foreign issuer, annual fallback of an older feed, no data', () => {
     const foreign = { fundamentals: { sec: { currency: 'DKK', fy: { end: ['2025-12-31'], revenue: [700], netIncome: [70], sharesDiluted: [100], epsDiluted: [0.7] }, ttm: { end: '2025-12-31' }, ttmIsAnnual: true }, usd: { fy: { revenue: [100], netIncome: [10] }, ttm: {} } } };
     const local = statementTable(foreign);

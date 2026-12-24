@@ -5,6 +5,7 @@
  * field, newest first) is the source; a foreign issuer can switch to its USD view (`fundamentals.usd`); a feed without the SEC
  * layer falls back to the annual rows (`fundamentals.annual`) with fewer lines
  */
+import { yearsApart } from '../fiscal';
 import type { Text } from '../metrics';
 
 type Json = Record<string, any>;
@@ -61,7 +62,7 @@ export type StatementTable = {
   /** true for the TTM column (it has no year-over-year change) */
   ttm: boolean[];
   values: Record<string, Array<number | null>>;
-  /** change against the next older fiscal year, percent; null for TTM, the oldest year or a zero or missing base */
+  /** change against the fiscal year before, percent; null for TTM, the oldest year, a missing year in between or a zero or missing base */
   yoy: Record<string, Array<number | null>>;
   /** a foreign issuer: the USD view exists */
   hasUsd: boolean;
@@ -131,7 +132,7 @@ export function statementTable(meta: Json | null, options: { years?: number; usd
   Object.keys(values).forEach((key) => {
     yoy[key] = values[key].map((v, i) => {
       if (ttm[i]) return null;
-      const older = i + 1 < values[key].length ? values[key][i + 1] : null;
+      const older = i + 1 < values[key].length && yearsApart(periods[i], periods[i + 1], 1) ? values[key][i + 1] : null;
       return yoyChange(v, older);
     });
   });
