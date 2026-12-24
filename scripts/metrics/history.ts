@@ -8,6 +8,7 @@
  *   TTM is the sum of 4 consecutive discrete SEC quarters, known from 60 days after the quarter end (no look-ahead), shares
  *   are those of the latest quarter or fiscal year known by then; a month with TTM of zero or less has no value
  * - the current value uses the last price, the latest shares and the latest TTM the same way
+ * - a TTM whose newest quarter ended more than MAX_QUARTER_AGE_DAYS before the close gives no value, today and in a past month
  * - percentile = share of the monthly values strictly below the current one × 100
  * - yieldVsAvg5y = current dividend yield / mean of the month-end trailing-12-month yields of the last 5 years
  */
@@ -20,6 +21,11 @@ type Dividend = { date: string; amount: number };
 const DAY = 86_400_000;
 /** a quarter's numbers count from this many days after its end (10-Q and 10-K filing deadlines) */
 export const REPORT_LAG_DAYS = 60;
+/**
+ * A 12-month sum is of the last 12 months only while its newest quarter ended at most this many days before the close. The longest
+ * regular wait is from the end of the third quarter to the 10-K: 92 days of the fourth quarter, 90 to file, 15 of a late notice
+ */
+export const MAX_QUARTER_AGE_DAYS = 200;
 /** monthly points needed out of the 60 of five years */
 export const MIN_MONTHS = 48;
 const ms = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
@@ -40,7 +46,7 @@ export function monthEnds(days: Day[], from: string): Day[] {
   return out;
 }
 
-type Point = { known: string; value: number };
+export type Point = { known: string; value: number };
 
 /** TTM sums at each quarter end (4 consecutive quarters, all present), with the date they become known; newest first */
 export function ttmSeries(sec: SecFundamentals | null, value: (i: number) => Num): Point[] {
@@ -85,15 +91,27 @@ const at = (series: Point[], date: string | null): Num => {
   return null;
 };
 
+/** The newest 12-month sum known at a date, null when its last quarter ended more than MAX_QUARTER_AGE_DAYS before the date */
+export function ttmAt(series: Point[], date: string): Num {
+  const p = series.find((x) => x.known <= date);
+  return p && ms(date) - ms(p.known) <= (MAX_QUARTER_AGE_DAYS - REPORT_LAG_DAYS) * DAY ? p.value : null;
+}
+
+/** The newest 12-month sum of all, also one not counted as known yet (today's value), null when it is too old for `today` */
+export function ttmToday(series: Point[], today: string): Num {
+  const p = series[0];
+  return p && ms(today) - ms(p.known) <= (MAX_QUARTER_AGE_DAYS - REPORT_LAG_DAYS) * DAY ? p.value : null;
+}
+
 /** Percentile (0-100) of `current` among `values`: the share strictly below it */
 export function percentileOf(current: number, values: number[]): number {
   return r2((values.filter((v) => v < current).length / values.length) * 100);
 }
 
-function multiplePct(closes: Day[], price: number, shares: Point[], ttm: Point[]): Num {
+function multiplePct(closes: Day[], price: number, today: string, shares: Point[], ttm: Point[]): Num {
   const value = (close: number, date: string | null): Num => {
     const s = at(shares, date);
-    const t = at(ttm, date);
+    const t = date === null ? ttmToday(ttm, today) : ttmAt(ttm, date);
     return s !== null && t !== null && t > 0 ? (close * s) / t : null;
   };
   const current = value(price, null);
@@ -129,5 +147,5 @@ export function historyMetrics(days: Day[], price: Num, sec: SecFundamentals | n
     const mean = yields.length >= MIN_MONTHS ? yields.reduce((s, v) => s + v, 0) / yields.length : 0;
     yieldVsAvg5y = mean > 0 ? r2(dividendYield / mean) : null;
   }
-  return { pePct5y: multiplePct(closes, price, shares, ni), pFcfPct5y: multiplePct(closes, price, shares, fcf), yieldVsAvg5y };
+  return { pePct5y: multiplePct(closes, price, last.date, shares, ni), pFcfPct5y: multiplePct(closes, price, last.date, shares, fcf), yieldVsAvg5y };
 }

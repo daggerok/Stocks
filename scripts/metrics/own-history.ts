@@ -8,16 +8,16 @@
  * - P/E = close x shares / 12-month net income, P/FCF = close x shares / 12-month (CFO - capex)
  * - EV/EBIT = (close x shares + net debt) / 12-month operating income, EV/Sales the same over 12-month revenue;
  *   net debt = debt + minority interest + preferred stock - cash - short-term investments of the latest known quarter
+ * - a 12-month sum whose newest quarter ended more than MAX_QUARTER_AGE_DAYS before the close gives no value
  * - a month whose denominator is zero or less has no value; a filer whose amounts are not in USD gets nothing
  * - the statistics need at least 96 monthly values (OWN_HISTORY_WINDOW); today's multiples need none
  */
 import { column, withShareScale, type SecFundamentals } from '../sec/companyfacts';
-import { monthEnds, ttmSeries, REPORT_LAG_DAYS } from './history';
+import { monthEnds, ttmAt, ttmSeries, ttmToday, REPORT_LAG_DAYS, type Point } from './history';
 import { EXPENSIVE_BOUNDS, OWN_HISTORY_WINDOW, ownHistoryStats, type MonthValue } from '../../src/core/scoring/own-history';
 
 type Num = number | null;
 type Day = { date: string; close: number };
-type Point = { known: string; value: number };
 type Kind = 'pe' | 'pFcf' | 'evEbit' | 'evSales';
 
 export const OWN_HISTORY_METRIC_KEYS = ['peOwn', 'pFcfOwn', 'evEbit', 'evSales', 'pePct10y', 'peVsMedian10y', 'peExpensiveShare10y', 'peTrend10y', 'pFcfPct10y', 'pFcfVsMedian10y', 'pFcfExpensiveShare10y', 'pFcfTrend10y'] as const;
@@ -31,8 +31,8 @@ const at = (series: Point[], date: string | null): Num => {
   return null;
 };
 
-/** The multiple of a close at a date (null = today: the latest known shares, sums and net debt) */
-function valuer(raw: SecFundamentals): (kind: Kind, close: number, date: string | null) => Num {
+/** The multiple of a close at a date (null = `today`, the date of the last close: the latest shares, sums and net debt) */
+function valuer(raw: SecFundamentals, today: string): (kind: Kind, close: number, date: string | null) => Num {
   // a feed published before the parser restated counts typed in millions or thousands (McDonald's) is read the same way
   const sec = withShareScale(raw);
   const q = sec.quarters;
@@ -57,15 +57,16 @@ function valuer(raw: SecFundamentals): (kind: Kind, close: number, date: string 
     const d = pick(debt, i), c = pick(cash, i);
     if (typeof e === 'string' && d !== null && c !== null) netDebt.push({ known: shift(e, REPORT_LAG_DAYS), value: d + (pick(mi, i) ?? 0) + (pick(pref, i) ?? 0) - c - (pick(sti, i) ?? 0) });
   });
+  const sum = (series: Point[], date: string | null): Num => (date === null ? ttmToday(series, today) : ttmAt(series, date));
   return (kind, close, date) => {
     const s = at(shares, date);
     if (s === null) return null;
     const cap = close * s;
-    if (kind === 'pe') { const t = at(ni, date); return t !== null && t > 0 ? cap / t : null; }
-    if (kind === 'pFcf') { const t = at(fcf, date); return t !== null && t > 0 ? cap / t : null; }
+    if (kind === 'pe') { const t = sum(ni, date); return t !== null && t > 0 ? cap / t : null; }
+    if (kind === 'pFcf') { const t = sum(fcf, date); return t !== null && t > 0 ? cap / t : null; }
     const nd = at(netDebt, date);
     if (nd === null || !(cap + nd > 0)) return null;
-    const t = at(kind === 'evEbit' ? ebit : rev, date);
+    const t = sum(kind === 'evEbit' ? ebit : rev, date);
     return t !== null && t > 0 ? (cap + nd) / t : null;
   };
 }
@@ -79,7 +80,7 @@ export function ownHistorySeries(days: Day[], price: Num, sec: SecFundamentals |
   if (!last) return [];
   const from = shift(last.date, -Math.round(OWN_HISTORY_WINDOW.years * 365.25));
   if (days[0].date > shift(from, 31)) return [];
-  const value = valuer(sec);
+  const value = valuer(sec, last.date);
   return monthEnds(days, from).map((d) => ({
     date: d.date,
     close: d.close,
@@ -91,7 +92,7 @@ export function ownHistorySeries(days: Day[], price: Num, sec: SecFundamentals |
 }
 
 /**
- * Every key null without an SEC layer in USD or without a positive price. `days` are the daily closes oldest first (the chart
+ * Every key null without an SEC layer in USD, without a positive price or without a daily close. `days` are the daily closes oldest first (the chart
  * of the run), `price` the last price. The caller passes null for a foreign layer, as for historyMetrics
  */
 export function ownHistoryMetrics(days: Day[], price: Num, sec: SecFundamentals | null): OwnHistoryMetrics {
@@ -99,7 +100,9 @@ export function ownHistoryMetrics(days: Day[], price: Num, sec: SecFundamentals 
   const set = (key: string, v: Num) => { (out as Record<string, Num>)[key] = v; };
   OWN_HISTORY_METRIC_KEYS.forEach((k) => set(k, null));
   if (!sec || sec.currency !== 'USD' || price === null || !(price > 0)) return out;
-  const value = valuer(sec);
+  const last = days[days.length - 1];
+  if (!last) return out;
+  const value = valuer(sec, last.date);
   const round = (v: Num): Num => (v === null ? null : r2(v));
   set('peOwn', round(value('pe', price, null)));
   set('pFcfOwn', round(value('pFcf', price, null)));
