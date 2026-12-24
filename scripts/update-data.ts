@@ -551,29 +551,52 @@ const YAHOO_ANNUAL_TYPES: Record<string, keyof AnnualRow> = {
   annualAccountsReceivable: 'receivables', annualTotalDebt: 'debt', annualStockholdersEquity: 'equity', annualTaxRateForCalcs: 'taxRate',
 };
 const ABSOLUTE_FIELDS = new Set<keyof AnnualRow>(['capex', 'dividendsPaid']);
+/**
+ * Yahoo answers annualTotalRevenue, annualEBITDA and annualDilutedEPS empty for every company tried (KO, AAPL, JPM, ASML, NVO, TM,
+ * BCS, 2026-12-24), so revenue and EBITDA are added up from the lines it does fill. annualOperatingRevenue is no substitute: NVO
+ * reads 729B for a revenue of 309B. Checked on 220 companies against their reports, within 2%: gross profit + cost of revenue 741
+ * of 779 years, annualOperatingRevenue 664 of 816. The EPS has no such lines (Yahoo leaves the share counts empty too)
+ */
+const YAHOO_PART_TYPES = {
+  annualCostOfRevenue: 'costOfRevenue', annualNetInterestIncome: 'netInterestIncome', annualNonInterestIncome: 'nonInterestIncome',
+  annualTotalOperatingIncomeAsReported: 'reportedOperatingIncome', annualReconciledDepreciation: 'depreciation',
+} as const;
+type YahooParts = Partial<Record<(typeof YAHOO_PART_TYPES)[keyof typeof YAHOO_PART_TYPES], number>>;
+/** revenue: gross profit + cost of revenue, for a bank net interest income + noninterest income; EBITDA: operating income + depreciation, as in buildAnnualRows */
+function addUp(row: Partial<AnnualRow>, parts: YahooParts): void {
+  const plus = (a: number | null | undefined, b: number | undefined): number | null => (a === null || a === undefined || b === undefined ? null : a + b);
+  const revenue = plus(row.grossProfit, parts.costOfRevenue) ?? plus(parts.netInterestIncome, parts.nonInterestIncome);
+  if (row.revenue === undefined && revenue !== null && revenue > 0) row.revenue = revenue; // an insurer's (Manulife) comes out negative
+  const ebitda = plus(parts.reportedOperatingIncome, parts.depreciation);
+  if (row.ebitda === undefined && ebitda !== null) row.ebitda = ebitda;
+}
 const YAHOO_FILLED_FIELDS = Object.values(YAHOO_ANNUAL_TYPES);
 
 /** Annual points by period end; with `currency` only the points in that currency (a point without currencyCode is kept) */
 export function parseYahooAnnual(payload: JsonRecord, currency?: string): Map<string, Partial<AnnualRow>> {
   const byDate = new Map<string, Partial<AnnualRow>>();
+  const partsByDate = new Map<string, YahooParts>();
   for (const item of payload?.timeseries?.result ?? []) {
     const type: string = item?.meta?.type?.[0];
     const field = YAHOO_ANNUAL_TYPES[type];
-    if (!field) continue;
+    const part = YAHOO_PART_TYPES[type as keyof typeof YAHOO_PART_TYPES];
+    if (!field && !part) continue;
     for (const point of item[type] ?? []) {
       const value = numberOrNull(point?.reportedValue);
       if (value === null || !point?.asOfDate) continue;
       if (currency && point.currencyCode && point.currencyCode !== currency) continue;
+      if (part) { partsByDate.set(point.asOfDate, { ...partsByDate.get(point.asOfDate), [part]: value }); continue; }
       const row = byDate.get(point.asOfDate) ?? {};
       (row as JsonRecord)[field] = ABSOLUTE_FIELDS.has(field) ? Math.abs(value) : value;
       byDate.set(point.asOfDate, row);
     }
   }
+  byDate.forEach((row, date) => addUp(row, partsByDate.get(date) ?? {}));
   return byDate;
 }
 
 async function fetchYahooAnnual(ticker: string, config: UpdaterConfig, currency?: string): Promise<Map<string, Partial<AnnualRow>>> {
-  const query = new URLSearchParams({ type: Object.keys(YAHOO_ANNUAL_TYPES).join(','), period1: '1262304000', period2: String(Math.floor(Date.now() / 1000) + 86_400) });
+  const query = new URLSearchParams({ type: Object.keys(YAHOO_ANNUAL_TYPES).concat(Object.keys(YAHOO_PART_TYPES)).join(','), period1: '1262304000', period2: String(Math.floor(Date.now() / 1000) + 86_400) });
   return parseYahooAnnual(await fetchJson(`${YAHOO_TIMESERIES_URL}/${encodeURIComponent(ticker)}?${query}`, `[ fundamen  ] ${ticker}`, config, { 'User-Agent': BROWSER_UA }), currency);
 }
 
@@ -625,12 +648,35 @@ export function restateAnnualEps(rows: AnnualRow[], sec: SecFundamentals | null)
 
 const emptyRow = (end: string): AnnualRow => ({ end, revenue: null, grossProfit: null, operatingIncome: null, ebitda: null, netIncome: null, eps: null, operatingCashFlow: null, capex: null, fcf: null, dividendsPaid: null, assets: null, currentAssets: null, currentLiabilities: null, cash: null, longInvestments: null, receivables: null, debt: null, equity: null, taxRate: null });
 
+/** Yahoo's revenue or EBITDA of a year both sources have may differ by this much, else it is another definition of the line */
+const SAME_LINE = 0.02;
+/**
+ * The fields Yahoo must not fill for this company: a year both have tells whether Yahoo means the same line (Hasbro's cost of
+ * revenue leaves out a part, a series of both would jump). Revenue is refused by a year that differs; EBITDA, right in 433 of 548
+ * years only, also needs a year that agrees
+ */
+function otherDefinition(sec: AnnualRow[], yahoo: Map<string, Partial<AnnualRow>>): Set<string> {
+  const out = new Set<string>();
+  (['revenue', 'ebitda'] as const).forEach((key) => {
+    const same: boolean[] = [];
+    Array.from(yahoo).forEach(([date, values]) => {
+      const own = sec.find((r) => Math.abs(dayDiff(r.end, date)) <= 10)?.[key];
+      const theirs = values[key];
+      if (own && theirs) same.push(Math.abs(theirs / own - 1) <= SAME_LINE);
+    });
+    if (same.includes(false) || (key === 'ebitda' && !same.length)) out.add(key);
+  });
+  return out;
+}
+
 /** SEC rows win; Yahoo only fills null fields of a row whose period end is within 10 days, and adds rows SEC has none for (newer than the SEC history or when SEC has fewer than 3 rows). */
 export function mergeAnnual(sec: AnnualRow[], yahoo: Map<string, Partial<AnnualRow>>): { rows: AnnualRow[]; source: 'sec' | 'sec+yahoo' | 'yahoo' } {
   const rows = sec.map((r) => ({ ...r }));
   let filled = false;
   const usable = new Set<string>();
-  for (const [date, values] of Array.from(yahoo)) {
+  const refused = otherDefinition(sec, yahoo);
+  for (const [date, all] of Array.from(yahoo)) {
+    const values = Object.fromEntries(Object.entries(all).filter(([key]) => !refused.has(key))) as Partial<AnnualRow>;
     const near = rows.find((r) => Math.abs(dayDiff(r.end, date)) <= 10);
     if (near) {
       usable.add(near.end);
