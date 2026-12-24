@@ -640,6 +640,32 @@ describe('pipeline', () => {
     expect((await readdir(join(dir, 'companies'))).sort()).toEqual(['AAA', 'BBB']); // skipped stocks (EEE no market cap, FFF no SEC facts) leave no history behind
   });
 
+  test('a ticker published from TradingView is left alone on GitHub for 60 minutes', async () => {
+    const actions = process.env.GITHUB_ACTIONS;
+    const stamp = (minutes: number) => writeFile(join(dir, 'tradingview.json'), JSON.stringify({ version: 1, tickers: { AAA: new Date(Date.now() - minutes * 60_000).toISOString() } }));
+    try {
+      delete process.env.GITHUB_ACTIONS;
+      await run(controls());
+      const published = await readText('companies/AAA/meta.json');
+      chartLength = 410; // every stock has new closes from here on
+      process.env.GITHUB_ACTIONS = 'true';
+      await stamp(59);
+      expect(await run(controls())).toMatchObject({ updated: 1, rows: 2 });
+      expect(await readText('companies/AAA/meta.json')).toBe(published);
+      await stamp(61);
+      expect(await run(controls())).toMatchObject({ updated: 1, rows: 2 });
+      expect(await readText('companies/AAA/meta.json')).not.toBe(published);
+      // on the owner's machine a young stamp holds nothing
+      delete process.env.GITHUB_ACTIONS;
+      await stamp(1);
+      chartLength = 420;
+      expect(await run(controls())).toMatchObject({ updated: 2 });
+    } finally {
+      if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+      else process.env.GITHUB_ACTIONS = actions;
+    }
+  });
+
   test('a line says updated only when a file of the stock changed, else unchanged; both count as processed', async () => {
     const lines: string[] = [];
     const realLog = console.log;
