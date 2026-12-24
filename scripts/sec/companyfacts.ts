@@ -36,6 +36,7 @@
  * - an issuer that tags no nonzero debt line for the last 3 years is debt-free: debt 0 at every period (owner answer N13, see
  *   DEBT_PRESENCE_TAGS)
  */
+import { withWholeRevenue } from './bank-revenue';
 import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, FY_TTM_ONLY, HELPER_IFRS, HELPER_TAGS, kindUnit, revenueTagsOf, SEC_FIELDS, type FieldKind } from './tags';
 import { shareSplits } from './splits';
 
@@ -569,7 +570,8 @@ export function reportingBasis(facts: Json, taxonomies: string[] = TAXONOMIES): 
 export type ParseOptions = { splits?: Split[]; taxonomies?: string[] };
 
 /** The SEC layer of one company, or null when the response has no usable facts in the taxonomies */
-export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecFundamentals | null {
+export function parseCompanyFacts(reported: Json, options: ParseOptions = {}): SecFundamentals | null {
+  const facts = withWholeRevenue(reported);
   const taxonomies = options.taxonomies ?? TAXONOMIES;
   if (!taxonomies.some((t) => facts?.facts?.[t])) return null;
   const basis = reportingBasis(facts, taxonomies);

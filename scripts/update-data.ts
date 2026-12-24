@@ -25,6 +25,7 @@ import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings,
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
 import { fxPairs, fxPoints, rateAt, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
 import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, ttmAccession, withClassShares } from './sec/shares';
+import { withWholeRevenue } from './sec/bank-revenue';
 import { revenueTagsOf, TAGS } from './sec/tags';
 import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, type SignalsResult } from '../src/core/signals';
 import { loadSignalSources } from '../src/core/signals/load';
@@ -475,7 +476,8 @@ export type AnnualRow = {
 
 
 /** Annual rows, newest first. `us-gaap` only: foreign private issuers report IFRS and get no rows. */
-export function buildAnnualRows(facts: JsonRecord, limit = 15): AnnualRow[] {
+export function buildAnnualRows(reported: JsonRecord, limit = 15): AnnualRow[] {
+  const facts = withWholeRevenue(reported);
   if (!facts?.facts?.['us-gaap']) return [];
   const flow = (tags: string[]) => annualSeries(facts, tags, 'flow');
   const inst = (tags: string[]) => annualSeries(facts, tags, 'instant');
