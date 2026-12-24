@@ -134,8 +134,12 @@ const VALUATION: MetricDef[] = [
     },
   }),
   def({
-    id: 'forwardPe', name: { en: 'Forward P/E', ru: 'Форвардный P/E' }, formula: 'price / consensus EPS of the next fiscal year (Yahoo forwardPE)',
-    unit: 'ratio', basis: 'forward', source: 'yahoo-summary', direction: 'lower-is-better', thresholds: { good: 15, bad: 30 }, nullWhen: ADR_NULL,
+    id: 'forwardPe', name: { en: 'Forward P/E', ru: 'Форвардный P/E' }, formula: 'price / consensus EPS of the next fiscal year (Yahoo forwardPE); with another reporting currency the EPS estimate is converted to USD at the market rate',
+    unit: 'ratio', basis: 'forward', source: 'yahoo-summary', direction: 'lower-is-better', thresholds: { good: 15, bad: 30 },
+    nullWhen: {
+      en: 'the expected EPS is not positive, Yahoo has no estimate, or for an ADR the converted estimate is more than 25% away from Yahoo\'s forwardEps',
+      ru: 'ожидаемая EPS не положительна, у Yahoo нет прогноза или у ADR пересчитанный прогноз расходится с forwardEps Yahoo больше чем на 25%',
+    },
     short: { en: 'Price over next year\'s expected earnings', ru: 'Цена к ожидаемой прибыли следующего года' },
     guide: {
       en: 'Forward P/E divides the price by the analysts\' consensus EPS for the next fiscal year (Yahoo). Below the TTM P/E means earnings are expected to grow, above it means a decline. It depends on forecasts that are revised often, so read it next to the TTM P/E. The cheap-earnings preset compares it with the market, sector and peers as percentiles',
@@ -1207,7 +1211,7 @@ const ownHistory10y = (kind: 'pe' | 'pFcf', label: string, over: Text, noValue: 
 const PLANNED: MetricDef[] = [
   def({
     id: 'peg', name: { en: 'PEG ratio', ru: 'PEG' }, formula: 'forwardPe / expected yearly EPS growth in %: the 5-year consensus (earningsTrend +5y), else the next fiscal year growth (+1y); the source in pegGrowthSource', unit: 'ratio', basis: 'forward', source: 'computed', direction: 'lower-is-better', thresholds: { good: 1 },
-    nullWhen: { en: 'forward P/E is empty (a loss, ADR currency mismatch) or expected growth is zero or less in both sources', ru: 'форвардный P/E пуст (убыток, разные валюты ADR) или ожидаемый рост в обоих источниках не больше нуля' },
+    nullWhen: { en: 'forward P/E is empty (a loss, no estimate) or expected growth is zero or less in both sources', ru: 'форвардный P/E пуст (убыток, нет прогноза) или ожидаемый рост в обоих источниках не больше нуля' },
     short: { en: 'Forward P/E per point of expected growth', ru: 'Форвардный P/E на процент ожидаемого роста' },
     guide: {
       en: 'PEG divides the forward P/E by the expected yearly EPS growth in percent: the analysts\' 5-year consensus from Yahoo earningsTrend, or the growth of the next fiscal year when the 5-year figure is missing, which is often the case; pegGrowthSource says which one was used and the tooltip shows it. Around 1 or below means the growth is not overpriced, above 2 is expensive. One year of growth is noisier than five, and forecasts are optimistic on average, so pegHist on historical growth is the cross-check',
