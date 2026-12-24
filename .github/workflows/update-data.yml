@@ -171,10 +171,8 @@ jobs:
     if: needs.slot-guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # the only write: --publish pushes dist to the gh-pages branch
-    permissions:
-      contents: write
     outputs:
+      publish: ${{ steps.digest.outputs.publish }}
       health: ${{ steps.update.outputs.health }}
       health_line: ${{ steps.update.outputs.health_line }}
     steps:
@@ -244,13 +242,46 @@ jobs:
       - name: Compare api/stocks with the published feed
         id: digest
         run: bun ./scripts/update-data.ts --feed-digest
+
+  publish:
+    # its own job in the concurrency group of github-pages.yml (Stocks review ST-8): the update takes about 20 minutes and main
+    # may move meanwhile, so publishes run one after another and each builds the newest main with the newest feed
+    needs: update-data
+    if: needs.update-data.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    # the only write: --publish pushes dist to the gh-pages branch
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the newest main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Restore api/stocks of this run from the Actions cache
+        uses: actions/cache/restore@v6
+        with:
+          path: api/stocks
+          key: feed-stocks-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: feed-stocks-
+      - name: Download the published api/stocks when it is newer than the cache
+        run: bun ./scripts/update-data.ts --restore-from https://daggerok.github.io/Stocks/api/stocks/ --if-newer
       - name: Build the site with the feed
-        if: steps.digest.outputs.publish == 'true'
         run: bun run build-github-pages
-      # GitHub Pages serves the gh-pages branch (Deploy from a branch): --publish refuses an index.json without companies
-      # and force-pushes dist as one parentless commit; the same command publishes a local run without Actions
+      # GitHub Pages serves the gh-pages branch (Deploy from a branch): --publish refuses an empty or much smaller list of
+      # companies and code or data older than published, then pushes dist as one parentless commit with a lease; the same
+      # command publishes a local run without Actions
       - name: Publish the site to gh-pages
-        if: steps.digest.outputs.publish == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun ./scripts/update-data.ts --publish --no-build
@@ -259,8 +290,10 @@ jobs:
     # once a week (the run that serves the Friday evening slot, New York, after the publish so the links show the new data): one
     # issue with the signals of the last 7 days, assigned to the owner so it arrives as a notification. Any event: the slot guard
     # may let a Mac start or a manual run serve that slot (plan data-update-schedule 4.2); a skipped update skips this job too.
-    # Nothing to report, or a signals issue opened in the last 3 days, opens no issue
-    needs: update-data
+    # Nothing to report, or a signals issue opened in the last 3 days, opens no issue. A publish that was skipped (same feed) or
+    # replaced by a later one in the pages group does not hold the issue back, a failed one does
+    needs: [update-data, publish]
+    if: always() && needs.update-data.result == 'success' && needs.publish.result != 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

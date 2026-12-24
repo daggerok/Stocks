@@ -11,6 +11,8 @@ on:
 permissions:
   contents: write
 
+# shared with the publish job of update-data.yml: publishes run one after another, each takes the newest main and the newest
+# feed when it starts, so a publish that waited or was replaced by a later one loses nothing
 concurrency:
   group: "pages"
   cancel-in-progress: false
@@ -40,7 +42,8 @@ jobs:
       - name: Download the published api/stocks when it is newer than the cache
         run: bun ./scripts/update-data.ts --restore-from https://daggerok.github.io/Stocks/api/stocks/ --if-newer
       - run: time bun run build-github-pages
-      # refuses an index.json without companies, then force-pushes dist to gh-pages as one parentless commit
+      # refuses an empty or much smaller feed and code or data older than published, then pushes dist to gh-pages as one
+      # parentless commit with a lease
       - name: Publish the site to gh-pages
         env:
           GITHUB_TOKEN: ${{ github.token }}

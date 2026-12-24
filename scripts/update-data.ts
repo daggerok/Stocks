@@ -1868,15 +1868,66 @@ export function publishableCompanies(file: string, text: string | null): number 
   return rows.length;
 }
 
+/** What gh-pages serves now, for the checks of --publish: the branch tip, the main commit its site was built from and its feed */
+export interface PublishedSite { tip: string; code: string | null; companies: number; generatedAt: string }
+
+/** A publish that lists less than this share of the published companies is a broken feed, not delistings */
+export const PUBLISH_MIN_SHARE = 0.9;
+
+type Git = (args: string[]) => { ok: boolean; out: string };
+const gitIn = (cwd: string): Git => (args) => {
+  const out = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 28 });
+  return { ok: out.status === 0, out: String(out.stdout ?? '').trim() };
+};
+
+/** The site on gh-pages, null when the branch does not exist yet; throws when the remote cannot be read (never publish blind) */
+export function publishedSite(cwd: string): PublishedSite | null {
+  const git = gitIn(cwd);
+  const remote = git(['ls-remote', 'origin', `refs/heads/${PAGES_BRANCH}`]);
+  if (!remote.ok) throw new Error(`--publish: cannot read ${PAGES_BRANCH} of origin: not publishing`);
+  if (!remote.out) return null;
+  if (!git(['fetch', '--quiet', '--depth', '1', '--no-tags', 'origin', PAGES_BRANCH]).ok) throw new Error(`--publish: cannot fetch ${PAGES_BRANCH} of origin: not publishing`);
+  const tip = git(['rev-parse', 'FETCH_HEAD']).out;
+  const code = /^deploy: site from ([0-9a-f]{7,40}) /.exec(git(['log', '-1', '--format=%s', tip]).out)?.[1] ?? null;
+  let index: JsonRecord = {};
+  try { index = JSON.parse(git(['show', `${tip}:api/stocks/index.json`]).out) ?? {}; } catch { /* a broken published feed never blocks a good one */ }
+  return { tip, code, companies: Array.isArray(index.companies) ? index.companies.length : 0, generatedAt: String(index.generatedAt ?? '') };
+}
+
+/** True when HEAD is behind the commit the published site was built from; false when that commit is unknown here (a shallow checkout of the newest main) */
+export function codeIsOlder(cwd: string, code: string | null): boolean {
+  if (!code) return false;
+  const git = gitIn(cwd);
+  const resolve = () => git(['rev-parse', '--quiet', '--verify', `${code}^{commit}`]);
+  let published = resolve();
+  // a local checkout that was not pulled does not know the commit yet
+  if (!published.ok && git(['fetch', '--quiet', '--no-tags', 'origin', 'main']).ok) published = resolve();
+  return published.ok && published.out !== git(['rev-parse', 'HEAD']).out && git(['merge-base', '--is-ancestor', 'HEAD', published.out]).ok;
+}
+
+/** Why this site must not replace the published one, null when it may: older code, an older feed, or far fewer companies */
+export function publishRefusal(next: { olderCode: boolean; companies: number; generatedAt: string }, published: PublishedSite | null): string | null {
+  if (!published) return null;
+  if (next.olderCode) return `the site was built from newer code (${published.code}): pull main and build again`;
+  if (next.generatedAt && published.generatedAt > next.generatedAt) return `the published feed is newer (${published.generatedAt}) than this one (${next.generatedAt}): run --restore-from --if-newer and build again`;
+  if (next.companies < published.companies * PUBLISH_MIN_SHARE) return `this feed lists ${next.companies} companies, the published one ${published.companies}`;
+  return null;
+}
+
+/** Force-push only over the tip that was checked (empty: the branch must not exist), so a publish that landed in between is never lost */
+export const publishPushArgs = (commit: string, published: PublishedSite | null): string[] =>
+  ['push', `--force-with-lease=refs/heads/${PAGES_BRANCH}:${published?.tip ?? ''}`, 'origin', `${commit}:refs/heads/${PAGES_BRANCH}`];
+
 /**
- * --publish [--no-build]: builds the site with the local api/stocks (bun run build-github-pages) and pushes dist to the
+ * --publish [--no-build] [-y]: builds the site with the local api/stocks (bun run build-github-pages) and pushes dist to the
  * gh-pages branch, which GitHub Pages serves (Deploy from a branch); locally no Actions run is needed. The workflows call
  * it with --no-build after their own build. dist becomes ONE parentless commit (plumbing with its own index inside .git,
  * no checkout of gh-pages, no clone), force-pushed, so the branch never keeps the history of a 360 MB feed; unchanged
  * files are the same blobs, a push uploads only what changed. With GITHUB_TOKEN set (Actions) the token goes through a
- * runtime-only credential helper, never into a URL, a file or the git config.
+ * runtime-only credential helper, never into a URL, a file or the git config. Older code, an older feed or far fewer
+ * companies than published are refused (publishRefusal) unless `force` is set (-y); the push holds a lease on the checked tip.
  */
-export function publishSite(build = true): { companies: number; commit: string } {
+export function publishSite(build = true, force = false): { companies: number; commit: string } {
   const root = fileURLToPath(new URL('../', SCRIPTS_DIR));
   const git = (args: string[], env: Record<string, string> = {}, inherit = false): string => {
     const out = spawnSync('git', args, { cwd: root, env: { ...process.env, ...env }, encoding: 'utf8', stdio: inherit ? 'inherit' : ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 });
@@ -1892,7 +1943,12 @@ export function publishSite(build = true): { companies: number; commit: string }
   }
   const dist = join(root, 'dist');
   const index = join(dist, 'api', 'stocks', 'index.json');
-  const companies = publishableCompanies(index, readText(index));
+  const indexText = readText(index);
+  const companies = publishableCompanies(index, indexText);
+  const published = publishedSite(root);
+  const refusal = publishRefusal({ olderCode: codeIsOlder(root, published?.code ?? null), companies, generatedAt: String(JSON.parse(indexText ?? '{}').generatedAt ?? '') }, published);
+  if (refusal && !force) throw new Error(`--publish: ${refusal}: not publishing (-y publishes anyway)`);
+  if (refusal) console.warn(`[ publish   ] -y: publishing although ${refusal}`);
   writeFileSync(join(dist, '.nojekyll'), '');
   // the next data round compares its feed with this digest (--feed-digest): equal -> no build, no publish
   writeFileSync(join(dist, FEED_DIGEST_FILE), `${feedDigest(join(dist, 'api', 'stocks')).digest}\n`);
@@ -1904,7 +1960,7 @@ export function publishSite(build = true): { companies: number; commit: string }
     const bot = process.env.GITHUB_ACTIONS ? ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com'] : [];
     const commit = git([...bot, 'commit-tree', tree, '-m', `deploy: site from ${git(['rev-parse', '--short', 'HEAD'])} with ${companies} companies`]);
     const auth = process.env.GITHUB_TOKEN ? ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { if test "$1" = get; then printf "username=x-access-token\\npassword=%s\\n" "$GITHUB_TOKEN"; fi; }; f'] : [];
-    git([...auth, 'push', '--force', 'origin', `${commit}:refs/heads/${PAGES_BRANCH}`], {}, true);
+    git([...auth, ...publishPushArgs(commit, published)], {}, true);
     return { companies, commit };
   } finally {
     rmSync(indexEnv.GIT_INDEX_FILE, { force: true });
@@ -2551,7 +2607,9 @@ index.json is fetched and checked, then restored:
 
 Publish: GitHub Pages serves the gh-pages branch. --publish builds the site with
 the local api/stocks and force-pushes dist there as one commit (no Actions run;
-refuses an index.json without companies). The workflows add --no-build:
+refuses an index.json without companies, code or a feed older than the published
+one, and a feed with less than 90% of the published companies; -y publishes
+anyway). The workflows add --no-build:
   ./scripts/update-data.ts --signals && ./scripts/update-data.ts --publish
   bun run publish-local
 --publish also writes ${FEED_DIGEST_FILE} (sha256 of the feed without our clock
@@ -2660,7 +2718,7 @@ async function main(): Promise<void> {
       await writeScores({ also })
         .catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
       await writeSectorsSafe(also);
-      const done = publishSite(!noBuild);
+      const done = publishSite(!noBuild, process.argv.some((arg) => arg === '-y' || arg === '--yes'));
       console.log(`[ publish   ] ${PAGES_BRANCH} <- ${done.commit.slice(0, 9)} (${done.companies} companies): ${PUBLISHED_SITE_URL}`);
     } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
   }

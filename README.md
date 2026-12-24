@@ -187,7 +187,7 @@ The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, sco
 
 `./scripts/update-data.ts -l 3` runs only 3 stocks for a test (same as `MAX_FETCHES=3`), `-p 4` runs 4 at the same time (`CONCURRENCY=4`)
 
-- `--restore-from` fills an empty `api/stocks` (`-y` replaces it); `--signals` also writes what changed; `--prune` removes delisted stocks; `--publish` builds the site and force-pushes `dist` to `gh-pages`, refusing an empty feed
+- `--restore-from` fills an empty `api/stocks` (`-y` replaces it); `--signals` also writes what changed; `--prune` removes delisted stocks; `--publish` builds the site and force-pushes `dist` to `gh-pages`, refusing an empty feed, code or data older than the published ones and a feed with less than 90% of the published companies (`-y` publishes anyway)
 - `--logos` adds a short logo round to a data run (the workflow does it); `--logos-only` fills all logos without a data run and can be stopped and started again
 - The GitHub workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time and by hand, and publishes only when the feed digest differs; a push to `main` builds and publishes the site
 - `scripts/All.txt` is the owner's watchlist: it marks `isMine` and goes first in every run, it never narrows the feed

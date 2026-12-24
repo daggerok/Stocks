@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import {
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
-  indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
+  indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, bookRatio, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
@@ -1401,6 +1401,63 @@ describe('network 2', () => {
     expect(() => publishableCompanies('index.json', '{')).toThrow('not valid JSON');
     expect(() => publishableCompanies('index.json', '{"companies": []}')).toThrow('lists no companies');
     expect(publishableCompanies('index.json', '{"companies": [{"ticker": "AAA"}, {"ticker": "BBB"}]}')).toBe(2);
+  });
+
+  test('--publish refuses older code, an older feed and a feed that lost many companies', () => {
+    const published = { tip: 'a'.repeat(40), code: 'abc1234', companies: 6000, generatedAt: '2026-12-24T11:00:00Z' };
+    const next = { olderCode: false, companies: 6000, generatedAt: '2026-12-24T11:00:00Z' };
+    expect(publishRefusal(next, published)).toBeNull();
+    expect(publishRefusal({ ...next, generatedAt: '2026-12-24T12:00:00Z', companies: 5400 }, published)).toBeNull();
+    expect(publishRefusal({ ...next, companies: 1 }, null)).toBeNull();
+    expect(publishRefusal({ ...next, olderCode: true }, published)).toContain('newer code (abc1234)');
+    expect(publishRefusal({ ...next, generatedAt: '2026-12-24T10:00:00Z' }, published)).toContain('published feed is newer');
+    expect(publishRefusal({ ...next, companies: 5399 }, published)).toContain('5399 companies, the published one 6000');
+  });
+
+  test('--publish reads the published site from git, sees older code and never overwrites a publish that landed in between', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'publish-order-'));
+    try {
+      const work = join(base, 'work');
+      const git = (...args: string[]) => {
+        const out = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: work, encoding: 'utf8' });
+        return { ok: out.status === 0, out: out.stdout.trim() };
+      };
+      await mkdir(join(work, 'api', 'stocks'), { recursive: true });
+      spawnSync('git', ['init', '-q', '--bare', join(base, 'origin.git')]);
+      git('init', '-q', '-b', 'main');
+      git('remote', 'add', 'origin', join(base, 'origin.git'));
+      git('commit', '-q', '--allow-empty', '-m', 'old code');
+      const old = git('rev-parse', 'HEAD').out;
+      git('commit', '-q', '--allow-empty', '-m', 'new code');
+      const fresh = git('rev-parse', 'HEAD').out;
+      git('push', '-q', 'origin', 'main');
+      await writeFile(join(work, 'api', 'stocks', 'index.json'), '{"generatedAt": "2026-12-24T11:00:00Z", "companies": [{"ticker": "AAA"}, {"ticker": "BBB"}]}');
+      git('add', '.');
+      const tree = git('write-tree').out;
+      const deploy = (code: string) => git('commit-tree', tree, '-m', `deploy: site from ${code.slice(0, 7)} with 2 companies`).out;
+
+      expect(publishedSite(work)).toBeNull();
+      const first = deploy(old);
+      expect(git(...publishPushArgs(first, null)).ok).toBe(true);
+      const seen = publishedSite(work);
+      expect(seen).toEqual({ tip: first, code: old.slice(0, 7), companies: 2, generatedAt: '2026-12-24T11:00:00Z' });
+      expect(codeIsOlder(work, seen!.code)).toBe(false);
+
+      // a code deploy lands while the data run still holds the first tip
+      const second = deploy(fresh);
+      expect(git(...publishPushArgs(second, seen)).ok).toBe(true);
+      const late = git('commit-tree', tree, '-m', 'late').out;
+      expect(git(...publishPushArgs(late, seen)).ok).toBe(false);
+      expect(git(...publishPushArgs(late, null)).ok).toBe(false);
+      expect(publishedSite(work)!.tip).toBe(second);
+
+      expect(codeIsOlder(work, fresh.slice(0, 7))).toBe(false);
+      git('reset', '-q', '--hard', old);
+      expect(codeIsOlder(work, fresh.slice(0, 7))).toBe(true);
+      expect(codeIsOlder(work, 'fffffff')).toBe(false);
+      git('remote', 'set-url', 'origin', join(base, 'missing.git'));
+      expect(() => publishedSite(work)).toThrow('cannot read gh-pages');
+    } finally { await rm(base, { recursive: true, force: true }); }
   });
 
   test('--restore-from --if-newer keeps a local feed as new as the site and replaces an older one', async () => {
