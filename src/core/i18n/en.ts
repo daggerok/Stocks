@@ -318,6 +318,7 @@ export const en: Record<string, string> = {
   'dcf.flow.epsOperating': 'EPS flow (operating)',
   'dcf.reset': 'Back to the feed values',
   'dcf.basis': 'Feed values: {basis}',
+  'dcf.own': 'Your own values, new reports do not change them: {fields}',
   'dcf.foreign': 'Foreign issuer: amounts in USD, per share = per ordinary share (one ADR can stand for several shares)',
   'dcf.flow.fcf': 'FCF flow',
   'dcf.flow.eps': 'EPS flow',

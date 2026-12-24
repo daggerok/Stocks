@@ -279,13 +279,13 @@ export function defaultGrowth(metrics: Json | null): { g1: number; g2: number } 
 
 // ---- the owner's DCF inputs of one ticker as a user-data file (owner answer N39): user-data/dcf/<T>.json ----
 
-export const DCF_DOC_SCHEMA_VERSION = 1;
-/** The edited inputs of one ticker; null amounts are empty fields. Rates in percent, amounts in USD, shares as a count */
-export type DcfDoc = {
-  schemaVersion: number;
-  ticker: string;
+/** 1: every input, as the app wrote it until 2026-12-24; 2: only the inputs the owner changed. Both are read, new edits are written as 2 */
+export const DCF_DOC_SCHEMA_VERSION = 2;
+export const DCF_DOC_FULL_VERSION = 1;
+/** The inputs of the DCF tab. Rates in percent, amounts in USD, shares as a count; null amounts are empty fields */
+export type DcfFields = {
   epsSource: EpsSource;
-  /** which cash flow `fcf` holds; missing in an older file = reported */
+  /** which cash flow `fcf` holds; missing in a version 1 file = reported */
   fcfSource: FcfSource;
   g1: number;
   g2: number;
@@ -295,38 +295,99 @@ export type DcfDoc = {
   eps: number | null;
   epsOperating: number | null;
   netDebt: number | null;
-  /** finance leases + minority interest + preferred stock, USD: added to netDebt in the equity bridge; missing in an older file = null (counts 0) */
+  /** finance leases + minority interest + preferred stock, USD: added to netDebt in the equity bridge; missing in a version 1 file = null (counts 0) */
   claims: number | null;
   shares: number | null;
 };
+/** The saved inputs of one ticker. A field that is not there follows the feed; null is a field the owner emptied */
+export type DcfDoc = { schemaVersion: number; ticker: string } & Partial<DcfFields>;
 const DOC_RATES = ['g1', 'g2', 'wacc', 'terminalGrowth'] as const;
 const DOC_AMOUNTS = ['fcf', 'eps', 'epsOperating', 'netDebt', 'claims', 'shares'] as const;
+const DOC_NUMBERS = [...DOC_RATES, ...DOC_AMOUNTS] as const;
+export type DcfNumberField = (typeof DOC_NUMBERS)[number];
+/** One edit of the tab: a number field (null = emptied) or one of the two switches */
+export type DcfEdit = { field: DcfNumberField; value: number | null } | { field: 'epsSource'; value: EpsSource } | { field: 'fcfSource'; value: FcfSource };
+
+const feedFcf = (feed: DcfFeedInputs, source: FcfSource): number | null => (source === 'afterSbc' ? feed.fcfAfterSbc ?? feed.fcf : feed.fcf);
+
+/** The inputs of a ticker without saved ones: FCF after SBC when SBC is tagged (audit Q6: SBC is pay), the starting growth and the default rates */
+export function dcfFeedDefaults(feed: DcfFeedInputs, metrics: Json | null): DcfFields {
+  const fcfSource: FcfSource = feed.fcfAfterSbc !== null ? 'afterSbc' : 'reported';
+  return { epsSource: 'reported', fcfSource, claims: feed.claims, ...defaultGrowth(metrics), wacc: DCF_DEFAULTS.wacc, terminalGrowth: DCF_DEFAULTS.terminalGrowth, fcf: feedFcf(feed, fcfSource), eps: feed.eps, epsOperating: feed.epsOperating, netDebt: feed.netDebt, shares: feed.shares };
+}
+
+/** What the tab shows: the saved fields over today's feed. An FCF that was not changed follows the feed under the chosen source */
+export function dcfFieldsOf(doc: DcfDoc | null, feed: DcfFeedInputs, metrics: Json | null): DcfFields {
+  const base = dcfFeedDefaults(feed, metrics);
+  if (!doc) return base;
+  const { schemaVersion, ticker, ...own } = doc;
+  const fields: DcfFields = { ...base, fcf: feedFcf(feed, own.fcfSource ?? base.fcfSource), ...own };
+  // version 1 files older than the operating EPS have none: the feed value stands in
+  if (schemaVersion === DCF_DOC_FULL_VERSION) fields.epsOperating = own.epsOperating ?? base.epsOperating;
+  return fields;
+}
+
+/** The number fields whose shown value is the owner's and not the feed's: a new filing or split does not update them */
+export function dcfOwnNumbers(doc: DcfDoc | null, feed: DcfFeedInputs, metrics: Json | null): DcfNumberField[] {
+  if (!doc) return [];
+  const shown = dcfFieldsOf(doc, feed, metrics);
+  const free = dcfFieldsOf({ schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker: doc.ticker, fcfSource: shown.fcfSource }, feed, metrics);
+  return DOC_NUMBERS.filter((k) => shown[k] !== free[k]);
+}
+
+/**
+ * The saved doc after one edit: only that field joins the owner's fields. A version 1 file holds every input of its day and does not
+ * say which ones were typed, so what differs from today's feed is kept and what equals it follows the feed from now on
+ */
+export function editDcfDoc(doc: DcfDoc | null, ticker: string, edit: DcfEdit, feed: DcfFeedInputs, metrics: Json | null): DcfDoc {
+  const base = dcfFeedDefaults(feed, metrics);
+  let next: DcfDoc = { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker };
+  if (doc && doc.schemaVersion === DCF_DOC_FULL_VERSION) {
+    const shown = dcfFieldsOf(doc, feed, metrics);
+    const own = dcfOwnNumbers(doc, feed, metrics);
+    own.forEach((k) => { Object.assign(next, { [k]: shown[k] }); });
+    if (shown.epsSource !== base.epsSource) next.epsSource = shown.epsSource;
+    if (shown.fcfSource !== base.fcfSource || own.indexOf('fcf') >= 0) next.fcfSource = shown.fcfSource;
+  } else if (doc) next = { ...doc };
+  const fcfSource = next.fcfSource ?? base.fcfSource;
+  Object.assign(next, { [edit.field]: edit.value });
+  // the switch puts the matching feed value into the base, a typed base goes; a typed base keeps the source it was typed under
+  if (edit.field === 'fcfSource') delete next.fcf;
+  if (edit.field === 'fcf') next.fcfSource = fcfSource;
+  return next;
+}
 
 export function dcfDocText(doc: DcfDoc): string {
-  const out: Record<string, unknown> = { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker: doc.ticker, epsSource: doc.epsSource, fcfSource: doc.fcfSource };
+  // JSON.stringify leaves out the undefined fields, the ones that follow the feed
+  const out: Record<string, unknown> = { schemaVersion: doc.schemaVersion, ticker: doc.ticker, epsSource: doc.epsSource, fcfSource: doc.fcfSource };
   DOC_RATES.forEach((k) => { out[k] = doc[k]; });
-  DOC_AMOUNTS.forEach((k) => { out[k] = finite(doc[k]) ? doc[k] : null; });
+  DOC_AMOUNTS.forEach((k) => { out[k] = doc[k] === undefined || finite(doc[k]) ? doc[k] : null; });
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-/** Reads an exported file back: every rate a number, amounts a number or null, epsSource reported or operating (missing = reported) */
+/**
+ * Reads an exported file back: rates are numbers, amounts a number or null, epsSource reported or operating. Version 1 needs every rate
+ * and gets its missing fields filled (reported, null); in version 2 a missing field follows the feed
+ */
 export function parseDcfDoc(textIn: string, ticker: string): { doc: DcfDoc | null; errors: string[] } {
   let data: any;
   try { data = JSON.parse(textIn); } catch (error) { return { doc: null, errors: [`not JSON: ${error instanceof Error ? error.message : String(error)}`] }; }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return { doc: null, errors: ['DCF file needs {"schemaVersion": 1, "ticker": "T", "g1": ..., "wacc": ...}'] };
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { doc: null, errors: ['DCF file needs {"schemaVersion": 2, "ticker": "T", "wacc": ...}'] };
   const errors: string[] = [];
-  if (data.schemaVersion !== DCF_DOC_SCHEMA_VERSION) errors.push(`schemaVersion must be ${DCF_DOC_SCHEMA_VERSION}`);
+  const full = data.schemaVersion === DCF_DOC_FULL_VERSION;
+  if (!full && data.schemaVersion !== DCF_DOC_SCHEMA_VERSION) errors.push(`schemaVersion must be ${DCF_DOC_FULL_VERSION} or ${DCF_DOC_SCHEMA_VERSION}`);
   if (data.ticker !== ticker) errors.push(`the file is for ${String(data.ticker)}, not ${ticker}`);
   const epsSource = data.epsSource === undefined ? 'reported' : data.epsSource;
   if (EPS_SOURCES.indexOf(epsSource) < 0) errors.push(`epsSource must be one of ${EPS_SOURCES.join(', ')}`);
   const fcfSource = data.fcfSource === undefined ? 'reported' : data.fcfSource;
   if (FCF_SOURCES.indexOf(fcfSource) < 0) errors.push(`fcfSource must be one of ${FCF_SOURCES.join(', ')}`);
-  DOC_RATES.forEach((k) => { if (!finite(data[k])) errors.push(`${k} must be a number`); });
+  DOC_RATES.forEach((k) => { if ((full || data[k] !== undefined) && !finite(data[k])) errors.push(`${k} must be a number`); });
   DOC_AMOUNTS.forEach((k) => { if (data[k] !== undefined && data[k] !== null && !finite(data[k])) errors.push(`${k} must be a number or null`); });
   if (errors.length) return { doc: null, errors };
-  const amount = (k: (typeof DOC_AMOUNTS)[number]): number | null => (finite(data[k]) ? data[k] : null);
-  return {
-    doc: { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, epsSource, fcfSource, g1: data.g1, g2: data.g2, wacc: data.wacc, terminalGrowth: data.terminalGrowth, fcf: amount('fcf'), eps: amount('eps'), epsOperating: amount('epsOperating'), netDebt: amount('netDebt'), claims: amount('claims'), shares: amount('shares') },
-    errors,
-  };
+  const doc: DcfDoc = { schemaVersion: data.schemaVersion, ticker };
+  if (full || data.epsSource !== undefined) doc.epsSource = epsSource;
+  if (full || data.fcfSource !== undefined) doc.fcfSource = fcfSource;
+  DOC_RATES.forEach((k) => { if (data[k] !== undefined) doc[k] = data[k]; });
+  DOC_AMOUNTS.forEach((k) => { if (full || data[k] !== undefined) doc[k] = finite(data[k]) ? data[k] : null; });
+  return { doc, errors };
 }

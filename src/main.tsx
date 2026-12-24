@@ -10,7 +10,7 @@ import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
-  cents, dcf, DCF_DEFAULTS, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfFeedInputs, DcfInput, dcfInputsFromMeta, DcfResult, defaultGrowth, EPS_SOURCES, FCF_SOURCES, FcfSource, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
+  cents, dcf, DCF_DOC_FULL_VERSION, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfEdit, DcfFeedInputs, DcfFields, dcfFieldsOf, DcfInput, dcfInputsFromMeta, DcfNumberField, dcfOwnNumbers, DcfResult, editDcfDoc, EPS_SOURCES, FCF_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
 } from './core/dcf';
 import {
   indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
@@ -5899,7 +5899,6 @@ function bindTickerPageEvents(): void {
 
 // ---- ticker page sections of plan stage 7: overview, statements, long-run charts, peers, DCF ----
 
-type DcfFields = { epsSource: EpsSource; fcfSource: FcfSource; claims: number | null; g1: number; g2: number; wacc: number; terminalGrowth: number; fcf: number | null; eps: number | null; epsOperating: number | null; netDebt: number | null; shares: number | null };
 type ResearchStore = {
   index: Record<ResearchKind, string[] | null>; // file lists of user-data/<kind>/index.json, null until loaded
   repo: Record<ResearchKind, Record<string, string | null>>; // committed texts by ticker (null: not in the repo), loaded on demand
@@ -5929,7 +5928,7 @@ function restoreResearch(): void {
     Object.keys(dcfState).forEach(ticker => {
       const f = dcfState[ticker];
       if (!f || typeof f !== 'object' || research.browser.dcf[ticker]) return;
-      const parsed = parseDcfDoc(JSON.stringify({ schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, epsSource: 'reported', ...f }), ticker);
+      const parsed = parseDcfDoc(JSON.stringify({ epsSource: 'reported', ...f, schemaVersion: DCF_DOC_FULL_VERSION, ticker }), ticker);
       if (parsed.doc) research.browser.dcf[ticker] = dcfDocText(parsed.doc);
     });
     persistResearch();
@@ -5980,8 +5979,9 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** The file of a record: the saved inputs, or no own inputs at all when nothing was changed */
 function researchText(kind: ResearchKind, ticker: string): string {
-  return dcfDocText(currentDcfDoc(ticker));
+  return dcfDocText(savedDcfDoc(ticker) ?? { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker });
 }
 
 /** Downloads the file of a record under its user-data name; returns what was downloaded */
@@ -6199,14 +6199,10 @@ function peersTabHtml(ticker: string, id: number): string {
 
 // ---- DCF ----
 
-function dcfFeedFields(ticker: string, id: number, meta: any): { fields: DcfFields; feed: DcfFeedInputs } {
-  const s = store;
-  const raw = s ? s.raw[id] : null;
-  const feed = dcfInputsFromMeta(meta, raw);
-  const growth = defaultGrowth(raw ? raw.metrics : null);
-  // a ticker without saved inputs starts on the FCF after SBC when SBC is tagged (audit Q6: SBC is pay); the switch stays
-  const fcfSource: FcfSource = feed.fcfAfterSbc !== null ? 'afterSbc' : 'reported';
-  return { feed, fields: { epsSource: 'reported', fcfSource, claims: feed.claims, g1: growth.g1, g2: growth.g2, wacc: DCF_DEFAULTS.wacc, terminalGrowth: DCF_DEFAULTS.terminalGrowth, fcf: fcfSource === 'afterSbc' ? feed.fcfAfterSbc : feed.fcf, eps: feed.eps, epsOperating: feed.epsOperating, netDebt: feed.netDebt, shares: feed.shares } };
+/** What the feed gives a ticker today: the inputs read from meta.json and the metrics behind the starting growth */
+function dcfFeedOf(id: number, meta: any): { feed: DcfFeedInputs; metrics: any } {
+  const raw = store ? store.raw[id] ?? null : null;
+  return { feed: dcfInputsFromMeta(meta, raw), metrics: raw ? raw.metrics : null };
 }
 
 /** The saved inputs of a ticker (this browser, else user-data/dcf/<T>.json), null when there are none or the file is broken */
@@ -6216,21 +6212,10 @@ function savedDcfDoc(ticker: string): DcfDoc | null {
   return parsed && parsed.doc ? parsed.doc : null;
 }
 
-function dcfFields(ticker: string, id: number, meta: any): { fields: DcfFields; feed: DcfFeedInputs } {
-  const fromFeed = dcfFeedFields(ticker, id, meta);
+function dcfFields(ticker: string, id: number, meta: any): { fields: DcfFields; feed: DcfFeedInputs; own: DcfNumberField[] } {
+  const { feed, metrics } = dcfFeedOf(id, meta);
   const saved = savedDcfDoc(ticker);
-  if (!saved) return fromFeed;
-  const fields: DcfFields = { epsSource: saved.epsSource, fcfSource: saved.fcfSource, claims: saved.claims, g1: saved.g1, g2: saved.g2, wacc: saved.wacc, terminalGrowth: saved.terminalGrowth, fcf: saved.fcf, eps: saved.eps, epsOperating: saved.epsOperating ?? fromFeed.fields.epsOperating, netDebt: saved.netDebt, shares: saved.shares };
-  return { feed: fromFeed.feed, fields };
-}
-
-/** The inputs the DCF section shows as a user-data file (the export of the dcf research kind) */
-function currentDcfDoc(ticker: string): DcfDoc {
-  const s = store;
-  const id = s ? s.keyIndex.get(ticker) : undefined;
-  const meta = metaCache.get(ticker);
-  const fields = id === undefined ? dcfFeedFields(ticker, -1, null).fields : dcfFields(ticker, id, meta === undefined ? null : meta).fields;
-  return { schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, ...fields };
+  return { feed, fields: dcfFieldsOf(saved, feed, metrics), own: dcfOwnNumbers(saved, feed, metrics) };
 }
 
 function dcfInputOf(fields: DcfFields, kind: 'fcf' | 'eps'): DcfInput {
@@ -6285,8 +6270,10 @@ function dcfResultHtml(r: DcfResult, price: number | null, kind: 'fcf' | 'eps', 
   </div>`;
 }
 
+const DCF_LABELS: Record<DcfNumberField, string> = { g1: 'dcf.g1', g2: 'dcf.g2', wacc: 'dcf.wacc', terminalGrowth: 'dcf.tg', fcf: 'dcf.fcfBase', eps: 'dcf.epsBase', epsOperating: 'dcf.epsOperatingBase', netDebt: 'dcf.netDebt', claims: 'dcf.claims', shares: 'dcf.shares' };
+
 function dcfTabHtml(ticker: string, id: number, meta: any): string {
-  const { fields, feed } = dcfFields(ticker, id, meta);
+  const { fields, feed, own } = dcfFields(ticker, id, meta);
   const view = dcfView(ticker);
   if (!view) return '';
   const price = view.price;
@@ -6310,6 +6297,7 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
   return `<section class="tp-section" data-tp-section="dcf">
     <div class="tp-row"><h3>${escapeHtml(t('dcf.title'))}</h3><button type="button" class="dd-act" data-tp-act="dcf-reset">${escapeHtml(t('dcf.reset'))}</button>${researchToolsHtml('dcf', ticker)}</div>
     <p class="scr-muted">${escapeHtml(t('dcf.basis', { basis: feed.basis }))}${feed.foreign ? ` · ${escapeHtml(t('dcf.foreign'))}` : ''}</p>
+    ${own.length ? `<p class="scr-muted" id="tp-dcf-own">${escapeHtml(t('dcf.own', { fields: own.map(field => splitUnit(t(DCF_LABELS[field])).name).join('; ') }))}</p>` : ''}
     <p class="scr-muted" id="tp-eps-operating">${escapeHtml(feed.epsOperating === null ? t('dcf.epsOperating.none') : t('dcf.epsOperating.info', { value: `$${cents(feed.epsOperating).toFixed(2)}`, tax: pct(feed.taxRate), reported: feed.eps === null ? DASH : `$${cents(feed.eps).toFixed(2)}` }))}</p>
     <div class="tp-form" data-tp-form="dcf">
       <div class="tp-group" role="group" aria-labelledby="tp-g-dcf-growth" data-tp-group="growth"><div class="tp-group-title" id="tp-g-dcf-growth">${escapeHtml(t('dcf.group.growth'))}</div><div class="tp-fields">
@@ -6341,19 +6329,18 @@ function onDcfInput(target: any): void {
   const id = ticker && s ? s.keyIndex.get(ticker) : undefined;
   if (!ticker || id === undefined) return;
   const meta = metaCache.get(ticker);
-  const fields = { ...dcfFields(ticker, id, meta === undefined ? null : meta).fields };
   const field = String(target.dataset.dcf);
   const n = numberInput(String(target.value || ''));
   const scaled = n === null ? null : n * Number(target.dataset.scale || 1);
-  if (field === 'epsSource') { const src = EPS_SOURCES.filter(x => x === target.value)[0]; if (src) fields.epsSource = src; }
-  else if (field === 'fcfSource') {
-    // the switch puts the matching feed value into the base; an edited base is replaced
-    const src = FCF_SOURCES.filter(x => x === target.value)[0];
-    if (src) { const feed = dcfFeedFields(ticker, id, meta === undefined ? null : meta).feed; fields.fcfSource = src; fields.fcf = src === 'afterSbc' ? feed.fcfAfterSbc ?? feed.fcf : feed.fcf; }
+  let edit: DcfEdit | null = null;
+  if (field === 'epsSource') { const src = EPS_SOURCES.filter(x => x === target.value)[0]; if (src) edit = { field, value: src }; }
+  else if (field === 'fcfSource') { const src = FCF_SOURCES.filter(x => x === target.value)[0]; if (src) edit = { field, value: src }; }
+  else if (field === 'g1' || field === 'g2' || field === 'wacc' || field === 'terminalGrowth') { if (scaled !== null) edit = { field, value: scaled }; }
+  else if (field === 'fcf' || field === 'eps' || field === 'epsOperating' || field === 'netDebt' || field === 'claims' || field === 'shares') edit = { field, value: scaled };
+  if (edit) {
+    const { feed, metrics } = dcfFeedOf(id, meta === undefined ? null : meta);
+    saveResearch('dcf', ticker, dcfDocText(editDcfDoc(savedDcfDoc(ticker), ticker, edit, feed, metrics)));
   }
-  else if (field === 'g1' || field === 'g2' || field === 'wacc' || field === 'terminalGrowth') { if (scaled !== null) fields[field] = scaled; }
-  else if (field === 'fcf' || field === 'eps' || field === 'epsOperating' || field === 'netDebt' || field === 'claims' || field === 'shares') fields[field] = scaled;
-  saveResearch('dcf', ticker, dcfDocText({ schemaVersion: DCF_DOC_SCHEMA_VERSION, ticker, ...fields }));
   renderTickerPage();
 }
 
