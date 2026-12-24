@@ -9,6 +9,7 @@
  * (`packFacts`, `unpackFacts`) so the instance is downloaded once, and dropped when companyfacts has the report. Pure
  * functions, no IO
  */
+import { WHOLE_REVENUE_TAGS } from './bank-revenue';
 import { column, QUARTER_GAP, TAXONOMIES, type SecFundamentals } from './companyfacts';
 import { DEBT_PRESENCE_TAGS, HELPER_IFRS, HELPER_TAGS, SEC_FIELDS, TAGS } from './tags';
 
@@ -113,6 +114,7 @@ export function readTags(): Record<string, boolean> {
   Object.keys(helper).forEach((k) => add('us-gaap', helper[k]));
   Object.keys(HELPER_IFRS).forEach((k) => add('ifrs-full', HELPER_IFRS[k]));
   Object.keys(DEBT_PRESENCE_TAGS).forEach((taxonomy) => add(taxonomy, DEBT_PRESENCE_TAGS[taxonomy]));
+  Object.keys(WHOLE_REVENUE_TAGS).forEach((taxonomy) => add(taxonomy, WHOLE_REVENUE_TAGS[taxonomy]));
   const shared: Record<string, string[]> = TAGS;
   Object.keys(shared).forEach((k) => add('us-gaap', shared[k]));
   add('us-gaap', ['Depreciation', 'AmortizationOfIntangibleAssets', 'EarningsPerShareDiluted', 'EarningsPerShareBasicAndDiluted']);
