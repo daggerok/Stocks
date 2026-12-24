@@ -1053,6 +1053,14 @@ describe('pipeline', () => {
     expect((await writeSectors({ now: NOW }))?.written).toBe(false);
   });
 
+  test('sectors.json: --publish --no-build writes it into the built dist too', async () => {
+    useBrandMocks();
+    await writeCompany(2024);
+    const also = pathToFileURL(join(dir, 'dist-copy') + '/');
+    await writeSectors({ now: NOW, also });
+    expect(await readText('dist-copy/sectors.json')).toBe(await readText('sectors.json'));
+  });
+
   test('sectors.json: every write adds the months that became computable, a frozen month stays byte-identical', async () => {
     useBrandMocks();
     await writeCompany(2025);

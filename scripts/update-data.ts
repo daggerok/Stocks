@@ -2159,7 +2159,7 @@ async function publishedFundRows(def: GroupDef, kind: 'holdings' | 'history'): P
 
 export type SectorsResult = { written: boolean; groups: number; months: number; warnings: string[] };
 
-export async function writeSectors(options: { backfill?: boolean; now?: Date } = {}): Promise<SectorsResult | null> {
+export async function writeSectors(options: { backfill?: boolean; now?: Date; also?: URL } = {}): Promise<SectorsResult | null> {
   const config = loadSectorsConfig();
   const warnings: string[] = [];
   const previous = (await readJson(sectorsFile())) as unknown as SectorsDoc | null;
@@ -2194,6 +2194,7 @@ export async function writeSectors(options: { backfill?: boolean; now?: Date } =
   const doc = buildSectorsDoc({ previous, companies, membership: merged.membership, config, nowNy: nyDateTime(options.now ?? new Date()), backfill: options.backfill ?? true, indexCloses });
   if (doc.diagnostics.missing.length) warnings.push(`${doc.diagnostics.missing.length} members are not in the stock feed (${listNames(doc.diagnostics.missing, 10)}): left out of the sums`);
   const written = await writeIfChanged(sectorsFile(), doc, compactIndexText);
+  if (options.also) await writeFeedFile(new URL(SECTORS_FILE, options.also), await readFile(sectorsFile(), 'utf8'));
   const groups = Object.keys(doc.indexes).length + Object.keys(doc.sectors).length;
   const months = Object.keys(doc.sectors).reduce((n, id) => n + doc.sectors[id].monthly.length, 0);
   console.log(`[ sectors   ] ${SECTORS_FILE}: ${groups} groups, ${months} sector months, ${written ? 'written' : 'unchanged'}`);
@@ -2209,7 +2210,7 @@ function reportSectorsWarnings(warnings: string[]): void {
 }
 
 /** Never stops a data run or a publish: the page works without sectors.json */
-const writeSectorsSafe = (): Promise<unknown> => writeSectors().catch((error) => console.warn(`[ sectors   ] WARNING ${SECTORS_FILE} not written: ${error instanceof Error ? error.message : String(error)}`));
+const writeSectorsSafe = (also?: URL): Promise<unknown> => writeSectors({ also }).catch((error) => console.warn(`[ sectors   ] WARNING ${SECTORS_FILE} not written: ${error instanceof Error ? error.message : String(error)}`));
 
 /**
  * --signals (plan stage 8): the previous index (as it was before this run) and the new one give api/stocks/signals.json. The base
@@ -2654,10 +2655,11 @@ async function main(): Promise<void> {
   else if (process.argv.includes('--publish')) {
     try {
       const noBuild = process.argv.includes('--no-build');
-      // the scores of this checkout's code over the local feed; with --no-build also into the built dist
-      await writeScores({ also: noBuild ? new URL('../dist/api/stocks/', SCRIPTS_DIR) : undefined })
+      // the scores and sectors of this checkout's code over the local feed; with --no-build also into the built dist
+      const also = noBuild ? new URL('../dist/api/stocks/', SCRIPTS_DIR) : undefined;
+      await writeScores({ also })
         .catch((error) => console.warn(`[ scores    ] ${SCORES_FILE} not written (the page computes the scores): ${error instanceof Error ? error.message : String(error)}`));
-      await writeSectorsSafe();
+      await writeSectorsSafe(also);
       const done = publishSite(!noBuild);
       console.log(`[ publish   ] ${PAGES_BRANCH} <- ${done.commit.slice(0, 9)} (${done.companies} companies): ${PUBLISHED_SITE_URL}`);
     } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }
