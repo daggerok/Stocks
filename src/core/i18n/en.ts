@@ -89,7 +89,7 @@ export const en: Record<string, string> = {
   'screener.funnel.empty': 'empties here',
   'screener.funnel.off': 'off',
   'screener.skippedFor': 'skipped for {types}',
-  'screener.skippedFor.tip': 'This metric does not apply to these business types, so their rows skip the condition instead of failing it (Guide: Sectors)',
+  'screener.skippedFor.tip': 'This metric does not apply to these business types, so their rows skip the condition instead of failing it; a row left with no condition to check does not match (Guide: Sectors)',
   'screener.notInFeed': 'not in the feed yet',
   'screener.save': 'Save',
   'screener.share': 'Copy link',

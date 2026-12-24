@@ -25,8 +25,9 @@ export type ScoringResult = { config: ScoringConfig; rows: RowScoring[] };
  * Version of the formulas in this file: the precomputed scores.json (snapshot.ts) puts it into its key, so a formula change in code
  * (no config change) never reuses an old snapshot. Bump it with every change that moves a score, a total or a status.
  * 2: an empty heavy score counts as 0 in the Total, a score may set its own minWeightShare (owner 2026-11-15, FUTU)
+ * 3: a rule with nothing to check for the business type of a row no longer holds (ST-18)
  */
-export const SCORING_FORMULA_VERSION = 2;
+export const SCORING_FORMULA_VERSION = 3;
 
 export const ruleAsPreset = (rule: Rule): Preset => ({ schemaVersion: PRESET_SCHEMA_VERSION, id: rule.id, title: rule.title, appliesTo: rule.appliesTo, match: rule.match, conditions: rule.conditions });
 
