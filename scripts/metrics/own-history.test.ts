@@ -38,6 +38,19 @@ describe('ownHistoryMetrics', () => {
     expect(m.evEbit).toBe(Math.round((last.evEbit as number) * 100) / 100);
   });
 
+  test('a 12-month sum counts for 200 days after the end of its newest quarter, today and in a past month', () => {
+    const fresh = sec();
+    const upTo = (date: string) => [...days.filter((d) => d.date < date), { date, close: 141 }];
+    // the newest quarter ended 2025-09-30: 200 days later is 2026-04-18
+    expect(ownHistoryMetrics(upTo('2026-04-18'), 141, fresh)).toMatchObject({ peOwn: 352.5, pFcfOwn: 352.5, evEbit: 176.5, evSales: 35.3 });
+    expect(ownHistoryMetrics(upTo('2026-04-19'), 141, fresh)).toMatchObject({ peOwn: null, pFcfOwn: null, evEbit: null, evSales: null, pePct10y: null });
+    // not 60 days old yet, still the newest sum of today
+    expect(ownHistoryMetrics(upTo('2025-10-28'), 141, fresh).peOwn).toBe(352.5);
+    const month = (date: string) => ownHistorySeries([...days, { date: '2026-04-18', close: 141 }, { date: '2026-05-28', close: 141 }], 141, fresh).find((m) => m.date === date);
+    expect(month('2026-04-18')?.pe).toBe(352.5);
+    expect(month('2026-05-28')).toEqual({ date: '2026-05-28', close: 141, pe: null, pFcf: null, evEbit: null, evSales: null });
+  });
+
   test('ownHistorySeries is [] without prices, with a non-USD layer, without a price and for a short price history', () => {
     expect(ownHistorySeries([], 100, null)).toEqual([]);
     expect(ownHistorySeries([], 100, { currency: 'EUR' } as unknown as SecFundamentals)).toEqual([]);

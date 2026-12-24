@@ -38,6 +38,9 @@ describe('own 5-year history', () => {
     expect(historyMetrics(days, 40, quarters(-1), [], null).pePct5y).toBeNull(); // a loss today
     expect(historyMetrics(days, 40, quarters(10, 3, 5), [], null).pFcfPct5y).toBeNull(); // negative FCF
     expect(historyMetrics(days.slice(24), 40, quarters(10), [], null).pePct5y).toBeNull(); // 4 years of prices
+    // the newest quarter ended 2025-09-30: its 12-month sum counts for 200 days, until 2026-04-18
+    expect(historyMetrics([...days, { date: '2026-04-18', close: 40 }], 40, quarters(10), [], null).pePct5y).not.toBeNull();
+    expect(historyMetrics([...days, { date: '2026-04-19', close: 40 }], 40, quarters(10), [], null)).toMatchObject({ pePct5y: null, pFcfPct5y: null });
     expect(historyMetrics(days, 40, null, [], null)).toEqual({ pePct5y: null, pFcfPct5y: null, yieldVsAvg5y: null });
   });
 
