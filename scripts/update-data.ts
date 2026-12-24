@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
-import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
+import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withoutZeroMultiples, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
 import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './metrics/own-history';
 import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from './metrics/compounder';
@@ -1588,7 +1588,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   if (staleTtm) [...STALE_TTM_MULTIPLE_KEYS, ...OWN_VALUATION_KEYS, ...IMPLIED_GROWTH_KEYS, 'pbExAoci', 'pFfo'].forEach((k) => { parts[k] = null; });
   if (parts.marketCap === undefined || parts.marketCap === null) parts.marketCap = null;
   // banks and insurers first, then the revenue sanity (owner 2026-11-15: no margin above 100% is published)
-  const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(parts, market.asOfDate ?? null), industry)) as JsonRecord;
+  const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(withoutZeroMultiples(parts, secLayer, marketCap), market.asOfDate ?? null), industry)) as JsonRecord;
   metrics.franchiseChecks10y = franchiseChecks10y(metrics);
   if (metrics.marketCap === null) return { skipped: NO_MARKET_CAP };
   if (secMissing && !rows.length) return { skipped: 'no SEC company facts and no statements (fund, trust or non-filer)' };

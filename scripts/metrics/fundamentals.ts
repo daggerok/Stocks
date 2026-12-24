@@ -469,6 +469,21 @@ export function capMultiples(usd: SecFundamentals | null, marketCap: Num): CapMu
   };
 }
 
+/** Price over an amount, and the PEGs: a value that rounds to 0 would pass as the cheapest of all, so it is never published */
+export const MULTIPLE_KEYS = ['pe', 'forwardPe', 'ps', 'forwardPs', 'pFcf', 'pFcfOwn', 'evEbitda', 'evEbit', 'evSales', 'pb', 'pbExAoci', 'pTbv', 'pNav', 'pFfo', 'peg', 'pegHist', 'forwardToTtmPe'];
+
+/**
+ * A multiple of 0 becomes null. A Yahoo P/B that rounds to 0 (BRK-B: price of a class B share over the book value of a class A one)
+ * is first recomputed as market cap / TTM equity of a USD SEC layer
+ */
+export function withoutZeroMultiples(parts: Record<string, unknown>, sec: SecFundamentals | null, marketCap: Num): Record<string, unknown> {
+  const out = { ...parts };
+  if (out.pb === 0 && sec?.currency === 'USD' && pos(marketCap)) out.pb = r2(ratio(marketCap, view(sec).ttm('equity')));
+  MULTIPLE_KEYS.forEach((k) => { if (out[k] === 0) out[k] = null; });
+  if ('peg' in out && out.peg === null) out.pegGrowthSource = null;
+  return out;
+}
+
 /** Multiples hidden for a stale annual-only TTM (owner answer N29): price or EV over a fiscal year that ended long ago */
 export const STALE_TTM_MULTIPLE_KEYS = ['pe', 'ps', 'pFcf', 'pb', 'evEbitda'];
 /** An annual-only TTM (ttmIsAnnual) older than this before the last close has its multiples hidden */
