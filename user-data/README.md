@@ -6,7 +6,7 @@ The owner's own screener data. Everything here is public: it is committed to thi
 | --- | --- |
 | `presets/<id>.json` | Own screener presets, the same schema as the base presets in `src/core/screener/presets/` (`schemaVersion` 1), each listed in `presets/index.json` (the site has no directory listing; a test checks the list) |
 | `peers.json` | Peer groups: `{"schemaVersion": 1, "groups": {"<name>": ["TICKER", ...]}}`, U.S.-listed tickers only (foreign companies through their ADRs) |
-| `dcf/<TICKER>.json` | DCF inputs edited on the ticker page: EPS flow base (reported or operating), g1, g2, WACC, terminal growth, FCF, EPS, operating EPS, net debt, shares (null = empty), listed in `dcf/index.json` |
+| `dcf/<TICKER>.json` | only the DCF inputs changed on the ticker page, the rest follows the feed (`schemaVersion` 2; a version 1 file holds all of them and is still read): EPS flow base (reported or operating), g1, g2, WACC, terminal growth, FCF, EPS, operating EPS, net debt, shares (null = emptied), listed in `dcf/index.json` |
 
 ## How data gets here
 

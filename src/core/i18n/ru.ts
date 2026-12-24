@@ -318,6 +318,7 @@ export const ru: Record<string, string> = {
   'dcf.flow.epsOperating': 'Поток EPS (операционный)',
   'dcf.reset': 'Вернуть значения фида',
   'dcf.basis': 'Значения фида: {basis}',
+  'dcf.own': 'Ваши значения, новые отчёты их не меняют: {fields}',
   'dcf.foreign': 'Иностранный эмитент: суммы в USD, на акцию = на обычную акцию (одна ADR может представлять несколько акций)',
   'dcf.flow.fcf': 'Поток FCF',
   'dcf.flow.eps': 'Поток EPS',

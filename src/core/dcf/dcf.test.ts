@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { cents, dcf, dcfDocText, DcfInput, dcfInputsFromMeta, defaultGrowth, impliedGrowthOfFeed, marginOfSafety, operatingEpsAfterTax, parseDcfDoc, reverseDcf, REVERSE_DCF_MAX, REVERSE_DCF_MIN, scenarioInput, valueGap } from '.';
+import { cents, dcf, dcfDocText, dcfFeedDefaults, dcfFieldsOf, DcfInput, dcfInputsFromMeta, dcfOwnNumbers, defaultGrowth, editDcfDoc, impliedGrowthOfFeed, marginOfSafety, operatingEpsAfterTax, parseDcfDoc, reverseDcf, REVERSE_DCF_MAX, REVERSE_DCF_MIN, scenarioInput, valueGap } from '.';
 
 const value = (input: DcfInput): number => {
   const r = dcf(input);
@@ -246,5 +246,65 @@ describe('reverse dcf on the tab: the same rules as the published column', () =>
     expect(parsed.doc).toMatchObject({ fcfSource: 'reported', claims: null, fcf: 7.3e10, netDebt: -6e10 });
     expect(parseDcfDoc(JSON.stringify({ ...old, fcfSource: 'magic' }), 'GOOGL').errors).toEqual(['fcfSource must be one of reported, afterSbc']);
     expect(parseDcfDoc(JSON.stringify({ ...old, claims: 'x' }), 'GOOGL').errors).toEqual(['claims must be a number or null']);
+  });
+});
+
+describe('saved inputs keep only what the owner changed (review ST-13)', () => {
+  // two filings of a made-up company: the second quarter brings new flows, more debt and a 2:1 split
+  const feedOf = (ttm: Record<string, unknown>) => dcfInputsFromMeta({ fundamentals: { sec: { currency: 'USD', ttm } } }, null);
+  const before = feedOf({ end: '2026-06-30', cfo: 1000, capex: 200, sbc: 100, epsDiluted: 6, sharesDiluted: 100, debt: 500, cash: 100, operatingIncome: 700, pretaxIncome: 700, incomeTax: 140, minorityInterest: 10 });
+  const after = feedOf({ end: '2026-09-30', cfo: 1400, capex: 300, sbc: 150, epsDiluted: 4, sharesDiluted: 200, debt: 900, cash: 100, operatingIncome: 900, pretaxIncome: 900, incomeTax: 180, minorityInterest: 20 });
+  const oldMetrics = { revenueGrowth3y: 8 }, newMetrics = { revenueGrowth3y: 12 };
+  const reread = (doc: Parameters<typeof dcfDocText>[0]) => parseDcfDoc(dcfDocText(doc), doc.ticker).doc;
+  const full = { schemaVersion: 1, ticker: 'MADE', ...dcfFeedDefaults(before, oldMetrics) };
+
+  test('only WACC changed, then a new report: every other input is the new one', () => {
+    const doc = editDcfDoc(null, 'MADE', { field: 'wacc', value: 11 }, before, oldMetrics);
+    expect(JSON.parse(dcfDocText(doc))).toEqual({ schemaVersion: 2, ticker: 'MADE', wacc: 11 });
+    expect(reread(doc)).toEqual(doc);
+    expect(dcfFieldsOf(reread(doc), after, newMetrics)).toEqual({ ...dcfFeedDefaults(after, newMetrics), wacc: 11 });
+    expect(dcfFieldsOf(doc, after, newMetrics)).toMatchObject({ fcf: 950, eps: 4, shares: 200, netDebt: 800, claims: 20, g1: 12, g2: 6 });
+    expect(dcfOwnNumbers(doc, after, newMetrics)).toEqual(['wacc']);
+  });
+
+  test('a second edit keeps the first, an emptied amount stays empty', () => {
+    let doc = editDcfDoc(null, 'MADE', { field: 'wacc', value: 11 }, before, oldMetrics);
+    doc = editDcfDoc(doc, 'MADE', { field: 'netDebt', value: null }, before, oldMetrics);
+    expect(reread(doc)).toEqual({ schemaVersion: 2, ticker: 'MADE', wacc: 11, netDebt: null });
+    expect(dcfFieldsOf(reread(doc), after, newMetrics)).toEqual({ ...dcfFeedDefaults(after, newMetrics), wacc: 11, netDebt: null });
+  });
+
+  test('the FCF switch follows the feed, a typed FCF keeps its source, the next switch replaces it', () => {
+    const plain = editDcfDoc(null, 'MADE', { field: 'fcfSource', value: 'reported' }, before, oldMetrics);
+    expect([dcfFieldsOf(plain, before, oldMetrics).fcf, dcfFieldsOf(plain, after, newMetrics).fcf]).toEqual([800, 1100]);
+    const typed = editDcfDoc(null, 'MADE', { field: 'fcf', value: 640 }, before, oldMetrics);
+    expect(typed).toEqual({ schemaVersion: 2, ticker: 'MADE', fcf: 640, fcfSource: 'afterSbc' });
+    const noSbc = { ...after, fcfAfterSbc: null, sbc: null };
+    expect(dcfFieldsOf(typed, noSbc, newMetrics)).toMatchObject({ fcf: 640, fcfSource: 'afterSbc' });
+    expect(editDcfDoc(typed, 'MADE', { field: 'fcfSource', value: 'reported' }, after, newMetrics)).toEqual({ schemaVersion: 2, ticker: 'MADE', fcfSource: 'reported' });
+  });
+
+  test('an old full file reads as it is, and the tab can name what it holds back', () => {
+    expect(reread(full)).toEqual(full);
+    expect(dcfFieldsOf(reread(full), before, oldMetrics)).toEqual(dcfFeedDefaults(before, oldMetrics));
+    expect(dcfOwnNumbers(full, before, oldMetrics)).toEqual([]);
+    expect(dcfFieldsOf(full, after, newMetrics)).toEqual(dcfFeedDefaults(before, oldMetrics));
+    expect(dcfOwnNumbers(full, after, newMetrics)).toEqual(['g1', 'g2', 'fcf', 'eps', 'epsOperating', 'netDebt', 'claims', 'shares']);
+  });
+
+  test('an edit of an old full file: what equals the feed follows it from now on, what differs stays', () => {
+    const doc = editDcfDoc({ ...full, eps: 7 }, 'MADE', { field: 'wacc', value: 11 }, before, oldMetrics);
+    expect(doc).toEqual({ schemaVersion: 2, ticker: 'MADE', eps: 7, wacc: 11 });
+    expect(dcfFieldsOf(doc, after, newMetrics)).toEqual({ ...dcfFeedDefaults(after, newMetrics), eps: 7, wacc: 11 });
+    // the feed has moved: the old numbers cannot be told from typed ones and the shown values do not jump
+    const late = editDcfDoc(full, 'MADE', { field: 'wacc', value: 11 }, after, newMetrics);
+    expect(dcfFieldsOf(late, after, newMetrics)).toEqual({ ...dcfFieldsOf(full, after, newMetrics), wacc: 11 });
+  });
+
+  test('version 2 checks the fields it has, an unknown version is refused', () => {
+    expect(parseDcfDoc('{"schemaVersion":2,"ticker":"MADE"}', 'MADE')).toEqual({ doc: { schemaVersion: 2, ticker: 'MADE' }, errors: [] });
+    expect(parseDcfDoc('{"schemaVersion":2,"ticker":"MADE","wacc":null,"shares":"x"}', 'MADE').errors).toEqual(['wacc must be a number', 'shares must be a number or null']);
+    expect(parseDcfDoc('{"schemaVersion":3,"ticker":"MADE"}', 'MADE').errors).toEqual(['schemaVersion must be 1 or 2']);
+    expect(parseDcfDoc('{"schemaVersion":1,"ticker":"MADE","wacc":9}', 'MADE').errors).toEqual(['g1 must be a number', 'g2 must be a number', 'terminalGrowth must be a number']);
   });
 });
