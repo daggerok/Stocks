@@ -70,6 +70,8 @@ export type SectorCompany = {
   annual: AnnualRow[];
   /** split adjusted closes, oldest first */
   closes: Close[];
+  /** closes before `date` were divided by `ratio` for a spin-off (`priceBasis` of the SEC layer) */
+  priceBasis?: Array<{ date: string; ratio: number }>;
 };
 
 export type Basis = 'quarter' | 'annual';

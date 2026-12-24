@@ -27,6 +27,14 @@ describe('ownHistoryMetrics', () => {
     expect<Record<string, unknown>>(ownHistoryMetrics([], null, null)).toEqual(allNull);
   });
 
+  test('a close before a spin-off is valued at the price of that day', () => {
+    const plain = ownHistorySeries(days, 141, sec()), spun = ownHistorySeries(days, 141, { ...sec(), priceBasis: [{ date: '2025-10-01', ratio: 1.25 }] });
+    const at = (list: typeof plain, date: string) => list.find((m) => m.date === date) as (typeof plain)[number];
+    expect(at(spun, '2025-08-28').pe).toBeCloseTo((at(plain, '2025-08-28').pe as number) * 1.25, 6);
+    expect(at(spun, '2025-08-28').close).toBe(at(plain, '2025-08-28').close);
+    expect(at(spun, '2025-10-28')).toEqual(at(plain, '2025-10-28'));
+  });
+
   test('ownHistorySeries: the window of month ends with the four multiples, the last month is the one ownHistoryMetrics uses', () => {
     const series = ownHistorySeries(days, 141, sec());
     const last = series[series.length - 1];

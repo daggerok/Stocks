@@ -3,7 +3,8 @@
  * Own-history valuation (screener plan 1.5): where today's P/E, P/FCF and dividend yield sit against the company's own
  * monthly series of the last 5 years. Pure functions, no IO.
  *
- * - month-end closes of the daily chart (split adjusted, not dividend adjusted) over the last 5 years
+ * - month-end closes of the daily chart (split adjusted, not dividend adjusted) over the last 5 years; before a spin-off the close
+ *   is taken back to the price of that day, the share counts did not change (scripts/sec/splits.ts)
  * - P/E at a month end = close × diluted weighted shares / TTM net income, P/FCF the same with TTM free cash flow (CFO - capex);
  *   TTM is the sum of 4 consecutive discrete SEC quarters, known from 60 days after the quarter end (no look-ahead), shares
  *   are those of the latest quarter or fiscal year known by then; a month with TTM of zero or less has no value
@@ -13,6 +14,7 @@
  * - yieldVsAvg5y = current dividend yield / mean of the month-end trailing-12-month yields of the last 5 years
  */
 import { column, type SecFundamentals } from '../sec/companyfacts';
+import { closeBasis } from '../sec/splits';
 
 type Num = number | null;
 type Day = { date: string; close: number };
@@ -131,6 +133,7 @@ export function historyMetrics(days: Day[], price: Num, sec: SecFundamentals | n
   const from = shift(last.date, -Math.round(5 * 365.25));
   if (days[0].date > shift(from, 31)) return none; // less than 5 years of closes
   const closes = monthEnds(days, from);
+  const priced = closes.map((d) => ({ ...d, close: d.close * closeBasis(sec?.priceBasis, d.date) }));
   const shares = sharesSeries(sec);
   const ni = ttmSeries(sec, (i) => column(sec?.quarters, 'netIncome')[i] ?? null);
   const cfo = column(sec?.quarters, 'cfo');
@@ -147,5 +150,5 @@ export function historyMetrics(days: Day[], price: Num, sec: SecFundamentals | n
     const mean = yields.length >= MIN_MONTHS ? yields.reduce((s, v) => s + v, 0) / yields.length : 0;
     yieldVsAvg5y = mean > 0 ? r2(dividendYield / mean) : null;
   }
-  return { pePct5y: multiplePct(closes, price, last.date, shares, ni), pFcfPct5y: multiplePct(closes, price, last.date, shares, fcf), yieldVsAvg5y };
+  return { pePct5y: multiplePct(priced, price, last.date, shares, ni), pFcfPct5y: multiplePct(priced, price, last.date, shares, fcf), yieldVsAvg5y };
 }

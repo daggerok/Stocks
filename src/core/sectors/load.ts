@@ -37,7 +37,7 @@ export function readCompany(apiRoot: string, ticker: string): SectorCompany | nu
   const dir = join(apiRoot, 'companies', ticker);
   const metaFile = join(dir, 'meta.json');
   if (!existsSync(metaFile)) return null;
-  const meta = readJson(metaFile) as { cik?: unknown; asOfDate?: unknown; metrics?: Record<string, unknown>; fundamentals?: { annual?: unknown; sec?: { quarters?: unknown; fy?: unknown } } };
+  const meta = readJson(metaFile) as { cik?: unknown; asOfDate?: unknown; metrics?: Record<string, unknown>; fundamentals?: { annual?: unknown; sec?: { quarters?: unknown; fy?: unknown; priceBasis?: SectorCompany['priceBasis'] } } };
   const closes: Close[] = [];
   for (let n = 1; existsSync(join(dir, 'history', page(n))); n++) {
     const doc = readJson(join(dir, 'history', page(n))) as { rows?: Array<{ Date?: string; Close?: string }> };
@@ -61,6 +61,7 @@ export function readCompany(apiRoot: string, ticker: string): SectorCompany | nu
     fy: series(sec.fy),
     annual: annual.map((r) => ({ end: r.end, netIncome: num(r.netIncome), eps: num(r.eps) })),
     closes,
+    ...(Array.isArray(sec.priceBasis) ? { priceBasis: sec.priceBasis } : {}),
   };
 }
 
