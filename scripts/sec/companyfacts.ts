@@ -28,7 +28,8 @@
  * - the valuation inputs of FY_TTM_ONLY (share-based compensation, leases, ...) are stored for fiscal years and TTM only, never for
  *   quarters, and do not take part in finding fiscal years and quarter ends (so adding them cannot move a period)
  * - values are stored in the SEC unit of the field with scale 1 (currency, currency/shares, shares); share counts a filer typed
- *   in millions or thousands are restated by |net income / EPS| of the same period (withShareScale)
+ *   in millions or thousands, or 1000 or 1000000 times too many, are restated by |net income / EPS| of the same period and the
+ *   counts of the nearby periods (withShareScale)
  * - an issuer that tags no nonzero debt line for the last 3 years is debt-free: debt 0 at every period (owner answer N13, see
  *   DEBT_PRESENCE_TAGS)
  */
@@ -701,58 +702,136 @@ export function parseCompanyFacts(facts: Json, options: ParseOptions = {}): SecF
 
 /** the share counts with an EPS of the same period to check them against */
 const SHARE_EPS: Array<[string, string]> = [['sharesDiluted', 'epsDiluted'], ['sharesBasic', 'epsBasic']];
-/** the scales a filer may have typed its share counts in by mistake (thousands, millions), largest first */
-const SHARE_SCALES = [1e6, 1e3];
+/** the scales a filer may have mistyped its share counts by: in thousands or millions, or that many times too many */
+const SHARE_SCALES = [1e6, 1e3, 1e-3, 1e-6];
 /** |net income / EPS| within this factor of scale x count counts as that scale */
 export const SHARE_SCALE_TOLERANCE = 2;
+/** the same for the counts of nearby periods, which also grow and shrink */
+const NEARBY_TOLERANCE = 3;
+/** the same when the EPS of the period says the scale too */
+const NEARBY_TOLERANCE_WITH_EPS = 10;
+/** how many nearby proven counts are asked (their median) */
+const NEARBY_COUNTS = 5;
+/** without an EPS that says the same, a count is restated only next to a proven count at most this many days away */
+const NEARBY_DAYS = 400;
+/** corrected counts prove their neighbours in the next pass; the passes stop when nothing changes, at the latest here */
+const SHARE_SCALE_PASSES = 10;
 
-/** 1000000, 1000 or 1: how many shares one unit of `shares` stands for, judged by |net income / EPS| of the same period */
-export function shareScale(netIncome: number | null, eps: number | null, shares: number | null): number {
-  if (netIncome === null || eps === null || shares === null || !(shares > 0) || netIncome === 0 || eps === 0) return 1;
-  const ratio = Math.abs(netIncome / eps) / shares;
-  for (const scale of SHARE_SCALES) if (ratio >= scale / SHARE_SCALE_TOLERANCE && ratio <= scale * SHARE_SCALE_TOLERANCE) return scale;
-  return 1;
+/** the scale that takes `from` to `to` within the tolerance; 1 = they agree, null = no scale a filer types in */
+function scaleBetween(from: number, to: number, tolerance: number): number | null {
+  const ratio = to / from;
+  for (const scale of [1, ...SHARE_SCALES]) if (ratio >= scale / tolerance && ratio <= scale * tolerance) return scale;
+  return null;
+}
+
+/** 1000000, 1000, 1, 0.001 or 0.000001: how many shares one unit of `shares` stands for, judged by |net income / EPS| of the same period; null = the EPS cannot tell */
+export function shareScale(netIncome: number | null, eps: number | null, shares: number | null): number | null {
+  if (netIncome === null || eps === null || shares === null || !(shares > 0) || netIncome === 0 || eps === 0) return null;
+  return scaleBetween(shares, Math.abs(netIncome / eps), SHARE_SCALE_TOLERANCE);
+}
+
+type ProvenCount = { end: string; count: number };
+
+/** true when a and b are within the factor of each other */
+const within = (a: number, b: number, factor: number): boolean => a <= b * factor && b <= a * factor;
+
+/** the scale of one count: its own |net income / EPS| and the proven counts of the nearby periods (see withShareScale) */
+function countScale(count: number, end: string, netIncome: number | null, eps: number | null, proven: ProvenCount[]): number {
+  const own = shareScale(netIncome, eps, count);
+  if (own === 1) return 1;
+  const byEps = own !== null && own > 1 ? own : 1;
+  const nearest = proven.map((p) => ({ ...p, gap: Math.abs(days(p.end, end)) })).sort((a, b) => a.gap - b.gap).slice(0, NEARBY_COUNTS);
+  if (!nearest.length) return byEps;
+  const close = nearest.filter((p) => p.gap <= NEARBY_DAYS);
+  const before = close.filter((p) => p.end < end)[0], after = close.filter((p) => p.end > end)[0];
+  if (nearest.length % 2 === 0) nearest.pop();
+  const median = nearest.map((p) => p.count).sort((a, b) => a - b)[(nearest.length - 1) / 2];
+  // the EPS says how many times too many: the nearby counts only have to be on the same side
+  if (own !== null && own < 1 && within(median, count * own, NEARBY_TOLERANCE_WITH_EPS)) return own;
+  const nearby = scaleBetween(count, median, NEARBY_TOLERANCE);
+  if (nearby === null) return byEps;
+  if (nearby === 1 || nearby === own) return nearby;
+  const restated = count * nearby;
+  if (nearby < 1) {
+    // an EPS that fits no scale still speaks for the count when it is nearer to it than to the restated one
+    const implied = netIncome && eps ? Math.abs(netIncome / eps) : null;
+    const against = implied !== null && Math.abs(Math.log(implied / count)) < Math.abs(Math.log(implied / restated));
+    return close.length && !against ? nearby : byEps;
+  }
+  // a company can really have had 1000 times fewer shares (before its IPO): too few has to fit between the counts of both sides
+  const fits = before && after && restated >= Math.min(before.count, after.count) / SHARE_SCALE_TOLERANCE && restated <= Math.max(before.count, after.count) * SHARE_SCALE_TOLERANCE;
+  return fits ? nearby : byEps;
 }
 
 /**
- * The layer with share counts a filer typed in millions or thousands restated to shares (McDonald's tags 708.3 for 708.3 million
- * diluted shares from fiscal 2021 on): every fiscal year, quarter and the TTM whose |net income / EPS| is 1000000 or 1000 times
- * its count (shareScale). A TTM count without an EPS check of its own takes the scale of the period it was copied from (same
- * end, same count). Counts that match, and periods without net income or EPS, stay as they are; a second pass changes nothing
+ * The layer with mistyped share counts restated to shares: typed in millions or thousands (McDonald's tags 708.3 for 708.3
+ * million diluted shares from fiscal 2021 on), or 1000 or 1000000 times too many (F&M Bank tags 3587229000 for 3587229).
+ * A count that matches |net income / EPS| of its period is proven and stays. Any other is compared with its EPS and with the
+ * median of the nearest proven counts, because the EPS or the net income can be the mistyped number (BioCryst tags an EPS of
+ * -940 next to a right count):
+ * - the proven counts agree with the count: it stays, whatever the EPS says
+ * - they say it is off by a scale: restated when the EPS says the same scale, else only next to a proven count close in time
+ * - they say nothing: too few by the EPS is restated, too many stays
+ * A TTM count is the one of the period ending at the TTM end and takes its scale. A second pass over the result changes nothing
  */
 export function withShareScale(sec: SecFundamentals): SecFundamentals {
+  let out = sec;
+  for (let pass = 0; pass < SHARE_SCALE_PASSES; pass += 1) {
+    const next = shareScalePass(out);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function shareScalePass(sec: SecFundamentals): SecFundamentals {
   let changed = false;
+  const endOf = (c: Columns, i: number): string => String(c.end?.[i] ?? '');
+  const byEps = (c: Columns, sk: string, ek: string): Array<number | null> => {
+    const ni = column(c, 'netIncome'), eps = column(c, ek);
+    return column(c, sk).map((v, i) => shareScale(ni[i] ?? null, eps[i] ?? null, v));
+  };
+  const proven: ProvenCount[] = [];
+  [sec.fy, sec.quarters].forEach((c) => {
+    if (!c) return;
+    const found: Record<number, boolean> = {};
+    SHARE_EPS.forEach(([sk, ek]) => {
+      const counts = column(c, sk);
+      byEps(c, sk, ek).forEach((s, i) => {
+        if (s !== 1 || found[i] || !endOf(c, i)) return;
+        found[i] = true;
+        proven.push({ end: endOf(c, i), count: counts[i] as number });
+      });
+    });
+  });
   const scaled = (c: Columns): { cols: Columns; scales: Record<string, number[]> } => {
     const scales: Record<string, number[]> = {};
     if (!c) return { cols: c, scales };
-    const out: Columns = { ...c };
-    const ni = column(c, 'netIncome');
+    const cols: Columns = { ...c };
     SHARE_EPS.forEach(([sk, ek]) => {
       if (!Array.isArray(c[sk])) return;
-      const eps = column(c, ek);
-      scales[sk] = column(c, sk).map((v, i) => shareScale(ni[i], eps[i], v));
+      const ni = column(c, 'netIncome'), eps = column(c, ek);
+      scales[sk] = column(c, sk).map((v, i) => (v !== null && v > 0 && endOf(c, i) ? countScale(v, endOf(c, i), ni[i] ?? null, eps[i] ?? null, proven) : 1));
       if (scales[sk].every((s) => s === 1)) return;
       changed = true;
-      out[sk] = c[sk].map((v, i) => (typeof v === 'number' && scales[sk][i] !== 1 ? Math.round(v * scales[sk][i]) : v));
+      cols[sk] = c[sk].map((v, i) => (typeof v === 'number' && scales[sk][i] !== 1 ? Math.round(v * scales[sk][i]) : v));
     });
-    return { cols: out, scales };
+    return { cols, scales };
   };
   const fy = scaled(sec.fy), quarters = scaled(sec.quarters);
   const ttm: TtmValues = { ...(sec.ttm ?? {}) };
   const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   SHARE_EPS.forEach(([sk, ek]) => {
-    const own = num(ttm[sk]);
-    if (own === null) return;
-    let scale = shareScale(num(ttm.netIncome), num(ttm[ek]), own);
-    if (scale === 1) {
-      // the TTM count is the one of the period ending at the TTM end: take that period's scale
-      [{ c: sec.quarters, s: quarters.scales[sk] }, { c: sec.fy, s: fy.scales[sk] }].forEach(({ c, s }) => {
-        if (scale !== 1 || !c || !s) return;
-        const i = (c.end ?? []).indexOf(ttm.end as string);
-        if (i >= 0 && column(c, sk)[i] === own) scale = s[i];
-      });
-    }
-    if (scale !== 1) { ttm[sk] = Math.round(own * scale); changed = true; }
+    const count = num(ttm[sk]);
+    if (count === null || !(count > 0) || typeof ttm.end !== 'string') return;
+    let scale: number | null = null;
+    [{ c: sec.quarters, s: quarters.scales[sk] }, { c: sec.fy, s: fy.scales[sk] }].forEach(({ c, s }) => {
+      if (scale !== null || !c || !s) return;
+      const i = (c.end ?? []).indexOf(ttm.end as string);
+      if (i >= 0 && column(c, sk)[i] === count) scale = s[i];
+    });
+    const by = scale ?? countScale(count, ttm.end, num(ttm.netIncome), num(ttm[ek]), proven);
+    if (by !== 1) { ttm[sk] = Math.round(count * by); changed = true; }
   });
   return changed ? { ...sec, fy: fy.cols, quarters: quarters.cols, ttm } : sec;
 }
