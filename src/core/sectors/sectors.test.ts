@@ -1,12 +1,15 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   addDays, aggregateAt, anchorOf, availableOn, buildMembership, buildSectorsDoc, capAt, drawdownOf, drawdownsByMonth, earningsBadgeAt, findPoint, forwardAt, groupViewAt, isMonthEnd,
   lastFridayClose, lookbackAt, mergeMembership, monthEnd, monthEndsBetween, normalizeTicker, nyDateTime, parseFundCloses, parseFundDate, parseHoldings, parsePeriod, percentileAt, rangeAt,
   relativeAt, relativePe, resolveMembers, sharesAt, shiftBack, splitChange, ttmAt, unclassified, validateSectorsConfig, viewAt, yahooDisagreements,
   type Close, type GroupDoc, type SecSeries, type SectorCompany, type SectorPoint, type SectorsConfig, type SectorsDoc,
 } from '.';
-import { loadSectorsConfig } from './load';
+import { loadSectorsConfig, readCompany } from './load';
 
 const CONFIG = loadSectorsConfig();
 /** The synthetic world runs from 2003 to 2019: quarters from 2004, month-end closes from 2003-12 */
@@ -209,6 +212,35 @@ describe('point in time', () => {
   test('a split-like jump of the share count is left out: closes are split adjusted already', () => {
     const split = company({ ticker: 'SPL', asOf: '2015-06-30', ni: () => 25, price: (d) => (d < '2014-07-01' ? 5 : 10), shares: (end) => (end < '2014-07-01' ? 25 : 100) });
     expect(capAt(split, '2014-05-31', CONFIG)).toEqual({ cap: 500, sharesAdjusted: false });
+  });
+});
+
+describe('reporting currency', () => {
+  const layer = (netIncome: number) => ({ end: ['2025-12-31'], netIncome: [netIncome], sharesDiluted: [10] });
+  const read = (ticker: string, fundamentals: unknown) => {
+    const root = mkdtempSync(join(tmpdir(), 'sectors-'));
+    try {
+      mkdirSync(join(root, 'companies', ticker), { recursive: true });
+      writeFileSync(join(root, 'companies', ticker, 'meta.json'), JSON.stringify({ asOfDate: '2026-12-22', metrics: { marketCap: 1000 }, fundamentals }));
+      return readCompany(root, ticker) as SectorCompany;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const annual = [{ end: '2025-12-31', netIncome: 700, eps: 70 }];
+  const quarters = { end: ['2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31'], netIncome: [175, 175, 175, 175], sharesDiluted: [10, 10, 10, 10] };
+  const earnings = (c: SectorCompany) => ttmAt(c, '2026-12-22', CONFIG)?.netIncome ?? null;
+
+  test('another currency: the fiscal year in USD, never the reported amounts', () => {
+    const pdd = read('PDD', { annual, sec: { currency: 'CNY', quarters, fy: layer(700) }, usd: { fy: layer(100) } });
+    expect(ttmAt(pdd, '2026-12-22', CONFIG)).toEqual({ netIncome: 100, basis: 'annual', end: '2025-12-31' });
+    expect(sharesAt(pdd, '2026-12-22', CONFIG)).toBe(10);
+  });
+  test('another currency without a USD layer has no past earnings', () => {
+    expect(earnings(read('PDD', { annual, sec: { currency: 'CNY', quarters, fy: layer(700) }, usd: null }))).toBeNull();
+  });
+  test('a USD filer keeps its quarters', () => {
+    expect(earnings(read('AAA', { annual, sec: { currency: 'USD', quarters, fy: layer(600) } }))).toBe(700);
   });
 });
 
