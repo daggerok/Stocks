@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { column, fiscalYearOf, parseCompanyFacts, shareScale, withShareScale, type SecFundamentals } from './companyfacts';
+import { column, fiscalYearOf, latestFiled, parseCompanyFacts, shareScale, usualSize, withShareScale, type SecFundamentals } from './companyfacts';
 import { FY_TTM_ONLY } from './tags';
 
 // A slice of Apple's companyfacts (CIK 0000320193, real values): fiscal year 2025 ends 2025-09-27, 10-Q income lines carry
@@ -67,6 +67,59 @@ describe('sec companyfacts', () => {
     expect(column(sec.fy, 'grossProfit')[i]).toBeNull(); // an 8-K fact is not a period value
     expect(sec.units.revenue).toBe('USD');
     expect(sec.units.epsDiluted).toBe('USD/shares');
+  });
+
+  test('usualSize: the median amount of a tag without signs and zeros', () => {
+    expect(usualSize([-5, 0, 7000, 6].map((val) => ({ val })))).toBe(6);
+    expect(usualSize([{ val: 0 }])).toBe(0);
+  });
+
+  test('latestFiled: a filing 1000 or 1000000 times off two earlier ones does not replace them, any other restatement does', () => {
+    const at = (vals: number[], unit = 'USD', others: number[] = []) => {
+      const facts = vals.map((val, i) => ({ val, filed: `202${i}-02-01` }));
+      return latestFiled(facts, unit, [...facts, ...others.map((val) => ({ val }))]).val;
+    };
+    expect(at([1620000, 1620000, 1620000, 1620000000000])).toBe(1620000); // INVE
+    expect(at([159613000, 159613000, 159613000000])).toBe(159613000); // IPAR
+    expect(at([159613000, 159613000, 159613])).toBe(159613000); // too small as well
+    expect(at([-4200000, -4200000, -4200000000])).toBe(-4200000);
+    expect(at([383000000, 383000000, 391035000])).toBe(391035000); // a usual restatement
+    expect(at([1000, 1000, 100000])).toBe(100000); // 100 times is no scale a filer types in
+    expect(at([5000, 5000, -5000000])).toBe(-5000000);
+    expect(at([5000, 5000, 0])).toBe(0);
+    expect(at([5000, 5000000])).toBe(5000000); // one earlier filing proves nothing
+    expect(at([5000, 5000, 5000000])).toBe(5000);
+    expect(at([5000, 5000, 5000000, 5000000])).toBe(5000000); // as many filings carry it
+    expect(at([5000, 5000, 5100, 5000000])).toBe(5000); // the amount of the latest filing without its error, not another one
+    expect(at([178517, 178517, 178517, 178517000], 'USD', [194673000, 99000000, 84399557, 0, 113000000])).toBe(178517000); // BGSF: a correction
+    const later = [{ val: 11900000, filed: '2024-02-21' }];
+    const lease = [12036, 12036, 12036000].map((val, i) => ({ val, filed: `202${i + 1}-02-17` }));
+    const before = [11585, 11000, 12500, 9800].map((val) => ({ val, filed: '2021-02-17' }));
+    expect(latestFiled(lease, 'USD', [...lease, ...before, ...later]).val).toBe(12036000); // CDE: later filings keep the corrected size
+    expect(latestFiled(lease, 'USD', [...lease, ...before]).val).toBe(12036); // the last filing so far: every fact of the tag counts
+    const goodwill = [59588, 59588, 59588000].map((val, i) => ({ val, filed: `202${i + 1}-02-17` }));
+    const usual = [55193000, 29142000, 32545000].map((val) => ({ val, filed: '2020-02-17' }));
+    expect(latestFiled(goodwill, 'USD', [...goodwill, ...usual, { val: 59588, filed: '2024-05-09' }]).val).toBe(59588000); // BGSF: mistyped again later
+    expect(at([57000, 57000, 57354000], 'USD', [])).toBe(57354000); // TVTX: 0.6% beyond the scale
+    expect(at([-5665000, -5665000, -5714459000], 'USD', [])).toBe(-5714459000); // BANC: a restatement 1009 times larger
+    expect(at([5000000, 5000000, 5000], 'shares')).toBe(5000); // a reverse split
+    expect(at([0.005, 0.005, 5], 'USD/shares')).toBe(5);
+    const oneFiling = [{ val: 7000, filed: '2024-02-01' }, { val: 7000, filed: '2024-02-01' }, { val: 7000000, filed: '2025-02-01' }];
+    expect(latestFiled(oneFiling, 'USD', oneFiling).val).toBe(7000000); // one filing that repeats its value is one witness
+  });
+
+  test('a scale error of one filing changes neither a flow nor a balance line, nor the filing date of the period', () => {
+    const facts = apple();
+    const gaap = facts.facts['us-gaap'];
+    const clean = parseCompanyFacts(apple());
+    gaap.NetIncomeLoss.units.USD.push(K(...FY25, 112010000000, '2026-10-30'), K(...FY25, 112010000000000000, '2027-04-29', '10-K/A'));
+    gaap.Assets.units.USD.push(I('2025-09-27', 359241000000, '2026-01-30', '10-Q'), I('2025-09-27', 359241000000000, '2026-05-01', '10-Q'));
+    const sec = parseCompanyFacts(facts);
+    if (!sec || !clean) throw new Error('no SEC layer');
+    expect(column(sec.fy, 'netIncome')).toEqual(column(clean.fy, 'netIncome'));
+    expect(column(sec.fy, 'assets')).toEqual(column(clean.fy, 'assets'));
+    expect(sec.ttm.netIncome).toBe(clean.ttm.netIncome);
+    expect(sec.fy.filed[0]).toBe('2027-04-29');
   });
 
   test('quarters: 3-month facts, year-to-date differences, Q4 = FY - 9M; the four quarters sum to the fiscal year', () => {
