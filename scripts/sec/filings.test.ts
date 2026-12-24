@@ -71,6 +71,15 @@ describe('sec filings: reports companyfacts does not carry', () => {
     expect(missingFilings({}, facts(), SEC_FORMS, '2026-08-25')).toEqual([]);
   });
 
+  test('missingFilings: a report with cover facts only is missing, an amendment with cover facts only is not', () => {
+    const cover = (form: string) => ({ facts: { ...facts().facts, dei: { EntityCommonStockSharesOutstanding: { units: { shares: [row(null, '2026-07-20', 5, form, '2026-08-01', 'Q2-26')] } } }, srt: { Something: usd([row(null, '2026-06-30', 1, form, '2026-08-01', 'Q2-26')]) } } });
+    const index = (form: string) => ({ filings: { recent: { ...INDEX.filings.recent, form: [form, ...INDEX.filings.recent.form.slice(1)] } } });
+    expect(missingFilings(index('10-Q'), cover('10-Q'), SEC_FORMS, '2026-08-25').map((f) => f.accn)).toEqual(['Q2-26']);
+    expect(missingFilings(index('10-Q/A'), cover('10-Q/A'), SEC_FORMS, '2026-08-25')).toEqual([]);
+    const ifrs = { facts: { 'ifrs-full': { Assets: usd([row(null, '2026-06-30', 1, '10-Q', '2026-08-01', 'Q2-26')]) } } };
+    expect(factAccessions(ifrs)).toEqual({ 'Q2-26': true });
+  });
+
   test('needsRead: a report never read, or read with no rows emptyRetryDays ago; a report with rows never again', () => {
     expect(MISSING_FILINGS.emptyRetryDays).toBe(30);
     expect(needsRead(undefined, '2026-12-01')).toBe(true);
