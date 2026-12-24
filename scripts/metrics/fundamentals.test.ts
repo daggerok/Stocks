@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { altman, capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, ownEbitdaMetrics, ownPFcf, piotroski, slope, staleAnnualTtm, stdev, ttmAmounts, withRevenueSanity, withSectorExceptions, REVENUE_RATIO_KEYS } from './fundamentals';
+import { altman, capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, ownEbitdaMetrics, ownPFcf, piotroski, slope, staleAnnualTtm, stdev, ttmAmounts, withoutZeroMultiples, withRevenueSanity, withSectorExceptions, REVENUE_RATIO_KEYS } from './fundamentals';
 
 type Row = Record<string, number | null>;
 /** Fiscal years newest first, one per calendar year ending 2025-12-31, plus TTM values */
@@ -236,5 +236,19 @@ describe('own P/FCF and EV of banks (audit 2026-12-05, F1 F3)', () => {
     expect(fyOnly.ffoApprox).toBe(180); // no TTM impairment: the latest fiscal year
     const years: Row[] = [{ ...GOOD, netIncome: 150, da: 60, realEstateImpairment: 20 }, GOOD, GOOD, { ...GOOD, netIncome: 80, da: 20 }];
     expect(fundamentalMetrics(sec(years, { netIncome: 100, da: 60 }), reit).ffoGrowth3y).toBe(32); // (230 / 100) ^ (1 / 3) - 1 = 1.32
+  });
+});
+
+describe('multiples that round to 0', () => {
+  test('null, never the cheapest value: P/E of a loss maker (BURU), PEG of 13.84 / 5425% (OMER)', () => {
+    expect(withoutZeroMultiples({ pe: 0, pb: 0.02 }, null, 1877542)).toEqual({ pe: null, pb: 0.02 });
+    expect(withoutZeroMultiples({ peg: 0, pegGrowthSource: 'next-year', forwardPe: 13.98, pFcfPct10y: 0 }, null, 1150462080)).toEqual({ peg: null, pegGrowthSource: null, forwardPe: 13.98, pFcfPct10y: 0 });
+  });
+
+  test('BRK-B: a P/B of 0 is recomputed from SEC equity, a foreign layer or no equity gives null', () => {
+    const brk = sec([], { equity: 761368000000 });
+    expect(withoutZeroMultiples({ pb: 0 }, brk, 1243736047616).pb).toBe(1.63);
+    expect(withoutZeroMultiples({ pb: 0 }, { ...brk, currency: 'CNY' }, 1243736047616).pb).toBeNull();
+    expect(withoutZeroMultiples({ pb: 0 }, sec([], {}), 1243736047616).pb).toBeNull();
   });
 });
