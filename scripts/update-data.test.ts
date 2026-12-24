@@ -299,14 +299,34 @@ describe('parsing', () => {
   });
 
   test('Yahoo only fills gaps and adds missing years, it never overrides SEC', () => {
-    const sec = buildAnnualRows(syntheticFacts()).map((r) => ({ ...r, ebitda: null }));
-    const merged = mergeAnnual(sec, new Map([['2026-12-28', { ebitda: 999, revenue: 1 }], ['2027-12-31', { revenue: 7 }]]));
+    const sec = buildAnnualRows(syntheticFacts()).map((r) => ({ ...r, capex: null }));
+    const merged = mergeAnnual(sec, new Map([['2026-12-28', { capex: 999, revenue: 1.005 * 100 * 1.1 ** 5 }], ['2027-12-31', { revenue: 7 }]]));
     expect(merged.source).toBe('sec+yahoo');
-    expect(merged.rows[1].ebitda).toBe(999);
+    expect(merged.rows[1].capex).toBe(999);
     expect(merged.rows[1].revenue).toBeCloseTo(100 * 1.1 ** 5, 6);
     expect(merged.rows[0]).toMatchObject({ end: '2027-12-31', revenue: 7 });
     expect(mergeAnnual([], new Map()).source).toBe('sec');
     expect(mergeAnnual([], new Map([['2025-12-31', { revenue: 1 }]])).source).toBe('yahoo');
+  });
+
+  const answer = (lines: Record<string, number>, date = '2025-12-31') => ({ timeseries: { result: Object.keys(lines).map((type) => ({ meta: { type: [type] }, [type]: [{ asOfDate: date, currencyCode: 'USD', reportedValue: { raw: lines[type] } }] })) } });
+  test('Yahoo leaves revenue and EBITDA empty: they are added up from its other lines, never from annualOperatingRevenue', () => {
+    const maker = parseYahooAnnual(answer({ annualNetIncome: 10, annualGrossProfit: 40, annualCostOfRevenue: 60, annualOperatingRevenue: 240, annualTotalOperatingIncomeAsReported: 15, annualReconciledDepreciation: 5 }));
+    expect(maker.get('2025-12-31')).toMatchObject({ revenue: 100, ebitda: 20, netIncome: 10 });
+    expect(parseYahooAnnual(answer({ annualNetIncome: 7, annualNetInterestIncome: 14, annualNonInterestIncome: 15 })).get('2025-12-31')).toEqual({ netIncome: 7, revenue: 29 });
+    expect(parseYahooAnnual(answer({ annualNetIncome: 5, annualNetInterestIncome: -2, annualNonInterestIncome: 1 })).get('2025-12-31')).toEqual({ netIncome: 5 }); // an insurer
+    expect(parseYahooAnnual(answer({ annualNetIncome: 5, annualGrossProfit: 40, annualOperatingRevenue: 240 })).get('2025-12-31')?.revenue).toBeUndefined();
+  });
+
+  test('a year both sources have tells whether Yahoo means the same line: revenue refused when one differs, EBITDA without one that agrees', () => {
+    const base = buildAnnualRows(syntheticFacts())[0];
+    const row = (end: string, revenue: number | null, ebitda: number | null) => ({ ...base, end, revenue, ebitda });
+    const sec = [row('2025-12-31', null, null), row('2024-12-31', 100, 20), row('2023-12-31', 90, 18)];
+    const newest = (revenue: number, ebitda: number) => mergeAnnual(sec, new Map([['2025-12-31', { revenue: 110, ebitda: 22 }], ['2024-12-31', { revenue, ebitda }]])).rows[0];
+    expect(newest(101, 20.1)).toMatchObject({ revenue: 110, ebitda: 22 });
+    expect(newest(88, 20)).toMatchObject({ revenue: null, ebitda: 22 });
+    expect(newest(100, 30)).toMatchObject({ revenue: 110, ebitda: null });
+    expect(mergeAnnual([row('2025-12-31', null, null)], new Map([['2025-12-31', { revenue: 110, ebitda: 22 }]])).rows[0]).toMatchObject({ revenue: 110, ebitda: null });
   });
 });
 
