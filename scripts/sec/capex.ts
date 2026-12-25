@@ -8,7 +8,8 @@
  * other periods, and they were equal in the last two of them and in at least 80% of all.
  * A known tag always wins: a period that has one, or is the difference of two that have (a quarter of the year to date), stays as
  * reported. An amount that does not fit the periods around it (a quarter above its year) is not taken. A payment of the cash flow
- * statement goes before the segment note, which may hold unpaid additions (Roper 32.3M beside 35.4M paid)
+ * statement goes before the segment note, which may hold unpaid additions (Roper 32.3M beside 35.4M paid). The company's own tags
+ * (`cop:PaymentToAcquire...`, read from the reports by own-capex.ts) come last, by the same proof: they change no filled period
  */
 import { TAGS } from './tags';
 
@@ -30,6 +31,10 @@ const LAST = 2;
 /** ... and the part of all common periods */
 const SHARE = 0.8;
 const REPORT = /^(10-K|10-Q|20-F|40-F|6-K)/;
+
+/** the company's own tags among the us-gaap ones: they keep their prefix (own-capex.ts) */
+export const ownTags = (tags: Json): string[] => Object.keys(tags ?? {}).filter((tag) => tag.indexOf(':') > 0).sort();
+const isSegment = (tag: string): boolean => /segment/i.test(tag);
 
 export type CapexSource = { name: string; rows: Row[]; same: number; common: number };
 
@@ -68,7 +73,8 @@ export function capexSources(tags: Json, unit: string): CapexSource[] {
   const parts = PAYMENTS.map((tag) => ({ tag, rows: rowsOf(tags, tag, unit) })).filter((p) => p.rows.length);
   const paid = parts.flatMap((p, i) => proven(p.tag, p.rows).concat(parts.slice(i + 1).flatMap((q) => proven(`${p.tag}+${q.tag}`, sumOf(p.rows, q.rows)))));
   paid.sort((a, b) => b.same / b.common - a.same / a.common || b.same - a.same);
-  return paid.concat(proven(SEGMENT, rowsOf(tags, SEGMENT, unit)));
+  const own = ownTags(tags).flatMap((tag) => proven(tag, rowsOf(tags, tag, unit)));
+  return paid.concat(proven(SEGMENT, rowsOf(tags, SEGMENT, unit)), own.filter((s) => !isSegment(s.name)), own.filter((s) => isSegment(s.name)));
 }
 
 const DAY = 86_400_000;
@@ -94,7 +100,7 @@ const contradicts = (r: Row, amounts: Row[]): boolean => amounts.some((o) => (ho
 /** The us-gaap tags with the proven capex of every period that has none; the same object when there is nothing to add */
 export function withProvenCapex(tags: Json): Json {
   const target = TAGS.capex[0];
-  const units = new Set(CAPEX_PROOF_TAGS.flatMap((tag) => Object.keys(tags?.[tag]?.units ?? {})));
+  const units = new Set(CAPEX_PROOF_TAGS.concat(ownTags(tags)).flatMap((tag) => Object.keys(tags?.[tag]?.units ?? {})));
   let out = tags;
   units.forEach((unit) => {
     const sources = capexSources(tags, unit);
