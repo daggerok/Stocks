@@ -9,9 +9,12 @@
  * - the amount is the one of a quarter of the same tag that starts in that year or later and ends before the filing
  * Share counts stay: the average of a quarter may be the one of the year, and after a split the later filing is the right one
  */
+import { withoutOtherQuarters } from './misdated-quarter';
+
 type Row = { start?: string; end?: string; val?: number; form?: string; filed?: string };
 type Json = any;
 
+const CURRENCY = /^[A-Z]{3}$/;
 const INTERIM_FORM = /^(10-Q|6-K)/;
 const ANNUAL_FORM = /^(10-K|20-F|40-F)/;
 const daysOf = (r: Row): number => (r.start && r.end ? (Date.parse(r.end) - Date.parse(r.start)) / 86_400_000 : 0);
@@ -32,7 +35,7 @@ function cleaned(rows: Row[]): Row[] {
   return misdated.size ? rows.filter((r) => !misdated.has(r)) : rows;
 }
 
-/** the companyfacts document without the quarters that are tagged as a year; the same object when there are none */
+/** the companyfacts document without the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none */
 export function withoutMisdatedQuarters(facts: Json): Json {
   let out = facts;
   Object.keys(facts?.facts ?? {}).forEach((taxonomy) => {
@@ -41,7 +44,8 @@ export function withoutMisdatedQuarters(facts: Json): Json {
       const units = tags[tag]?.units ?? {};
       Object.keys(units).forEach((unit) => {
         if (unit === 'shares' || !Array.isArray(units[unit])) return;
-        const rows = cleaned(units[unit]);
+        const years = cleaned(units[unit]);
+        const rows = CURRENCY.test(unit) ? withoutOtherQuarters(years) : years;
         if (rows === units[unit]) return;
         const before = out.facts[taxonomy];
         out = { ...out, facts: { ...out.facts, [taxonomy]: { ...before, [tag]: { ...before[tag], units: { ...before[tag].units, [unit]: rows } } } } };
