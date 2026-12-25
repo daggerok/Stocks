@@ -650,7 +650,7 @@ describe('pipeline', () => {
       chartLength = 410; // every stock has new closes from here on
       process.env.GITHUB_ACTIONS = 'true';
       await stamp(59);
-      expect(await run(controls())).toMatchObject({ updated: 1, rows: 2 });
+      expect(await run(controls())).toMatchObject({ updated: 1, rows: 2, health: { processed: 1, line: expect.stringContaining('1 processed and 1 held') } });
       expect(await readText('companies/AAA/meta.json')).toBe(published);
       await stamp(61);
       expect(await run(controls())).toMatchObject({ updated: 1, rows: 2 });
@@ -1580,6 +1580,11 @@ describe('pipeline 2', () => {
     expect(runHealth({ refreshed: 80, failed: 10, degraded: 8 })).toMatchObject({ red: false, processed: 90, share: 0.2 });
     expect(runHealth({ refreshed: 80, failed: 10, degraded: 9 })).toMatchObject({ red: true, line: 'RED: 10 failed and 9 degraded of 90 processed stocks = 21.1% (red above 20%)' });
     expect(runHealth({ refreshed: 0, failed: 0, degraded: 0 })).toMatchObject({ red: false, share: 0 });
+    // held after a TradingView publish: not missing (run 51747840262 was 28.4% red with 782 processed)
+    expect(runHealth({ refreshed: 560, failed: 222, degraded: 0, held: 5217 })).toMatchObject({ red: false, processed: 782, line: 'ok: 222 failed and 0 degraded of 782 processed and 5217 held stocks = 3.7% (red above 20%)' });
+    // real failures stay red: above 20% of all, or most of a large fetched rest
+    expect(runHealth({ refreshed: 0, failed: 1300, degraded: 0, held: 4700 }).red).toBe(true);
+    expect(runHealth({ refreshed: 0, failed: 782, degraded: 0, held: 5217 }).red).toBe(true);
     expect([weekdaysBetween('2026-12-04', '2026-12-07'), weekdaysBetween('2026-12-01', '2026-12-08'), weekdaysBetween('2026-12-08', '2026-12-08')]).toEqual([1, 5, 0]);
     const rows = [{ ticker: 'NEW', asOfDate: '2026-12-08' }, { ticker: 'OK', asOfDate: '2026-12-01' }, { ticker: 'OLD', asOfDate: '2026-11-30' }, { ticker: 'OLDER', asOfDate: '2026-10-01' }, { ticker: 'NONE', asOfDate: null }];
     expect(staleTickers(rows)).toEqual({ asOf: '2026-12-08', tickers: ['OLDER', 'OLD'] });

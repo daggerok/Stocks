@@ -2508,18 +2508,29 @@ export async function writeSignalsIssue(dir: string, siteUrl: string = PUBLISHED
 export const HEALTH_SOURCES = ['summary', 'fundamentals', 'sec'] as const;
 /** A run is red when its failed plus degraded stocks are more than this share of the stocks it processed (owner answer Q33 a) */
 export const HEALTH_RED_SHARE = 0.2;
+/** Held stocks must not hide an outage: red too when more than this share of the fetched stocks failed or degraded ... */
+export const HEALTH_OUTAGE_SHARE = 0.5;
+/** ... and they are more than the stocks that fail in every full run (under 500) */
+export const HEALTH_OUTAGE_MIN = 600;
 /** A stock whose newest bar is more than this many weekdays older than the newest bar of the feed is stale */
 export const STALE_SESSIONS = 5;
 
 export type RunHealth = { red: boolean; processed: number; failed: number; degraded: number; share: number; line: string };
 
-/** Health of one run: processed = refreshed (updated or unchanged) + failed stocks (skipped ETFs, warrants and filtered stocks are no stocks of the feed) */
-export function runHealth(counts: { refreshed: number; failed: number; degraded: number }): RunHealth {
+/**
+ * Health of one run: processed = refreshed (updated or unchanged) + failed stocks (skipped ETFs, warrants and filtered stocks
+ * are no stocks of the feed). `held` stocks (published from TradingView under 60 minutes ago, not fetched on purpose) are part
+ * of the share's total: without them the few stocks left are mostly those that fail in every run.
+ */
+export function runHealth(counts: { refreshed: number; failed: number; degraded: number; held?: number }): RunHealth {
   const processed = counts.refreshed + counts.failed;
-  const share = processed ? (counts.failed + counts.degraded) / processed : 0;
-  const red = share > HEALTH_RED_SHARE;
+  const held = counts.held ?? 0;
+  const bad = counts.failed + counts.degraded;
+  const share = processed + held ? bad / (processed + held) : 0;
+  const red = share > HEALTH_RED_SHARE || (bad > HEALTH_OUTAGE_MIN && bad > processed * HEALTH_OUTAGE_SHARE);
   const pct = Math.round(share * 1000) / 10;
-  const line = `${red ? 'RED' : 'ok'}: ${counts.failed} failed and ${counts.degraded} degraded of ${processed} processed stocks = ${pct}% (red above ${HEALTH_RED_SHARE * 100}%)`;
+  const of = held ? `${processed} processed and ${held} held` : `${processed} processed`;
+  const line = `${red ? 'RED' : 'ok'}: ${counts.failed} failed and ${counts.degraded} degraded of ${of} stocks = ${pct}% (red above ${HEALTH_RED_SHARE * 100}%)`;
   return { red, processed, failed: counts.failed, degraded: counts.degraded, share, line };
 }
 
@@ -2589,13 +2600,14 @@ export async function run(controls: Record<string, string | undefined>, options:
   const universe: Listing[] = [];
   let failed = 0;
   const failedRows: string[] = []; // `TICKER (reason)` of every failed stock, for the step summary
+  let heldStocks = 0; // held stocks this run would have fetched (runHealth)
   for (const ticker of wanted.sort()) {
-    if (held.has(ticker)) continue;
     const listing = table.get(ticker);
-    if (!listing) { if (config.tickers) { failed += 1; failedRows.push(`${ticker} (not in the SEC exchange table)`); console.warn(`[ universe  ] ${ticker}: not found in the SEC exchange table`); } continue; }
+    if (!listing) { if (config.tickers && !held.has(ticker)) { failed += 1; failedRows.push(`${ticker} (not in the SEC exchange table)`); console.warn(`[ universe  ] ${ticker}: not found in the SEC exchange table`); } continue; }
     if (!config.exchanges.has(listing.exchange.toUpperCase())) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, listed on ${listing.exchange}`); continue; }
     // an explicit TICKERS list and the owner's watchlist always win over the preferred, warrant, right and unit filter
     if (!config.tickers && !(allowed && allowed.has(ticker)) && !isOperatingTicker(ticker)) continue;
+    if (held.has(ticker)) { heldStocks += 1; continue; }
     universe.push(listing);
   }
   if (allowed) {
@@ -2698,7 +2710,7 @@ export async function run(controls: Record<string, string | undefined>, options:
     else await refreshLogos(false);
   }
   const unchanged = results.length - updated;
-  const health = runHealth({ refreshed: results.length, failed, degraded: degradedRows });
+  const health = runHealth({ refreshed: results.length, failed, degraded: degradedRows, held: heldStocks });
   const sourceCounts = Object.keys(degradedBy).map((source) => `${source} ${degradedBy[source].length}`).join(', ');
   const stale = staleTickers(companies);
   console.log(`[ done      ] ${updated} updated, ${unchanged} unchanged, ${skipped} skipped, ${failed} failed, ${degradedRows} degraded (${sourceCounts}), ${spliced.length} spliced; index lists ${companies.length} companies`);
