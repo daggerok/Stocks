@@ -622,6 +622,7 @@ export function parseCompanyFacts(reported: Json, options: ParseOptions = {}): S
     if (values.grossProfit === null && values.revenue !== null && values.costOfRevenue !== null) values.grossProfit = values.revenue - values.costOfRevenue;
     if (values.da === null && h('depreciation') !== null) values.da = (h('depreciation') as number) + (h('amortization') ?? 0);
     if (values.cash === null && h('cashAndShortTerm') !== null) values.cash = (h('cashAndShortTerm') as number) - (values.shortTermInvestments ?? 0);
+    if (values.cash === null && h('cashEquivalents') === h('cashFlowTotal')) values.cash = h('cashEquivalents');
     if (values.liabilities === null && h('liabilitiesAndEquity') !== null) {
       const equityTotal = h('equityTotal') ?? (values.equity === null ? null : values.equity + (values.minorityInterest ?? 0));
       if (equityTotal !== null) values.liabilities = (h('liabilitiesAndEquity') as number) - equityTotal;
