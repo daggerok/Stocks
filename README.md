@@ -1,33 +1,44 @@
 # Stocks
 
-Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder cares about, tick stocks into a Watchlist and open a page per stock. A client-side app (Bun, Parcel, Tailwind CSS 4) that reads a static feed built from SEC EDGAR and Yahoo Finance. Live: <https://daggerok.github.io/Stocks/>
+Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder cares about, tick stocks into a Watchlist and open a page per stock. A client-side app that reads a static feed built from SEC EDGAR and Yahoo Finance, in English and Russian. Live at https://daggerok.github.io/Stocks/
 
-<!-- toc -->
 <a id="toc"></a>
 
-**Оглавление**
+- [Contents](#english)
+  - [How to use](#how-to-use)
+  - [Features](#features)
+  - [Getting started](#getting-started)
+  - [Data](#data)
+  - [Updating the data](#updating-the-data)
+  - [License](#license)
+- [Оглавление](#russian)
+  - [Как пользоваться](#kak-polzovatsya)
+  - [Возможности](#vozmozhnosti)
+  - [Запуск для разработки](#zapusk)
+  - [Данные](#dannye)
+  - [Обновление данных](#obnovlenie-dannyh)
+  - [Лицензия](#licenziya)
 
-- [User guide](#user-guide)
-- [Features](#features)
-- [Возможности](#vozmozhnosti)
-- [Getting started](#getting-started)
-- [Data](#data)
-- [Updating the data](#updating-the-data)
-- [License](#license)
-<!-- /toc -->
+---
 
-<a id="user-guide"></a>
-## User guide
+<a id="english"></a>
 
-1. Open the live site. Type in the search box, pick Exchanges and Sectors, sort by a column header
-2. Type a filter under a column header: a space means AND, a comma means OR, `!` means NOT, `?` matches an empty value. Text: `bank`, `"two words"`, `^starts`, `/regex/`. Numbers: `>10`, `10..50`, `>1B`. Dates: `2024-06`, `-7d..`, `-1y`
+<a id="how-to-use"></a>
+## How to use
+
+1. Open https://daggerok.github.io/Stocks/ and type in the search box, pick Exchanges and Sectors, sort by a column header
+2. Type a filter under a column header: a space means AND, a comma means OR, `!` means NOT, `?` matches an empty value:
+   - Text: `bank`, `"two words"`, `^starts`, `/regex/`
+   - Numbers: `>10`, `10..50`, `>1B`
+   - Dates: `2024-06`, `-7d..`, `-1y`
 3. The badge in a header shows the column type: click to change it, Shift+click to detect it again
-4. Tick Use to put a stock into the Watchlist tab; a ticker opens its page with statements, charts, peers, DCF and similar stocks
-5. The `☰` menu copies tickers, exports .csv and .txt, edits the Blacklist and resets the page. `EN` and `RU` switch the language, the theme button cycles light, dark and system. Choices are kept in the browser
-6. 🔍 shows the Screener: click a preset chip to use it, `¬` to exclude it, `▾` to see how many stocks are left after each condition. Hover a column header for its formula
-7. The Sectors button (or `#sectors`) compares the 11 S&P 500 sectors with their own past and with the S&P 500 and Nasdaq-100
+4. Tick Use to put a stock into the Watchlist tab; click a ticker to open its page with statements, charts, peers, DCF and similar stocks
+5. Press 🔍 for the Screener: click a preset chip to use it, `¬` to exclude it, `▾` to see how many stocks are left after each condition
+6. Press Sectors to compare the 11 S&P 500 sectors with their own past and with the S&P 500 and the Nasdaq-100, and Signals to see what changed lately
+7. The `☰` menu copies tickers, exports .csv and .txt, edits the Blacklist and resets the page
+8. `EN` and `RU` switch the language, the theme button cycles light, dark and system. Hover a column header for its formula, or press Guide for all of them
 
-[к оглавлению](#toc)
+[back to contents](#toc)
 
 <a id="features"></a>
 ## Features
@@ -57,13 +68,13 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Condition editor with a funnel that shows how many stocks are left after each condition
 - Own presets: save, export, import and copy a link
 - Peer groups editor with export and import
-- Scores, archetype, status, Why and flags for every stock, with Buy criteria from -3 to +3
+- Five scores (Cheap, Quality, Safety, Dividend, Entry point), archetype, status, Why and flags for every stock, with Buy criteria from -3 to +3
 
 **Ticker page**
-- Overview with key figures, scores, status, Why and flags
-- Embedded SEC charts in four tabs: Income Statement, Cash Flow, Balance Sheet and Per Share and Other
-- Statements: income, balance sheet and cash flow for up to five years plus TTM
-- Long-run charts of revenue, income, cash flow and margins
+- Overview with key figures, scores, status, Why, flags and Buy criteria
+- Embedded SEC charts in four tabs: Income Statement, Cash Flow, Balance Sheet and Per Share & Other
+- Statements: income, balance sheet and cash flow for up to five years plus TTM with the change over a year, in USD or in the currency of the reports
+- Long-run charts of revenue, net income, cash flow and margins
 - Peers comparison
 - DCF with bear, base and bull scenarios, margin of safety, and export and import of inputs
 - Similar stocks on four metric groups, with Add to peer group and Make a filter
@@ -81,13 +92,104 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - English and Russian switch
 - Light, dark and system theme
 - Content fades out softly where the table, the lists and the windows scroll under a still edge
+- Links that open a view: `#ticker=AAPL`, `#sectors` and `#signals`
 - Choices are remembered in the browser
 
 **Data and automation**
 - Static feed from SEC EDGAR and Yahoo Finance, updated on a schedule by GitHub Actions
 - Local updater with controls for batch size, pacing, tickers, exchanges, ranges and more
 - Your own ticker list marks and refreshes your stocks first
+- Prices, valuation and dividend figures from TradingView can be published for chosen tickers, see [Updating the data](#updating-the-data)
 - Published scores, criteria, signals and sector P/E files for other apps
+- `?embed=1#ticker=AAPL` shows only the ticker page, for a frame in another app, `theme` and `lang` set its look
+
+[back to contents](#toc)
+
+<a id="getting-started"></a>
+## Getting started
+
+```bash
+bunx degit daggerok/Stocks#main ./stocks && cd stocks
+bun install
+./scripts/update-data.ts --restore-from   # downloads the published feed once
+bun run serve                             # http://localhost:1234
+bun run build                             # the production site into dist/
+```
+
+- `api/stocks` is not in git: without `--restore-from` the app reads the published feed from GitHub Pages
+- `bun run build-github-pages` builds for the `/Stocks/` public URL
+- Checks before every publish: `bun install --frozen-lockfile`, `bun test`, `bun build --target=bun scripts/update-data.ts --outfile=/dev/null`, `git diff --check`
+- Stack: Bun, Parcel, Tailwind CSS 4 and plain TypeScript. The app is in `src/`, and `src/core/` is the core without UI (i18n, metrics, scoring, screener, signals, DCF, similar stocks) with tests next to the code
+- `user-data/` holds public presets, peer groups and DCF inputs
+- Deploy: a push to `main` builds the site with the published feed and pushes it to the `gh-pages` branch
+
+[back to contents](#toc)
+
+<a id="data"></a>
+## Data
+
+- Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe only; NYSE Arca stocks, ETFs and funds are not covered
+- Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM), foreign issuers from 20-F and 40-F in USD; Yahoo fills gaps
+- Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
+- Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain, CC0, CC BY and CC BY-SA files only; about a fifth of all tickers and most large companies have one. Files, their sources and the credits: `api/stocks/logos/index.json`, `attribution.json` and `credits.html`
+- Percent values are plain numbers (`12.5` is 12.5%), money is USD, an unavailable value is empty and never `0`; most banks and insurers have no operating margin
+- Every metric is a table column; hover a header for its formula
+
+[back to contents](#toc)
+
+<a id="updating-the-data"></a>
+## Updating the data
+
+```bash
+./scripts/update-data.ts -h                    # every setting with its default
+./scripts/update-data.ts -l 3                  # a test on 3 stocks, the same as MAX_FETCHES=3
+TICKERS="AAPL MSFT" ./scripts/update-data.ts   # only these stocks
+./scripts/update-data.ts --publish             # build the site and publish it
+```
+
+- Defaults live in `scripts/update-data.config.json`, an environment variable overrides them: `MAX_FETCHES`, `REQUEST_SLEEP`, `CONCURRENCY` (or `-p 4`), `EXCHANGES`, `TICKERS`, `MARKET_CAP`, `DIVIDEND_YIELD`, `HISTORY_RANGE`, `SKIP_YAHOO`, performance and total-return ranges
+- `SEC_UA` is required: the SEC User-Agent with your contact, from the environment or `~/.config/daggerok/sec-ua`, never in a repo file
+- `--restore-from` fills an empty `api/stocks` (`-y` replaces it); `--signals` also writes what changed; `--prune` removes delisted stocks
+- `--publish` builds the site and force-pushes `dist` to `gh-pages`; it refuses an empty feed, code or data older than the published ones and a feed with less than 90% of the published companies (`-y` publishes anyway)
+- `--logos` adds a short logo round to a data run (the workflow does it); `--logos-only` fills all logos without a data run and can be stopped and started again
+- The GitHub workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time and by hand: it takes the published feed, updates it and publishes only when the feed digest differs
+- `scripts/All.txt` is the owner's watchlist: it marks `isMine` and goes first in every run, it never narrows the feed
+- Filtered runs never shrink the feed: unselected or failed stocks keep their published data
+- `update-data.sh --tradingview --publish` of the [investments](https://github.com/daggerok/investments#tradingview) repo writes prices, valuation and dividend figures from TradingView into the feed and publishes it. For 60 minutes the data runs on GitHub leave those tickers alone (`api/stocks/tradingview.json`), then a run updates them from SEC and Yahoo again; a run on your own machine does not wait
+
+[back to contents](#toc)
+
+<a id="license"></a>
+## License
+
+MIT, see [LICENSE](LICENSE)
+
+This is an independent, unofficial tool; it is not affiliated with, endorsed by, or sponsored by Nasdaq, NYSE, Cboe, the U.S. Securities and Exchange Commission, Yahoo, TradingView or any listed company. All data is reproduced from public SEC EDGAR filings, Yahoo Finance and, for some tickers, TradingView for research purposes; nothing here is investment advice
+
+Company logos under `api/stocks/logos` come from Wikimedia Commons (public domain, CC0, CC BY or CC BY-SA; source page of each file in `attribution.json`, authors and licences in [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); they are trademarks of their owners and are shown only to identify the company
+
+[back to contents](#toc)
+
+---
+
+<a id="russian"></a>
+
+Сравни все акции Nasdaq, NYSE и Cboe по цифрам, важным для долгосрочного владельца, отметь нужные в «Избранное» и открой страницу каждой. Приложение работает целиком в браузере и читает статичные данные, собранные из SEC EDGAR и Yahoo Finance, на английском и русском. Открыто на https://daggerok.github.io/Stocks/
+
+<a id="kak-polzovatsya"></a>
+## Как пользоваться
+
+1. Открой https://daggerok.github.io/Stocks/ и набери запрос в строке поиска, выбери «Биржи» и «Секторы», отсортируй таблицу по заголовку колонки
+2. Набери фильтр под заголовком колонки: пробел значит И, запятая ИЛИ, `!` НЕ, `?` находит пустые значения:
+   - Текст: `bank`, `"two words"`, `^starts`, `/regex/`
+   - Числа: `>10`, `10..50`, `>1B`
+   - Даты: `2024-06`, `-7d..`, `-1y`
+3. Бейдж в заголовке показывает тип колонки: клик меняет его, Shift+клик определяет заново
+4. Отметь «Выбор», чтобы добавить акцию во вкладку «Избранное»; клик по тикеру открывает её страницу с отчётами, графиками, пирами, DCF и похожими акциями
+5. Нажми 🔍, чтобы открыть скринер: клик по чипу включает пресет, `¬` исключает его, `▾` показывает, сколько акций остаётся после каждого условия
+6. Кнопка «Секторы» сравнивает 11 секторов S&P 500 с их прошлым, с S&P 500 и Nasdaq-100, а «Сигналы» показывают, что изменилось за последнее время
+7. Меню `☰` копирует тикеры, экспортирует .csv и .txt, редактирует чёрный список и сбрасывает страницу
+8. `EN` и `RU` переключают язык, кнопка темы меняет светлую, тёмную и системную. Наведи на заголовок колонки, чтобы увидеть формулу, или нажми «Справка», там они все
 
 [к оглавлению](#toc)
 
@@ -97,38 +199,38 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 **Таблица каталога**
 - Все акции Nasdaq, NYSE и Cboe в одной таблице с поиском, количество акций показано вверху
 - Строка поиска с подсказками фильтров и примерами запросов
-- Выбор бирж и секторов, и Hide stale, чтобы скрыть акции с ценами старше выбранного числа дней
-- Меню Columns: показать или скрыть любую колонку, с поиском, All, Clear, Toggle и Reset
+- Выбор бирж и секторов, и «Скрыть старые», чтобы убрать акции с ценами старше выбранного числа дней
+- Меню «Колонки»: показать или скрыть любую колонку, с поиском, кнопками «Все», «Очистить», «Обратить» и «Сбросить»
 - Строка фильтров под заголовками: текст, число, процент, деньги, дата и время, диапазоны, И, ИЛИ и НЕ
-- Бейдж типа колонки: клик меняет тип, Shift+клик снова определяет его сам
-- Clear Filters («Очистить фильтры»), кнопка над таблицей, пока что-то её сужает: фильтры колонок, поиск, пресеты скринера и фильтр Members снимаются одним нажатием
+- Бейдж типа колонки: клик меняет тип, Shift+клик определяет его заново
+- «Очистить фильтры», кнопка над таблицей, пока что-то её сужает: фильтры колонок, поиск, пресеты скринера и фильтр «Состав» снимаются одним нажатием
 - Sticky # нумерует строки по месту в отсортированной таблице
 - Сортировка по любой колонке, подсказки к колонкам объясняют каждую метрику
-- Метрики: дивиденды и их рост, payout, мультипликаторы, маржа, ROIC, долг и ликвидность, темпы роста, импульс от 1 дня до 52 недель, ценовая и полная доходность до 10 лет
+- Метрики: дивиденды и их рост, доля выплат, мультипликаторы, маржа, ROIC, долг и ликвидность, темпы роста, импульс от 1 дня до 52 недель, ценовая и полная доходность до 10 лет
 
-**Выбор и Watchlist**
-- Флажок Use добавляет акцию во вкладку Watchlist
-- Вкладки по каждой отмеченной акции: Overview, Fundamentals, Dividends и History
+**Выбор и «Избранное»**
+- Флажок «Выбор» добавляет акцию во вкладку «Избранное»
+- Вкладки по каждой отмеченной акции: «Обзор», «Фундаментал», «Дивиденды» и «История»
 - Чёрный список скрывает акции из каталога: добавить, убрать, очистить
-- Copy Tickers, Export .csv и Export .txt для отфильтрованных строк, колонка с рангом первая
-- Диалог Clear сбрасывает выбранные части страницы к виду первого визита
+- «Копировать тикеры», «Экспорт .csv» и «Экспорт .txt» для отфильтрованных строк, колонка с рангом первая
+- Диалог «Очистить» сбрасывает выбранные части страницы к виду первого визита
 
 **Скринер**
 - Чипы пресетов с режимами И и ИЛИ, НЕ, уточняющие чипы и выбор горизонта, бенчмарка и уровня на чипе
-- Пресеты компаундеров (Compounder quality 10Y и Compounder allowed by own history 10Y) с колонками Buy
+- Пресеты компаундеров («Качество компаундера 10 лет» и «Компаундер, допустимый по своей истории 10 лет») с колонками критериев покупки
 - Редактор условий с воронкой: сколько акций остаётся после каждого условия
 - Свои пресеты: сохранить, экспортировать, импортировать и скопировать ссылку
-- Редактор групп аналогов с экспортом и импортом
-- Оценки, архетип, статус, Why и флаги для каждой акции, а также критерии покупки от -3 до +3
+- Редактор групп пиров с экспортом и импортом
+- Пять оценок («Дёшево», «Качественно», «Безопасно», «Дивиденд», «Точка входа»), архетип, статус, «Почему» и флаги для каждой акции, а также критерии покупки от -3 до +3
 
 **Страница акции**
-- Overview: ключевые цифры, оценки, статус, Why и флаги
-- Встроенные графики SEC в четырёх вкладках: Income Statement, Cash Flow, Balance Sheet и Per Share and Other
-- Отчёты: доходы, баланс и денежный поток до пяти лет плюс TTM
-- Длинные графики выручки, прибыли, денежного потока и маржи
-- Сравнение с аналогами
-- DCF со сценариями bear, base и bull, запасом прочности, экспортом и импортом вводных
-- Похожие акции по четырём группам метрик, с Add to peer group и Make a filter
+- «Обзор»: ключевые цифры, оценки, статус, «Почему», флаги и критерии покупки
+- Встроенные графики SEC в четырёх вкладках: «Отчёт о прибылях», «Денежный поток», «Баланс» и «На акцию и прочее»
+- «Отчёты»: прибыли, баланс и денежный поток до пяти лет плюс TTM с изменением за год, в USD или в валюте отчётности
+- «Графики за годы»: выручка, чистая прибыль, денежный поток и маржа
+- Сравнение с пирами
+- DCF со сценариями «Медвежий», «Базовый» и «Бычий», запасом прочности, экспортом и импортом вводных
+- Похожие акции по четырем группам метрик, с «Добавить в группу пиров» и «Сделать фильтр»
 
 **Сигналы**
 - Что изменилось с прошлого обновления данных: акции вошли в пресет или вышли из него, флаги, статус, архетип и изменения оценок, с фильтрами по дате и типу
@@ -139,74 +241,84 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Открыть сектор в таблице Stocks
 
 **Страница**
-- Guide: каждая метрика, её формула и как работает скринер, с поиском
+- «Справка»: каждая метрика, её формула и как работает скринер, с поиском
 - Переключатель английского и русского
 - Светлая, тёмная и системная тема
 - Содержимое мягко исчезает там, где таблица, списки и окна прокручиваются под неподвижный край
+- Ссылки, которые открывают нужный вид: `#ticker=AAPL`, `#sectors` и `#signals`
 - Выбор запоминается в браузере
 
 **Данные и автоматизация**
-- Статичная лента из SEC EDGAR и Yahoo Finance, обновляется по расписанию через GitHub Actions
-- Локальный обновлятор с настройками размера пачки, темпа, тикеров, бирж, диапазонов и другого
-- Ваш список тикеров отмечает ваши акции и обновляет их первыми
+- Статичные данные из SEC EDGAR и Yahoo Finance, обновляются по расписанию через GitHub Actions
+- Локальный скрипт обновления с настройками размера пачки, темпа, тикеров, бирж, диапазонов и другого
+- Твой список тикеров отмечает твои акции и обновляет их первыми
+- Для выбранных тикеров можно опубликовать цены, оценку стоимости и дивидендные показатели из TradingView, см. [Обновление данных](#obnovlenie-dannyh)
 - Публикуются файлы оценок, критериев, сигналов и P/E секторов для других приложений
+- `?embed=1#ticker=AAPL` показывает только страницу акции, для фрейма в другом приложении, `theme` и `lang` задают её вид
 
 [к оглавлению](#toc)
 
-<a id="getting-started"></a>
-## Getting started
+<a id="zapusk"></a>
+## Запуск для разработки
 
 ```bash
-bunx degit daggerok/Stocks#main ./12345 && cd $_
+bunx degit daggerok/Stocks#main ./stocks && cd stocks
 bun install
-./scripts/update-data.ts --restore-from
-bun run serve
-open http://0:1234
+./scripts/update-data.ts --restore-from   # один раз скачивает опубликованные данные
+bun run serve                             # http://localhost:1234
+bun run build                             # сборка сайта в dist/
 ```
 
-`api/stocks` is not in git: `--restore-from` downloads the published feed once; without it the app shows an empty catalog. `bun run build` writes the production site to `dist`, `bun run build-github-pages` does the same for the `/Stocks/` public URL
-
-Verification before every publish: `bun install --frozen-lockfile`, `bun test`, `bun build --target=bun scripts/update-data.ts --outfile=/dev/null`, `git diff --check`
-
-The app is in `src/`; `src/core/` is the UI-independent core (i18n, metrics, scoring, screener, signals, DCF, similar stocks) with tests next to the code. `user-data/` holds public presets, peer groups and DCF inputs
-
-[к оглавлению](#toc)
-
-<a id="data"></a>
-## Data
-
-- Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe only
-- Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM), foreign issuers from 20-F and 40-F in USD; Yahoo fills gaps
-- Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
-- Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain, CC0, CC BY and CC BY-SA files only; about a fifth of all tickers and most large companies have one. Files, their sources and the credits: `api/stocks/logos/index.json`, `attribution.json` and `credits.html`
-- Percent values are plain numbers (`12.5` is 12.5%), money is USD, an unavailable value is empty and never `0`; banks and insurers have no operating income or capex metrics; NYSE Arca stocks, ETFs and funds are not covered
-- Every metric is a table column; hover a header for its formula
+- `api/stocks` не хранится в git: без `--restore-from` приложение читает опубликованные данные с GitHub Pages
+- `bun run build-github-pages` собирает сайт для публичного адреса `/Stocks/`
+- Проверки перед каждой публикацией: `bun install --frozen-lockfile`, `bun test`, `bun build --target=bun scripts/update-data.ts --outfile=/dev/null`, `git diff --check`
+- Стек: Bun, Parcel, Tailwind CSS 4 и обычный TypeScript. Приложение лежит в `src/`, а `src/core/` это ядро без интерфейса (i18n, метрики, оценки, скринер, сигналы, DCF, похожие акции), тесты рядом с кодом
+- В `user-data/` лежат публичные пресеты, группы пиров и вводные DCF
+- Публикация: push в `main` собирает сайт с опубликованными данными и отправляет его в ветку `gh-pages`
 
 [к оглавлению](#toc)
 
-<a id="updating-the-data"></a>
-## Updating the data
+<a id="dannye"></a>
+## Данные
 
-`./scripts/update-data.ts -h` prints every setting with its default (defaults live in `scripts/update-data.config.json`, an environment variable overrides them). The feed is not in git: a run restores it from the published site, updates it and publishes it
-
-`./scripts/update-data.ts -l 3` runs only 3 stocks for a test (same as `MAX_FETCHES=3`), `-p 4` runs 4 at the same time (`CONCURRENCY=4`)
-
-- `--restore-from` fills an empty `api/stocks` (`-y` replaces it); `--signals` also writes what changed; `--prune` removes delisted stocks; `--publish` builds the site and force-pushes `dist` to `gh-pages`, refusing an empty feed, code or data older than the published ones and a feed with less than 90% of the published companies (`-y` publishes anyway)
-- `--logos` adds a short logo round to a data run (the workflow does it); `--logos-only` fills all logos without a data run and can be stopped and started again
-- The GitHub workflow runs every workday at 8:09, 12:13, 16:23 and 22:14 New York time and by hand, and publishes only when the feed digest differs; a push to `main` builds and publishes the site
-- `scripts/All.txt` is the owner's watchlist: it marks `isMine` and goes first in every run, it never narrows the feed
-- Settings: `MAX_FETCHES`, `REQUEST_SLEEP`, `CONCURRENCY`, `EXCHANGES`, `TICKERS`, `MARKET_CAP`, `DIVIDEND_YIELD`, `HISTORY_RANGE`, `SKIP_YAHOO`, performance and total-return ranges; `SEC_UA` (SEC User-Agent with your contact, from the environment or `~/.config/daggerok/sec-ua`, never in a repo file) is required
-- Filtered runs never shrink the feed: unselected or failed stocks keep their published data. Example: `TICKERS="AAPL MSFT" ./scripts/update-data.ts`
+- Список акций: таблица тикеров SEC, только Nasdaq, NYSE и Cboe; акции NYSE Arca, ETF и фонды не входят
+- Фундаментальные данные: SEC EDGAR XBRL companyfacts (10 финансовых лет, 40 кварталов, TTM), иностранные эмитенты из 20-F и 40-F в USD; пробелы заполняет Yahoo
+- Цены, дивиденды, доходности, капитализация, сектор и прогнозы: Yahoo Finance
+- Логотипы: Wikidata (логотип, малый логотип или иконка) -> миниатюры Wikimedia Commons шириной 120 px, только файлы public domain, CC0, CC BY и CC BY-SA; логотип есть примерно у пятой части тикеров и у большинства крупных компаний. Файлы, их источники и авторы: `api/stocks/logos/index.json`, `attribution.json` и `credits.html`
+- Проценты записаны обычными числами (`12.5` это 12.5%), деньги в USD, недоступное значение пустое и никогда не `0`; у большинства банков и страховщиков нет операционной маржи
+- Каждая метрика это колонка таблицы; наведи на заголовок, чтобы увидеть формулу
 
 [к оглавлению](#toc)
 
-<a id="license"></a>
-## License
+<a id="obnovlenie-dannyh"></a>
+## Обновление данных
 
-[MIT - same as all sibling repositories.](./LICENSE)
+```bash
+./scripts/update-data.ts -h                    # все настройки и их значения по умолчанию
+./scripts/update-data.ts -l 3                  # проба на 3 акциях, то же, что MAX_FETCHES=3
+TICKERS="AAPL MSFT" ./scripts/update-data.ts   # только эти акции
+./scripts/update-data.ts --publish             # собрать сайт и опубликовать его
+```
 
-This is an independent, unofficial tool; it is not affiliated with, endorsed by, or sponsored by Nasdaq, NYSE, Cboe, the U.S. Securities and Exchange Commission, Yahoo or any listed company. All data is reproduced from public SEC EDGAR filings and Yahoo Finance for research purposes; nothing here is investment advice
+- Значения по умолчанию лежат в `scripts/update-data.config.json`, переменная окружения их меняет: `MAX_FETCHES`, `REQUEST_SLEEP`, `CONCURRENCY` (или `-p 4`), `EXCHANGES`, `TICKERS`, `MARKET_CAP`, `DIVIDEND_YIELD`, `HISTORY_RANGE`, `SKIP_YAHOO`, диапазоны изменения цены и полной доходности
+- `SEC_UA` обязателен: User-Agent для SEC с твоим контактом, из переменной окружения или `~/.config/daggerok/sec-ua`, никогда не в файле репозитория
+- `--restore-from` заполняет пустую `api/stocks` (`-y` заменяет её); `--signals` ещё записывает, что изменилось; `--prune` удаляет акции, снятые с торгов
+- `--publish` собирает сайт и отправляет `dist` в `gh-pages` через force push; отказывается от пустых данных, от кода или данных старше опубликованных и от данных, где меньше 90% опубликованных компаний (`-y` публикует все равно)
+- `--logos` добавляет к обновлению короткий раунд логотипов (так делает workflow); `--logos-only` загружает все логотипы без обновления данных, его можно остановить и запустить снова
+- Workflow на GitHub работает по будням в 8:09, 12:13, 16:23 и 22:14 по Нью-Йорку и вручную: берёт опубликованные данные, обновляет их и публикует, только если они изменились
+- `scripts/All.txt` это список акций владельца: он ставит метку `isMine` и идёт первым в каждом запуске, но никогда не сужает данные
+- Запуск с фильтром не уменьшает данные: невыбранные акции и акции с ошибкой сохраняют опубликованные значения
+- `update-data.sh --tradingview --publish` из репозитория [investments](https://github.com/daggerok/investments#tradingview-ru) записывает в данные цены, оценку стоимости и дивидендные показатели из TradingView и публикует их. 60 минут запуски на GitHub не трогают эти тикеры (`api/stocks/tradingview.json`), потом запуск снова обновляет их из SEC и Yahoo; запуск на твоей машине этого не ждёт
 
-Company logos under `api/stocks/logos` come from Wikimedia Commons (public domain, CC0, CC BY or CC BY-SA; source page of each file in `attribution.json`, authors and licences in [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); they are trademarks of their owners and are shown only to identify the company
+[к оглавлению](#toc)
+
+<a id="licenziya"></a>
+## Лицензия
+
+MIT, см. [LICENSE](LICENSE)
+
+Это независимый неофициальный инструмент; он не связан с Nasdaq, NYSE, Cboe, Комиссией по ценным бумагам и биржам США (SEC), Yahoo, TradingView или компаниями из списка, не одобрен и не спонсируется ими. Все данные взяты из открытых отчётов SEC EDGAR, Yahoo Finance и, для некоторых тикеров, TradingView в исследовательских целях; ничто здесь не является инвестиционной рекомендацией
+
+Логотипы компаний в `api/stocks/logos` взяты из Wikimedia Commons (public domain, CC0, CC BY или CC BY-SA; страница источника каждого файла в `attribution.json`, авторы и лицензии в [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); это товарные знаки их владельцев, они показаны только для обозначения компании
 
 [к оглавлению](#toc)
