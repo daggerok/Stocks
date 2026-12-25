@@ -147,12 +147,12 @@ describe('forward dividend (Q34 a: the last N regular payments)', () => {
     // FBCV: 7 times the large payment of a year ago is a one-off
     expect(fwd(fbcv, DAY)).toEqual([0.5115, 4, 'quarterly']);
     // VEA, VWO: the December of 2025 is 370 days old and the one of 2026 not in the data yet: it stays, and the lower September
-    // of VEA does not cap it
-    expect(fwd(vea, DAY)).toEqual([1.505, 4, 'quarterly']);
+    // of VEA caps nothing: its payments are uneven every year
+    expect(fwd(vea, DAY)).toEqual([1.704, 4, 'quarterly']);
     expect(fwd(vwo, DAY)).toEqual([1.218, 3, 'quarterly']);
-    // the new December takes its place (June is still capped at the lower September); without one it is out 31 days after its anniversary
-    expect(fwd(vea.concat([['2026-12-28', 1.1]]), '2026-12-30')).toEqual([1.565, 4, 'quarterly']);
-    expect(fwd(vea, '2027-01-25')).toEqual([0.465, 3, 'quarterly']);
+    // the new December takes its place; without one it is out 31 days after its anniversary
+    expect(fwd(vea.concat([['2026-12-28', 1.1]]), '2026-12-30')).toEqual([1.764, 4, 'quarterly']);
+    expect(fwd(vea, '2027-01-25')).toEqual([0.664, 3, 'quarterly']);
     // ALIT stopped paying a year ago: nothing is held
     expect(fwd(alit, DAY)).toEqual([0, null, null]);
   });
@@ -170,6 +170,21 @@ describe('forward dividend (Q34 a: the last N regular payments)', () => {
     expect(fwd(imvp, DAY)).toEqual([0.595, 2, 'semiannual']);
     // QFIN: steady for three years, then lower: a cut, two payments at the new level
     expect(fwd(qfin, DAY)).toEqual([0.92, 2, 'semiannual']);
+  });
+
+  test('a quarterly payer with uneven payments has a cut only at a new level, a steady one at once', () => {
+    const ibie: Array<[string, number]> = [['2024-04-01', 0.187], ['2024-07-01', 0.479], ['2024-10-01', 0.212], ['2024-12-18', 0.199], ['2025-04-01', 0.265], ['2025-07-01', 0.254], ['2025-10-01', 0.26], ['2025-12-29', 0.283], ['2026-04-01', 0.062], ['2026-07-01', 0.67], ['2026-10-01', 0.1]];
+    const tack: Array<[string, number]> = [['2023-12-20', 0.82], ['2024-03-20', 0.85], ['2024-06-20', 0.91], ['2024-09-20', 1.61], ['2024-12-20', 0.93], ['2025-03-20', 0.68], ['2025-06-20', 0.98], ['2025-09-20', 1.02], ['2025-12-29', 0.87], ['2026-03-20', 0.92], ['2026-06-20', 0.131], ['2026-09-20', 0.096]];
+    const cag: Array<[string, number]> = [['2024-01-30', 0.35], ['2024-04-29', 0.35], ['2024-07-31', 0.35], ['2024-10-30', 0.35], ['2025-01-29', 0.35], ['2025-04-29', 0.35], ['2025-07-30', 0.35], ['2025-10-30', 0.35], ['2026-01-28', 0.35], ['2026-04-28', 0.35], ['2026-07-30', 0.175], ['2026-10-29', 0.175]];
+    const DAY = '2026-12-24';
+    // IBIE: a dip in most years, one small payment after a large one is no cut: the sum of the last four
+    expect(fwd(ibie, DAY)).toEqual([1.115, 4, 'quarterly']);
+    // TACK: uneven too, but two payments below every one of the 3 years before: 3 x 0.131 + 0.096
+    expect(fwd(tack, DAY)).toEqual([0.489, 4, 'quarterly']);
+    // one payment at the new level is not enough for an uneven payer
+    expect(fwd(tack.slice(0, -1), '2026-07-01')).toEqual([2.941, 4, 'quarterly']);
+    // CAG: steady, then half: a cut
+    expect(fwd(cag, DAY)).toEqual([0.7, 4, 'quarterly']);
   });
 
   test('irregular, too young or stopped: the regular payments in the exclusive 12 calendar months', () => {

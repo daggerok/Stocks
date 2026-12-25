@@ -215,9 +215,13 @@ export type ForwardDividend = { rate: number; paymentsPerYear: number | null; pa
  *   earlier within half a period; an annual payer that adds an interim payment is no cut), while every
  *   later payment stays that much below its own year-ago payment (a small supplemental payment is not a cut), counts every older
  *   payment of the window at most at the cut amount (FLO 0.248 -> 0.125 -> 0.03: 4 x 0.03), except one above SPECIAL_FACTOR times
- *   the payment before it whose year-ago payment was that large too (a large payment of every year is no old level). A semiannual
- *   payer has a cut only when it was steady: the payment before has a year-ago one and none of the last 3 years dipped (lower than
- *   both neighbours, more than `tolerance` below the larger): the small interim of RTO says nothing about its final (2026-12-25)
+ *   the payment before it whose year-ago payment was that large too (a large payment of every year is no old level). A quarterly
+ *   or semiannual payer has such a cut only when it was steady: none of the last 3 years dipped (lower than both neighbours: more
+ *   than `tolerance` below the smaller one for a quarterly payer, so FSK 0.48, 0.42, 0.44 is steady, below the larger one for a
+ *   semiannual payer), and for a semiannual one the payment before has a year-ago one: the small interim of RTO
+ *   says nothing about its final, one weak quarter of UAN nothing about the others (2026-12-25). An uneven payer has a cut only at
+ *   a new level: its last two or more payments are all more than `tolerance` below every payment of the 3 years before them (GHI
+ *   0.14 three times after 0.25 to 0.438), the first of them is the cut
  * - irregular, too young to tell or no recent payment: the regular payments after the start of the exclusive 12 calendar months
  * - the yearly specials of the exclusive 12 calendar months come on top in full (less the `usual` already counted for one in place
  *   of a regular payment), only the newer of two a year apart; the cut test never sees them (review B-26, 2026-12-24)
@@ -258,16 +262,25 @@ export function forwardDividend(events: readonly DividendEvent[], lastDay: strin
       const below = (amount: number, base: number): boolean => amount < (1 - tolerance) * base - 1e-9;
       const paired = (i: number): boolean => i - n >= 0 && Math.abs(dayMs(regular[i].date) - dayMs(regular[i - n].date) - 365.25 * DAY) <= period / 2;
       const lower = (i: number): boolean => paired(i) && below(regular[i].amount, regular[i - n].amount);
-      const dip = (i: number): boolean => regular[i].amount < Math.min(regular[i - 1].amount, regular[i + 1].amount) && below(regular[i].amount, Math.max(regular[i - 1].amount, regular[i + 1].amount));
+      const dip = (i: number): boolean => regular[i].amount < Math.min(regular[i - 1].amount, regular[i + 1].amount) && below(regular[i].amount, (n === 4 ? Math.min : Math.max)(regular[i - 1].amount, regular[i + 1].amount));
       const steady = (i: number): boolean => {
-        if (n !== 2) return true;
+        if (n === 1) return true;
         for (let j = Math.max(1, i - 3 * n + 1); j < i - 1; j += 1) if (dip(j)) return false;
-        return paired(i - 1);
+        return n === 4 || paired(i - 1);
+      };
+      const level = (): number => {
+        for (let j = regular.length - 2; j >= first && paired(j); j -= 1) {
+          let low = Infinity, high = 0;
+          for (let k = Math.max(0, j - 3 * n); k < j; k += 1) low = Math.min(low, regular[k].amount);
+          for (let k = j; k < regular.length; k += 1) high = Math.max(high, regular[k].amount);
+          if (below(high, low)) return j;
+        }
+        return -1;
       };
       for (let i = regular.length - 1; i >= first && i >= 1; i -= 1) {
         if (filled[regular[i].date]) continue; // a special counted at the usual amount says nothing about a cut
         if (!lower(i)) break; // every payment after the cut is still below its year-ago payment
-        if (below(regular[i].amount, regular[i - 1].amount)) { if (steady(i)) cut = i; break; }
+        if (below(regular[i].amount, regular[i - 1].amount)) { cut = steady(i) ? i : level(); break; }
       }
     }
     const jump = (i: number): boolean => i >= 1 && regular[i].amount > SPECIAL_FACTOR * regular[i - 1].amount;
