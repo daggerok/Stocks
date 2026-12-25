@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { epsCagr3y, ESTIMATE_METRIC_KEYS, estimateMetrics, parseEstimates, type Estimates } from './metrics/estimates';
-import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, STALE_TTM_MULTIPLE_KEYS, staleAnnualTtm, TTM_AMOUNT_KEYS, ttmAmounts, withoutZeroMultiples, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
+import { capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, isFinancial, ownEbitdaMetrics, ownPFcf, OUTDATED_TTM_KEYS, STALE_TTM_MULTIPLE_KEYS, TTM_AMOUNT_KEYS, ttmAmounts, withoutTtm, withoutZeroMultiples, withRevenueSanity, withSectorExceptions } from './metrics/fundamentals';
 import { foreignForwardPe, parseYahooTtm, YAHOO_TTM_TYPES, type YahooTtm } from './metrics/foreign';
 import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './metrics/own-history';
@@ -33,7 +33,7 @@ import { revenueTagsOf, TAGS } from './sec/tags';
 import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, type SignalsResult } from '../src/core/signals';
 import { loadSignalSources } from '../src/core/signals/load';
 import { BUY_PRESET_IDS } from '../src/core/scoring/buy-criteria';
-import { yearsApart } from '../src/core/fiscal';
+import { outdatedTtm, staleTtm, yearsApart } from '../src/core/fiscal';
 import { buildCriteriaSnapshot, CRITERIA_FILE, criteriaText, type CriteriaSnapshot } from '../src/core/scoring/buy-snapshot';
 import { buildScoresSnapshot, SCORES_FILE, scoresText, type ScoresSnapshot } from '../src/core/scoring/snapshot';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
@@ -1744,12 +1744,16 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   const marketCap = numberOrNull(market.valuation?.marketCap);
   // foreign issuer: formulas that mix market cap (USD) with amounts read the USD layer, multiples go over market cap (plan 1.3)
   const foreignLayer = isForeignLayer(secLayer);
-  const marketLayer: SecFundamentals | null = !secLayer ? null : secLayer.currency === 'USD' ? secLayer : usd ? usdView(secLayer, usd) : null;
-  const derived = fundamentalMetrics(secLayer, { marketCap, sector: snapshot?.sector ?? prevMeta?.sector ?? null, industry, price: numberOrNull(market.price), ...(foreignLayer ? { usd: marketLayer } : {}) });
+  // a filer of quarterly reports whose quarters stopped: no metric reads its old 12-month sums
+  const outdated = outdatedTtm(secLayer, market.asOfDate ?? null);
+  const ttmLayer = secLayer && outdated ? withoutTtm(secLayer) : secLayer;
+  const usdLayerView: SecFundamentals | null = !secLayer ? null : secLayer.currency === 'USD' ? secLayer : usd ? usdView(secLayer, usd) : null;
+  const marketLayer = usdLayerView && outdated ? withoutTtm(usdLayerView) : usdLayerView;
+  const derived = fundamentalMetrics(ttmLayer, { marketCap, sector: snapshot?.sector ?? prevMeta?.sector ?? null, industry, price: numberOrNull(market.price), ...(foreignLayer ? { usd: marketLayer } : {}) });
   const multiples: JsonRecord = foreignLayer ? capMultiples(marketLayer, marketCap) : {};
-  // an annual-only TTM more than 12 months old: no multiples over it (owner answer N29), also none derived from P/E
-  const staleTtm = staleAnnualTtm(secLayer, market.asOfDate ?? null);
-  const pe = staleTtm ? null : foreignLayer ? numberOrNull(multiples.pe) : numberOrNull(market.valuation?.pe);
+  // a TTM too old for the last close: no multiples over it (owner answer N29), also none derived from P/E
+  const stale = staleTtm(secLayer, market.asOfDate ?? null);
+  const pe = stale ? null : foreignLayer ? numberOrNull(multiples.pe) : numberOrNull(market.valuation?.pe);
   const estimates = estimateMetrics(market.estimates ?? null, pe, numberOrNull(market.valuation?.forwardPe), epsCagr3y(secLayer?.fy) ?? numberOrNull(fundamentals.epsGrowth3y));
   // own 5-year history needs the full daily chart: without a fresh one (SKIP_YAHOO) the published values stay; a foreign issuer
   // has none of the P/E and P/FCF percentiles (price per ADR against shares and amounts of the ordinary shares)
@@ -1766,11 +1770,12 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     country,
     ttmIsAnnual: secLayer && typeof secLayer.ttmIsAnnual === 'boolean' ? secLayer.ttmIsAnnual : null,
   };
-  const parts: JsonRecord = { ...fundamentals, ...compounderMetrics(rows), ...(market.valuation ?? {}), ...(market.returns ?? {}), ...(market.dividends ?? {}), ...(market.swing ?? {}), ...derived, ...multiples, ...ownEbitdaMetrics(foreignLayer ? marketLayer : secLayer, marketCap), ...ownPFcf(marketLayer, marketCap), ...ownValuationMetrics(foreignLayer ? marketLayer : secLayer, { marketCap, industry }), ...leaseAndTaxMetrics(foreignLayer ? marketLayer : secLayer, { industry }), ...sectorValuationMetrics(foreignLayer ? marketLayer : secLayer, { marketCap, industry }), ...impliedGrowthMetrics(foreignLayer ? marketLayer : secLayer, { marketCap, industry, revenueGrowth3y: numberOrNull(fundamentals.revenueGrowth3y) }), ...ttmAmounts(marketLayer), ...estimates, ...history5y, ...history10y, ...issuer, price: market.price, week52High: market.week52High, week52Low: market.week52Low, range52w: range52wPosition(market.price, market.week52Low, market.week52High), pctFrom52wHigh: pctFrom52wHigh(market.price, market.week52High) };
-  if (staleTtm) [...STALE_TTM_MULTIPLE_KEYS, ...OWN_VALUATION_KEYS, ...IMPLIED_GROWTH_KEYS, 'pbExAoci', 'pFfo'].forEach((k) => { parts[k] = null; });
+  const parts: JsonRecord = { ...fundamentals, ...compounderMetrics(rows), ...(market.valuation ?? {}), ...(market.returns ?? {}), ...(market.dividends ?? {}), ...(market.swing ?? {}), ...derived, ...multiples, ...ownEbitdaMetrics(foreignLayer ? marketLayer : ttmLayer, marketCap), ...ownPFcf(marketLayer, marketCap), ...ownValuationMetrics(foreignLayer ? marketLayer : ttmLayer, { marketCap, industry }), ...leaseAndTaxMetrics(foreignLayer ? marketLayer : secLayer, { industry }), ...sectorValuationMetrics(foreignLayer ? marketLayer : ttmLayer, { marketCap, industry }), ...impliedGrowthMetrics(foreignLayer ? marketLayer : ttmLayer, { marketCap, industry, revenueGrowth3y: numberOrNull(fundamentals.revenueGrowth3y) }), ...ttmAmounts(marketLayer), ...estimates, ...history5y, ...history10y, ...issuer, price: market.price, week52High: market.week52High, week52Low: market.week52Low, range52w: range52wPosition(market.price, market.week52Low, market.week52High), pctFrom52wHigh: pctFrom52wHigh(market.price, market.week52High) };
+  if (outdated) OUTDATED_TTM_KEYS.forEach((k) => { parts[k] = null; });
+  if (stale) [...STALE_TTM_MULTIPLE_KEYS, ...OWN_VALUATION_KEYS, ...IMPLIED_GROWTH_KEYS, 'pbExAoci', 'pFfo'].forEach((k) => { parts[k] = null; });
   if (parts.marketCap === undefined || parts.marketCap === null) parts.marketCap = null;
   // banks and insurers first, then the revenue sanity (owner 2026-11-15: no margin above 100% is published)
-  const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(withoutZeroMultiples(parts, secLayer, marketCap), market.asOfDate ?? null), industry)) as JsonRecord;
+  const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(withoutZeroMultiples(parts, ttmLayer, marketCap), market.asOfDate ?? null), industry)) as JsonRecord;
   metrics.franchiseChecks10y = franchiseChecks10y(metrics);
   if (metrics.marketCap === null) return { skipped: NO_MARKET_CAP };
   if (secMissing && !rows.length) return { skipped: 'no SEC company facts and no statements (fund, trust or non-filer)' };

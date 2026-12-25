@@ -10,7 +10,8 @@
  * - at least SPLICE_MIN_COMMON common days, else no splice (null): a chart of a few bars says nothing about the old rows
  * - the ratio fresh / published of Close and of Adj Close on every common day: a split or a dividend since the published rows
  *   were stored re-adjusts Yahoo's whole old series by one factor, so the kept rows are rescaled by it; ratios that spread
- *   more than SPLICE_RATIO_TOLERANCE (max / min - 1) mean another series (a ticker reused, a broken feed): null
+ *   mean another series (a ticker reused, a broken feed): null. Yahoo also corrects single old bars (SENEA: 3 of 363), so up to
+ *   SPLICE_MAX_ODD of the common days may be more than SPLICE_RATIO_TOLERANCE away from the median ratio
  * - the fresh values are rounded like the published ones (4 decimals) before the ratio, so unchanged data gives exactly 1 on
  *   every day, and a ratio within SPLICE_RATIO_SNAP of 1 is 1: a rerun on the same data changes nothing
  */
@@ -21,6 +22,7 @@ export type Splice = { days: SpliceDay[]; kept: number; common: number; closeRat
 
 export const SPLICE_MIN_COMMON = 20;
 export const SPLICE_RATIO_TOLERANCE = 0.01;
+export const SPLICE_MAX_ODD = 0.05;
 export const SPLICE_RATIO_SNAP = 1e-4;
 
 const positive = (value: number | null): value is number => value !== null && Number.isFinite(value) && value > 0;
@@ -34,12 +36,11 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** One factor for every common day, or null when the ratios spread more than the tolerance */
+/** The median factor of the common days, or null when more than SPLICE_MAX_ODD of them do not agree with it */
 function commonRatio(ratios: number[]): number | null {
-  const low = Math.min.apply(null, ratios);
-  const high = Math.max.apply(null, ratios);
-  if (!positive(low) || high / low - 1 > SPLICE_RATIO_TOLERANCE) return null;
   const ratio = median(ratios);
+  const odd = ratios.filter((r) => Math.abs(r / ratio - 1) > SPLICE_RATIO_TOLERANCE).length;
+  if (!positive(ratio) || odd > ratios.length * SPLICE_MAX_ODD) return null;
   return Math.abs(ratio - 1) < SPLICE_RATIO_SNAP ? 1 : ratio;
 }
 

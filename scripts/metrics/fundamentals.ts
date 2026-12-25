@@ -484,20 +484,18 @@ export function withoutZeroMultiples(parts: Record<string, unknown>, sec: SecFun
   return out;
 }
 
-/** Multiples hidden for a stale annual-only TTM (owner answer N29): price or EV over a fiscal year that ended long ago */
+/** Multiples hidden for a stale TTM (staleTtm of src/core/fiscal, owner answer N29): price or EV over months that ended long ago */
 export const STALE_TTM_MULTIPLE_KEYS = ['pe', 'ps', 'pFcf', 'pb', 'evEbitda'];
-/** An annual-only TTM (ttmIsAnnual) older than this before the last close has its multiples hidden */
-export const STALE_ANNUAL_TTM_DAYS = 365;
+/** Metrics that take the fiscal year when the TTM has no value: with an outdated TTM that year is older still, so they are empty */
+export const OUTDATED_TTM_KEYS = ['interestCoverage', 'interestCoverageNote', 'efficiencyRatio'];
 
 /**
- * true for an annual-only TTM (20-F filers without quarterly XBRL) whose period ends more than 12 months before `asOf` (the last
- * close): price or EV over a year that old says little about today (a year-old annual TTM gave BP a P/E of 2119 next to Yahoo's
- * 22), so such multiples are left empty
+ * The layer without the values of its TTM, for the metrics of a filer whose quarters stopped (outdatedTtm): every sum of 12 months
+ * and everything computed from it is null, the fiscal years stay. basis fy: no valuation input falls back to a fiscal year
  */
-export function staleAnnualTtm(sec: SecFundamentals | null, asOf: string | null): boolean {
-  const end = sec && typeof sec.ttm?.end === 'string' ? sec.ttm.end : null;
-  if (!sec || !sec.ttmIsAnnual || !end || !asOf) return false;
-  return (Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${end}T00:00:00Z`)) / DAY > STALE_ANNUAL_TTM_DAYS;
+export function withoutTtm(sec: SecFundamentals): SecFundamentals {
+  const { start, end, fiscalYear, period, filed } = sec.ttm;
+  return { ...sec, ttm: { start, end, fiscalYear, period, filed, basis: 'fy' } };
 }
 
 /** Banks and insurers (plan 1.7): the metrics of FINANCIALS_NULL_KEYS become null, key order kept */

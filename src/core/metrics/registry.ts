@@ -24,10 +24,10 @@ const FOREIGN_NULL: Text = {
   en: 'the multiple is not positive or Yahoo has no value; a foreign issuer (20-F or 40-F, or amounts in another currency) instead takes market cap over its SEC amount converted to USD, empty without a fresh SEC layer',
   ru: 'мультипликатор не положителен или у Yahoo нет значения; у иностранного эмитента (20-F или 40-F либо суммы в другой валюте) вместо этого берётся капитализация к сумме из SEC в USD, без свежего слоя SEC пусто',
 };
-/** pe, ps, pFcf, pb and evEbitda (owner answer N29): no multiple over an annual-only TTM older than 12 months */
+/** pe, ps, pFcf, pb and evEbitda (owner answer N29): no multiple over a TTM too old for the last close (staleTtm of src/core/fiscal) */
 const STALE_TTM_NULL: Text = {
-  en: 'the TTM is the last fiscal year of an issuer without quarterly XBRL (ttmIsAnnual) and ended more than 12 months before the last close',
-  ru: 'TTM - последний финансовый год эмитента без квартального XBRL (ttmIsAnnual), и он закончился больше 12 месяцев назад',
+  en: 'the TTM ended more than 200 days before the last close (more than 12 months for an issuer of annual 20-F or 40-F reports)',
+  ru: 'TTM закончился больше чем за 200 дней до последней цены (больше 12 месяцев у эмитента с годовыми отчётами 20-F или 40-F)',
 };
 const MULTIPLE_NULL: Text = { en: `${FOREIGN_NULL.en}; also empty when ${STALE_TTM_NULL.en}`, ru: `${FOREIGN_NULL.ru}; также пусто, когда ${STALE_TTM_NULL.ru}` };
 const FIN_NOTE: Text = {
@@ -735,8 +735,8 @@ const SWINGS: MetricDef[] = [
 // balance lines at the TTM date are the last quarter. ttmAsOf on the row is the end of that quarter
 
 const TTM_NOTE: Text = {
-  en: 'TTM is the last fiscal year plus the current year-to-date minus the same year-to-date a year earlier, from the 10-K and 10-Q facts of SEC EDGAR; balance sheet lines are those of the last quarter, whose end is ttmAsOf. A foreign issuer without quarterly XBRL (most 20-F filers) uses its last fiscal year (ttmIsAnnual), in its reporting currency',
-  ru: 'TTM - последний финансовый год плюс текущий период с начала года минус тот же период годом раньше, по фактам 10-K и 10-Q из SEC EDGAR; строки баланса берутся на последний квартал, его дата - ttmAsOf. Иностранный эмитент без квартального XBRL (большинство подающих 20-F) берёт последний финансовый год (ttmIsAnnual) в валюте своей отчётности',
+  en: 'TTM is the last fiscal year plus the current year-to-date minus the same year-to-date a year earlier, from the 10-K and 10-Q facts of SEC EDGAR; balance sheet lines are those of the last quarter, whose end is ttmAsOf. A foreign issuer without quarterly XBRL (most 20-F filers) uses its last fiscal year (ttmIsAnnual), in its reporting currency. Empty when the quarters of a 10-K filer stopped more than 200 days before the last close',
+  ru: 'TTM - последний финансовый год плюс текущий период с начала года минус тот же период годом раньше, по фактам 10-K и 10-Q из SEC EDGAR; строки баланса берутся на последний квартал, его дата - ttmAsOf. Иностранный эмитент без квартального XBRL (большинство подающих 20-F) берёт последний финансовый год (ttmIsAnnual) в валюте своей отчётности. Пусто, когда кварталы компании с отчётами 10-K закончились больше чем за 200 дней до последней цены',
 };
 const FIN_EMPTY: Text = {
   en: 'Empty for banks and insurers (Yahoo industry Banks or Insurance), plan 1.7: their EBITDA, current ratio and free cash flow carry no meaning',

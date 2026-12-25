@@ -222,6 +222,7 @@ describe('reverse dcf on the tab: the same rules as the published column', () =>
     expect(ok(meta({ debt: null }))).toBe(false);
     expect(ok(meta({ cash: null }))).toBe(false);
     expect(ok(meta({}, { ttmIsAnnual: true }), { asOfDate: '2027-02-01' })).toBe(false); // the fiscal year ended 13 months before the last close
+    expect(ok(meta({}, { annualForm: '10-K' }), { asOfDate: '2026-08-01' })).toBe(false); // the quarters stopped 213 days before it
     expect(ok({ fundamentals: { annual: [{ end: '2025-12-31', fcf: 100, debt: 1, cash: 1 }] } })).toBe(false);
     const feed = dcfInputsFromMeta(meta({ debt: null }) as Record<string, unknown>, null);
     expect(impliedGrowthOfFeed(feed, 1500, 9.5, 3)).toEqual({ g1: null, bound: null });

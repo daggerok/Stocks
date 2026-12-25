@@ -1846,6 +1846,23 @@ describe('pipeline: sec sources', () => {
     expect([requests.instance, healed.filings[MISSING].read, healed.filings[MISSING].facts.length > 0, healed.sec.quarters.end[0]]).toEqual([2, '2026-12-31', true, '2026-09-30']);
   });
 
+  test('quarters that stopped more than 200 days before the close give no 12-month sums; the layer and its date stay, a read report heals them', async () => {
+    failing = { submissions: '404' }; // the September report stays unread
+    lastDay = '2027-01-16'; // 200 days after June
+    await run(controls);
+    const row = async () => JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).companies[0];
+    const fresh = await row();
+    expect([fresh.ttmAsOf, fresh.metrics.revenueTtm, fresh.metrics.netIncomeTtm, fresh.metrics.pe]).toEqual(['2026-06-30', 4e9, 4e8, 15]);
+    lastDay = '2027-01-17';
+    await run(controls);
+    const old = await row();
+    expect([old.ttmAsOf, old.metrics.revenueTtm, old.metrics.netIncomeTtm, old.metrics.pe, old.metrics.roa]).toEqual(['2026-06-30', null, null, null, null]);
+    expect([(await fundamentals()).sec.ttm.revenue, old.metrics.netMargin]).toEqual([4e9, fresh.metrics.netMargin]); // the fiscal year margin stays
+    failing = {};
+    await run(controls);
+    expect([(await row()).ttmAsOf, (await row()).metrics.revenueTtm]).toEqual(['2026-09-30', 4e9]);
+  });
+
   test('a scale error withholds the new values: the published layer comes back with its own lineage and kept reports', async () => {
     expect(await run(controls)).toMatchObject({ updated: 1, failed: 0 });
     const published = await fundamentals();
