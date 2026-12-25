@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import {
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
-  indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
+  indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, takeHeld, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
   coverageMarkdown, metaText, scaleCheck, bookRatio, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
@@ -1880,5 +1880,36 @@ describe('output columns', () => {
     expect(outputColumns('[ catalog   ] a')).toBe(`${' '.repeat(17)}catalog   a`);
     expect(outputColumns('hello')).toBe(`${' '.repeat(27)}hello`);
     expect(outputColumns('[main 1a2b3c4] msg')).toBe(`${' '.repeat(27)}[main 1a2b3c4] msg`);
+  });
+});
+
+describe('a run that overlapped a --publish from TradingView', () => {
+  test('takes the held ticker from the published commit and leaves the others as fetched', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'held-'));
+    try {
+      const now = new Date('2026-12-24T12:00:00Z');
+      const write = async (root: string, aaa: number, bbb: number, stamp: string | null) => {
+        const put = async (file: string, value: unknown) => { await mkdir(join(root, file, '..'), { recursive: true }); await writeFile(join(root, file), JSON.stringify(value)); };
+        const both = { AAA: [aaa], BBB: [bbb] };
+        await put('index.json', { generatedAt: '2026-12-24T11:59:00Z', companies: [{ ticker: 'AAA', price: aaa }, { ticker: 'BBB', price: bbb }] });
+        await put('companies/AAA/meta.json', { price: aaa });
+        await put('companies/BBB/meta.json', { price: bbb });
+        await put('ranges.json', { generatedAt: '', counts: { symbols: 2 }, ranges: both });
+        await put('candles.json', { generatedAt: '', counts: { symbols: 2 }, candles: both });
+        if (stamp) await put('tradingview.json', { version: 1, tickers: { AAA: stamp } });
+      };
+      const repo = join(dir, 'repo');
+      const feed = join(dir, 'feed');
+      await write(join(repo, 'api', 'stocks'), 200, 10, '2026-12-24T11:50:00Z');
+      for (const args of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'site']]) expect(spawnSync('git', args, { cwd: repo }).status).toBe(0);
+      await write(feed, 100, 11, null);
+      expect(takeHeld(feed, 'HEAD', repo, new Date('2026-12-24T13:00:00Z'))).toEqual([]);
+      expect(takeHeld(feed, 'HEAD', repo, now)).toEqual(['AAA']);
+      const read = async (file: string) => JSON.parse(await readFile(join(feed, file), 'utf8'));
+      expect((await read('index.json')).companies).toEqual([{ ticker: 'AAA', price: 200 }, { ticker: 'BBB', price: 11 }]);
+      expect([(await read('companies/AAA/meta.json')).price, (await read('companies/BBB/meta.json')).price]).toEqual([200, 11]);
+      expect([(await read('ranges.json')).ranges, (await read('candles.json')).candles]).toEqual([{ AAA: [200], BBB: [11] }, { AAA: [200], BBB: [11] }]);
+      expect((await read('tradingview.json')).tickers).toEqual({ AAA: '2026-12-24T11:50:00Z' });
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 });
