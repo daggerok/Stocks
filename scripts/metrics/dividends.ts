@@ -215,7 +215,9 @@ export type ForwardDividend = { rate: number; paymentsPerYear: number | null; pa
  *   earlier within half a period; an annual payer that adds an interim payment is no cut), while every
  *   later payment stays that much below its own year-ago payment (a small supplemental payment is not a cut), counts every older
  *   payment of the window at most at the cut amount (FLO 0.248 -> 0.125 -> 0.03: 4 x 0.03), except one above SPECIAL_FACTOR times
- *   the payment before it whose year-ago payment was that large too (a large payment of every year is no old level)
+ *   the payment before it whose year-ago payment was that large too (a large payment of every year is no old level). A semiannual
+ *   payer has a cut only when it was steady: the payment before has a year-ago one and none of the last 3 years dipped (lower than
+ *   both neighbours, more than `tolerance` below the larger): the small interim of RTO says nothing about its final (2026-12-25)
  * - irregular, too young to tell or no recent payment: the regular payments after the start of the exclusive 12 calendar months
  * - the yearly specials of the exclusive 12 calendar months come on top in full (less the `usual` already counted for one in place
  *   of a regular payment), only the newer of two a year apart; the cut test never sees them (review B-26, 2026-12-24)
@@ -254,11 +256,18 @@ export function forwardDividend(events: readonly DividendEvent[], lastDay: strin
       // the payment N back must be about a year earlier (within half a period), else the cadence changed and nothing compares
       // below means more than `tolerance` below, with a margin for float noise (0.9 * 0.8 is 0.7200000000000001)
       const below = (amount: number, base: number): boolean => amount < (1 - tolerance) * base - 1e-9;
-      const lower = (i: number): boolean => i - n >= 0 && Math.abs(dayMs(regular[i].date) - dayMs(regular[i - n].date) - 365.25 * DAY) <= period / 2 && below(regular[i].amount, regular[i - n].amount);
+      const paired = (i: number): boolean => i - n >= 0 && Math.abs(dayMs(regular[i].date) - dayMs(regular[i - n].date) - 365.25 * DAY) <= period / 2;
+      const lower = (i: number): boolean => paired(i) && below(regular[i].amount, regular[i - n].amount);
+      const dip = (i: number): boolean => regular[i].amount < Math.min(regular[i - 1].amount, regular[i + 1].amount) && below(regular[i].amount, Math.max(regular[i - 1].amount, regular[i + 1].amount));
+      const steady = (i: number): boolean => {
+        if (n !== 2) return true;
+        for (let j = Math.max(1, i - 3 * n + 1); j < i - 1; j += 1) if (dip(j)) return false;
+        return paired(i - 1);
+      };
       for (let i = regular.length - 1; i >= first && i >= 1; i -= 1) {
         if (filled[regular[i].date]) continue; // a special counted at the usual amount says nothing about a cut
         if (!lower(i)) break; // every payment after the cut is still below its year-ago payment
-        if (below(regular[i].amount, regular[i - 1].amount)) { cut = i; break; }
+        if (below(regular[i].amount, regular[i - 1].amount)) { if (steady(i)) cut = i; break; }
       }
     }
     const jump = (i: number): boolean => i >= 1 && regular[i].amount > SPECIAL_FACTOR * regular[i - 1].amount;
