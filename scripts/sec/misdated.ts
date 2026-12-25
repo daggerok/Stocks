@@ -10,8 +10,9 @@
  * Share counts stay: the average of a quarter may be the one of the year, and after a split the later filing is the right one
  */
 import { withoutOtherQuarters } from './misdated-quarter';
+import { TAGS } from './tags';
 
-type Row = { start?: string; end?: string; val?: number; form?: string; filed?: string };
+type Row = { start?: string; end?: string; val?: number; form?: string; filed?: string; accn?: string };
 type Json = any;
 
 const CURRENCY = /^[A-Z]{3}$/;
@@ -35,7 +36,58 @@ function cleaned(rows: Row[]): Row[] {
   return misdated.size ? rows.filter((r) => !misdated.has(r)) : rows;
 }
 
-/** the companyfacts document without the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none */
+/**
+ * A year tagged with the dates of its last quarter (2026-12-25): the 10-K of L3Harris (LHX) of 2026-02-12 tags the revenue
+ * 21,865M and the cost of revenue of the year as 2025-10-04 to 2026-01-02, so the year had neither and the fourth quarter had
+ * the amounts of the year. Such a row of a 10-K gets the start of its fiscal year, when all of this holds:
+ * - a year of a net income tag of the same filing ends where the quarter ends
+ * - no tag of the line (revenue, cost of revenue) has another amount for a year that ends there. The same amount does not count
+ *   against it: the next 10-K repeats the year under its right dates, and a quarter is not the year after nine months with an amount
+ * - nine months of the same tag, more than zero, end right before the quarter starts, and the amount is larger than theirs
+ * - the same filing has the year before under the same tag, and the amount is between half and twice of it
+ */
+const LINES = [[...TAGS.revenue, 'RevenuesNetOfInterestExpense'], TAGS.costOfRevenue];
+const NINE_MONTHS = { min: 240, max: 300 };
+/** two dates this close are the same date (a 52/53-week year) */
+const NEAR_DAYS = 4;
+const PRIOR_YEAR = { min: 0.5, max: 2 };
+const near = (a?: string, b?: string): boolean => Math.abs(Date.parse(String(a)) - Date.parse(String(b))) / 86_400_000 <= NEAR_DAYS;
+/** the second date is the day before the first one */
+const after = (start?: string, end?: string): boolean => near(start, new Date(Date.parse(String(end)) + 86_400_000 || 0).toISOString().slice(0, 10));
+
+function withRedatedYears(facts: Json): Json {
+  const tags = facts?.facts?.['us-gaap'];
+  if (!tags) return facts;
+  const rowsOf = (tag: string, unit: string): Row[] => tags[tag]?.units?.[unit] ?? [];
+  let out = facts;
+  LINES.forEach((line) => line.forEach((tag) => {
+    Object.keys(tags[tag]?.units ?? {}).forEach((unit) => {
+      let changed = false;
+      const rows = rowsOf(tag, unit).map((q): Row => {
+        if (!String(q.form).startsWith('10-K') || !isQuarter(q) || typeof q.val !== 'number') return q;
+        const val = q.val;
+        if (!TAGS.netIncome.some((t) => rowsOf(t, unit).some((r) => r.accn === q.accn && isYear(r) && near(r.end, q.end)))) return q;
+        if (line.some((t) => rowsOf(t, unit).some((r) => isYear(r) && near(r.end, q.end) && r.val !== val))) return q;
+        const nine = rowsOf(tag, unit).find((r) => {
+          const days = daysOf(r);
+          return days >= NINE_MONTHS.min && days <= NINE_MONTHS.max && after(q.start, r.end) && Number(r.val) > 0 && val > Number(r.val);
+        });
+        if (!nine) return q;
+        const prior = rowsOf(tag, unit).some((r) => r.accn === q.accn && isYear(r) && after(nine.start, r.end)
+          && Number(r.val) > 0 && val >= PRIOR_YEAR.min * Number(r.val) && val <= PRIOR_YEAR.max * Number(r.val));
+        if (!prior) return q;
+        changed = true;
+        return { ...q, start: nine.start };
+      });
+      if (!changed) return;
+      const before = out.facts['us-gaap'];
+      out = { ...out, facts: { ...out.facts, 'us-gaap': { ...before, [tag]: { ...before[tag], units: { ...before[tag].units, [unit]: rows } } } } };
+    });
+  }));
+  return out;
+}
+
+/** the companyfacts document without the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears) */
 export function withoutMisdatedQuarters(facts: Json): Json {
   let out = facts;
   Object.keys(facts?.facts ?? {}).forEach((taxonomy) => {
@@ -52,5 +104,5 @@ export function withoutMisdatedQuarters(facts: Json): Json {
       });
     });
   });
-  return out;
+  return withRedatedYears(out);
 }
