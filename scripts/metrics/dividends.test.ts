@@ -157,6 +157,21 @@ describe('forward dividend (Q34 a: the last N regular payments)', () => {
     expect(fwd(alit, DAY)).toEqual([0, null, null]);
   });
 
+  test('a semiannual payer with a small second payment has no cut, a steady one has', () => {
+    const ezu: Array<[string, number]> = [['2023-12-20', 0.351], ['2024-06-11', 1.043], ['2024-12-17', 0.326], ['2025-06-16', 1.218], ['2025-12-16', 0.61], ['2026-06-15', 1.231], ['2026-12-15', 0.035]];
+    const iefa: Array<[string, number]> = [['2023-12-20', 0.968], ['2024-06-11', 1.31], ['2024-12-17', 1.13], ['2025-06-16', 1.467], ['2025-12-16', 1.711], ['2026-06-15', 1.578], ['2026-12-15', 0.764]];
+    const imvp: Array<[string, number]> = [['2023-12-18', 0.427], ['2024-12-23', 2.186], ['2025-12-22', 1.796], ['2026-06-22', 0.585], ['2026-12-21', 0.01]];
+    const qfin: Array<[string, number]> = [['2023-09-15', 0.5], ['2024-04-15', 0.58], ['2024-09-13', 0.6], ['2025-04-23', 0.7], ['2025-09-08', 0.76], ['2026-04-15', 0.78], ['2026-09-08', 0.46]];
+    const DAY = '2026-12-24';
+    // EZU: a small December every year; IEFA: the large December of 2025 hides the season of one year, not the dip of 2024
+    expect(fwd(ezu, DAY)).toEqual([1.266, 2, 'semiannual']);
+    expect(fwd(iefa, DAY)).toEqual([2.342, 2, 'semiannual']);
+    // IMVP: a yearly payer added a June payment, it has no older level
+    expect(fwd(imvp, DAY)).toEqual([0.595, 2, 'semiannual']);
+    // QFIN: steady for three years, then lower: a cut, two payments at the new level
+    expect(fwd(qfin, DAY)).toEqual([0.92, 2, 'semiannual']);
+  });
+
   test('irregular, too young or stopped: the regular payments in the exclusive 12 calendar months', () => {
     // 2025-12-08 is the start day of the window and stays out
     expect(fwd([['2025-12-08', 0.4], ['2026-01-15', 0.1], ['2026-02-15', 0.1], ['2026-04-15', 0.1], ['2026-05-15', 0.1], ['2026-07-15', 0.1], ['2026-08-15', 0.1], ['2026-10-15', 0.1]])).toEqual([0.7, 7, 'irregular']);
