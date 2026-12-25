@@ -8,6 +8,8 @@ import {
 } from './core/screener';
 import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
+import { countFilters } from './core/clear-filters/count';
+import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
   cents, dcf, DCF_DOC_FULL_VERSION, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfEdit, DcfFeedInputs, DcfFields, dcfFieldsOf, DcfInput, dcfInputsFromMeta, DcfNumberField, dcfOwnNumbers, DcfResult, editDcfDoc, EPS_SOURCES, FCF_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
@@ -3687,11 +3689,26 @@ function renderFilterControls(): void {
   el.filtersSummary.textContent = state.showFilters ? L('on') : L('off');
   el.filtersBadge.hidden = count === 0;
   el.filtersBadge.textContent = String(count);
-  el.clearFiltersBtn.hidden = count === 0;
+  renderClearFilters();
   el.rankBtn.disabled = !scope; // the overview has no column filters: its # is always 1..N
   el.rankBtn.setAttribute('aria-pressed', String(state.stickyRank));
   el.rankBtn.classList.toggle('is-filtered', state.stickyRank && Boolean(scope));
   el.rankSummary.textContent = state.stickyRank ? L('on') : L('off');
+}
+
+let clearFiltersPill: ClearFiltersPill | null = null;
+
+/** Everything that narrows the shown table: what the pill counts and clearShownFilters() takes out */
+function renderClearFilters(): void {
+  const scope = currentFilterScope();
+  const n = countFilters({
+    catalog: isCatalogTab(state.activeTab),
+    columns: scope ? activeFilterCount(scope) : 0,
+    search: currentQuery(),
+    chips: Object.keys(scr.chips).length,
+    members: membersFilter !== null,
+  });
+  clearFiltersPill?.update(n, L('Clear Filters'), L('Clear all {n} filters', { n }));
 }
 
 /** The second header row sticks right below the first one: tell the CSS how tall the first row is. */
@@ -3745,11 +3762,26 @@ function flushFilter(scope: string, key: string, value: string): void {
   if (filterExpressionFor(scope, key) !== value) setFilter(scope, key, value);
 }
 
-function clearAllFilters(scope: string): void {
+/** Column filters of the shown table and the tab's search; on a catalog tab the screener chips and the Members filter too.
+ * Own presets and edits, sort, exchanges, sectors, hide stale and the selection stay */
+function clearShownFilters(): void {
   filterTimers.forEach(timer => clearTimeout(timer));
   filterTimers.clear();
-  state.filters[scope] = {};
-  persistColumnFilters();
+  const scope = currentFilterScope();
+  if (scope) {
+    state.filters[scope] = {};
+    persistColumnFilters();
+  }
+  el.searchInput.value = '';
+  setCurrentQuery('');
+  updateSearchClearBtn();
+  if (isCatalogTab(state.activeTab)) {
+    dropMembersFilter();
+    if (Object.keys(scr.chips).length) {
+      screener.clearChips(); // re-renders the table itself
+      return;
+    }
+  }
   renderBusy();
 }
 
@@ -4812,10 +4844,7 @@ function bindEvents(): void {
     lsSet(STICKY_RANK_KEY, String(state.stickyRank));
     renderBusy();
   });
-  el.clearFiltersBtn.addEventListener('click', () => {
-    const scope = currentFilterScope();
-    if (scope) clearAllFilters(scope);
-  });
+  clearFiltersPill = createClearFiltersPill(el.clearFiltersBtn, clearShownFilters);
   el.tableHead.addEventListener('input', (event: any) => {
     const target = event.target;
     if (target && target.dataset && target.dataset.filterCol !== undefined) scheduleFilter(target.dataset.filterScope, target.dataset.filterCol, target.value);
@@ -7105,6 +7134,13 @@ function openMembersInTable(id: string): void {
 
 function clearMembersFilter(): void {
   if (!membersFilter) return;
+  dropMembersFilter();
+  renderBusy();
+}
+
+/** Takes the Members filter out without a render */
+function dropMembersFilter(): void {
+  if (!membersFilter) return;
   const valid = new Set(menuColumns().filter(col => !col.locked).map(col => col.key));
   state.hiddenCols = new Set(columnsAfterClose(Array.from(state.hiddenCols), membersPreset(), membersFilter.colsBefore).filter(key => valid.has(key)));
   membersFilter = null;
@@ -7112,7 +7148,6 @@ function clearMembersFilter(): void {
   lsRemove(MEMBERS_FILTER_KEY);
   persistViewFilters();
   renderMembersChip();
-  renderBusy();
 }
 
 // events

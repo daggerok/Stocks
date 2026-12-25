@@ -39,6 +39,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Columns menu to show or hide any column, with search, All, Clear, Toggle and Reset
 - Filter row under the headers: text, number, percentage, money, date and time filters with ranges, AND, OR and NOT
 - Column type badge: click to change the type, Shift+click to detect it again
+- Clear Filters, a button above the table while something narrows it: column filters, the search, screener presets and the Members filter go in one click
 - Sticky # numbers the rows by their rank in the sorted table
 - Sort by any column, with column tooltips that explain each metric
 - Metrics: dividends and growth, payout, valuation multiples, margins, ROIC, debt and liquidity, growth rates, momentum from 1 day to 52 weeks, price and total returns up to 10 years
@@ -99,6 +100,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Меню Columns: показать или скрыть любую колонку, с поиском, All, Clear, Toggle и Reset
 - Строка фильтров под заголовками: текст, число, процент, деньги, дата и время, диапазоны, И, ИЛИ и НЕ
 - Бейдж типа колонки: клик меняет тип, Shift+клик снова определяет его сам
+- Clear Filters («Очистить фильтры»), кнопка над таблицей, пока что-то её сужает: фильтры колонок, поиск, пресеты скринера и фильтр Members снимаются одним нажатием
 - Sticky # нумерует строки по месту в отсортированной таблице
 - Сортировка по любой колонке, подсказки к колонкам объясняют каждую метрику
 - Метрики: дивиденды и их рост, payout, мультипликаторы, маржа, ROIC, долг и ликвидность, темпы роста, импульс от 1 дня до 52 недель, ценовая и полная доходность до 10 лет

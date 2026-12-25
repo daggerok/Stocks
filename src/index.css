@@ -16,6 +16,7 @@
  */
 @import "tailwindcss";
 @import "./core/screener-ui/screener.css"; /* the screener panel (src/core/screener-ui), shared with the ETFs hub */
+@import "./core/clear-filters/clear-filters.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -689,7 +690,6 @@ html.tp-hosted #tp-switches{display:none}
 #columns-btn{width:18rem}
 #filters-btn{width:10.25rem}
 #rank-btn{width:8.25rem}
-#clear-filters-btn{width:8.5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #members-chip{width:14rem}
 #sec-lookbacks button[data-sec-lb]{width:2.6rem;text-align:left}
 #sec-base button{width:6.5rem}
