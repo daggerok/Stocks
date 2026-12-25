@@ -442,6 +442,16 @@ describe('sec companyfacts: feed stability', () => {
     return rows;
   };
 
+  test('cash of a company that reports only its cash equivalents (IPAR since 2023); the full amount wins when both are there', () => {
+    const facts = apple();
+    const gaap = facts.facts['us-gaap'];
+    ['CashAndCashEquivalentsAtCarryingValue', 'Cash', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'].forEach((tag) => delete gaap[tag]);
+    gaap.CashEquivalentsAtCarryingValue = { units: { USD: [I(FY25[1], 88000000)] } };
+    expect(column(parseCompanyFacts(facts)!.fy, 'cash')[0]).toBe(88000000);
+    gaap.CashAndCashEquivalentsAtCarryingValue = { units: { USD: [I(FY25[1], 125000000)] } };
+    expect(column(parseCompanyFacts(facts)!.fy, 'cash')[0]).toBe(125000000);
+  });
+
   test('a trailing twelve months of a 10-Q is not a fiscal year (Amazon cash flows); nor a 12-month period that overlaps the fiscal years', () => {
     const rolling = ['2025-03-31', '2025-06-30', '2025-09-30'].map((end, i) => Q(`2024-0${4 + 3 * i}-01`, end, 500 + i, `2025-0${5 + 3 * i}-01`));
     const sec = layer({

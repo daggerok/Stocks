@@ -14,7 +14,7 @@ import {
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
   cliFlags, CLI_FLAGS_HELP, sameHistoryPage,
-  rowFromMeta,
+  rowFromMeta, unitStart, withoutFalseZeroDividends,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -471,6 +471,35 @@ describe('metrics', () => {
     const us = valuationMetrics(SNAPSHOT);
     expect(us.pFcf).toBe(10);
     expect(us.forwardPs).toBe(5);
+  });
+
+  test('impossible Yahoo values are missing: beta, a yield above the price, returns across a reverse split it did not restate', () => {
+    const beta = (sd: number, ks?: number) => parseSummary({ quoteSummary: { result: [{ summaryDetail: { beta: { raw: sd } }, defaultKeyStatistics: ks === undefined ? {} : { beta: { raw: ks } } }] } }).beta;
+    expect([beta(-162238.88), beta(-162238.88, 1.4), beta(15.82), beta(-3.1)]).toEqual([null, 1.4, 15.82, -3.1]); // ELOX, NAKA
+    // GMEX: one payment restated for six reverse splits; a large but possible yield stays (IEP)
+    expect(dividendMetrics([{ date: '2025-12-30', amount: 8618.4 }], 0.465, '2026-12-24').metrics).toMatchObject({ dividendYield: null, dividendRate: null });
+    const iep = ['2026-03-09', '2026-05-18', '2026-08-17', '2026-11-16'].map((date) => ({ date, amount: 0.5 }));
+    expect(dividendMetrics(iep, 2.6, '2026-12-24').metrics).toMatchObject({ dividendYield: 76.92, dividendRate: 2 });
+    const day = (date: string, close: number, adjClose = close): ChartDay => ({ date, close, adjClose, volume: 1 });
+    // DHY: Yahoo restated 2026 only, the split it lists is of September 2026
+    const dhy = [day('2016-12-23', 2.59, 0.0004), day('2025-12-24', 2, 1.7948), day('2025-12-31', 2, 1.7948), day('2026-01-02', 20.1, 18.04), day('2026-12-23', 16.14), day('2026-12-24', 16.12)];
+    const split = [{ date: '2026-09-30', ratio: 0.1 }];
+    expect(priceReturns(dhy, split)).toMatchObject({ perf1d: -0.12, perf1y: null, perf10y: null, tr1y: null, ytd: null, tr10y: null, cagr10y: null, siAnn: null });
+    // ZBAO +2909% in a day without a listed split; DRUG +1446% is a real day, its split was the year before
+    expect(priceReturns([day('2026-10-09', 0.11), day('2026-10-12', 3.31)]).perf1d).toBeNull();
+    const drug = [day('2024-10-14', 2.49), day('2024-10-15', 38.49)];
+    expect(unitStart(drug, [{ date: '2023-07-14', ratio: 0.2 }])).toBe(0);
+    expect(priceReturns(drug).perf1d).toBe(1445.78);
+  });
+
+  test('payout: 0 dividends in a year the stock paid in is unknown, a year without payments keeps 0', () => {
+    const year = (end: string, dividendsPaid: number | null) => ({ end, netIncome: 100, fcf: 50, dividendsPaid }) as unknown as Parameters<typeof withoutFalseZeroDividends>[0][number];
+    const cig = [year('2025-12-31', 0), year('2024-12-31', 30), year('2023-12-31', 0)];
+    const rows = withoutFalseZeroDividends(cig, [{ date: '2025-06-30', amount: 0.038 }, { date: '2024-06-30', amount: 0.05 }]);
+    expect(rows.map((r) => r.dividendsPaid)).toEqual([null, 30, 0]);
+    expect(fundamentalsMetrics(rows)).toMatchObject({ payoutRatio: null, fcfPayout: null });
+    // FTW: the first payment came after the fiscal year
+    expect(fundamentalsMetrics(withoutFalseZeroDividends([year('2025-12-31', 0)], [{ date: '2026-05-04', amount: 0.1 }]))).toMatchObject({ payoutRatio: 0, fcfPayout: 0 });
   });
 
   test('every row has the same key set; returnsBasis and performanceAsOf travel together', () => {

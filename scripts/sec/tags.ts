@@ -52,7 +52,7 @@ export const TAGS = {
   assets: ['Assets'],
   currentAssets: ['AssetsCurrent'],
   currentLiabilities: ['LiabilitiesCurrent'],
-  cash: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsAndShortTermInvestments', 'CashAndCashEquivalentsAtCarryingValueIncludingRestrictedCash'],
+  cash: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsAndShortTermInvestments', 'CashAndCashEquivalentsAtCarryingValueIncludingRestrictedCash', 'CashEquivalentsAtCarryingValue'],
   shortInvestments: ['MarketableSecuritiesCurrent', 'ShortTermInvestments', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
   longInvestments: ['MarketableSecuritiesNoncurrent', 'AvailableForSaleSecuritiesDebtSecuritiesNoncurrent', 'LongTermInvestments'],
   receivables: ['AccountsReceivableNetCurrent', 'ReceivablesNetCurrent'],
@@ -100,7 +100,7 @@ export const SEC_FIELDS: Record<string, FieldDef> = {
   realEstateDepreciation: { kind: 'flow', tags: ['SECScheduleIIIRealEstateAccumulatedDepreciationDepreciationExpense', 'RealEstateAccumulatedDepreciationDepreciationExpense'], abs: true },
   gainOnSaleOfProperty: { kind: 'flow', tags: ['GainLossOnSaleOfProperties', 'GainsLossesOnSalesOfInvestmentRealEstate', 'GainLossOnSaleOfRealEstateInvestmentProperty', 'GainLossOnDispositionOfAssets', 'GainLossOnSaleOfPropertyPlantEquipment'] },
   // balance sheet
-  cash: { kind: 'instant', tags: ['CashAndCashEquivalentsAtCarryingValue', 'Cash', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'], ifrs: ['CashAndCashEquivalents'] }, // cash and equivalents only
+  cash: { kind: 'instant', tags: ['CashAndCashEquivalentsAtCarryingValue', 'Cash', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'CashEquivalentsAtCarryingValue'], ifrs: ['CashAndCashEquivalents'] }, // cash and equivalents only
   shortTermInvestments: { kind: 'instant', tags: [...TAGS.shortInvestments, 'OtherShortTermInvestments'], ifrs: ['CurrentInvestments'] },
   longTermInvestments: { kind: 'instant', tags: TAGS.longInvestments },
   receivables: { kind: 'instant', tags: TAGS.receivables, ifrs: ['TradeAndOtherCurrentReceivables', 'CurrentTradeReceivables', 'TradeReceivables'] },

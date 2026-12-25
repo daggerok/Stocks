@@ -638,6 +638,17 @@ export function annualRowsFromSec(sec: SecFundamentals | null): AnnualRow[] {
 }
 
 /**
+ * A fiscal year with 0 dividends paid although the stock paid some in it: the amount stands under a tag we do not read (CIG,
+ * TTAM), so it is unknown and the payout ratios are too, not 0%. A year without any dividend keeps its honest 0
+ */
+export function withoutFalseZeroDividends(rows: AnnualRow[], dividends: Array<{ date: string; amount: number }>): AnnualRow[] {
+  return rows.map((r) => {
+    const start = minusMonths(r.end, 12);
+    return r.dividendsPaid === 0 && dividends.some((d) => d.amount > 0 && d.date > start && d.date <= r.end) ? { ...r, dividendsPaid: null } : r;
+  });
+}
+
+/**
  * Diluted EPS of the annual rows restated for splits (owner answer N18): a row whose period end matches a fiscal year of the SEC
  * layer (within 10 days) takes that year's epsDiluted, which is split restated (scripts/sec/companyfacts.ts, the same EPS
  * pegHist reads); the 10-K facts of buildAnnualRows keep the share basis of their filing, so epsGrowth3y and 5y over a split
@@ -828,6 +839,27 @@ function nearestDay(days: ChartDay[], target: string): ChartDay | null {
 }
 // N daily candles back from the last one (trading days, not calendar days)
 const tradingBack = (days: ChartDay[], n: number): ChartDay | null => days[days.length - 1 - n] ?? null;
+/**
+ * Yahoo leaves the closes before some reverse splits in the old share unit, so a return across that day is impossible (ZBAO
+ * +2909% in a day, COOT +5100% in a week). The index of the first day in today's unit, 0 when the whole series is in it.
+ * A day breaks the unit when its close is UNIT_BREAK times the close before (the largest real day of the feed is DRUG,
+ * 2024-10-15, 15.5 times), or UNIT_BREAK_SPLIT times and the chart lists a reverse split of about that size near it or in the
+ * year after it (DHY: 10.05 times on 2026-01-02, the 1:10 split is of 2026-09-30, Yahoo restated the current year only)
+ */
+const UNIT_BREAK = 20;
+const UNIT_BREAK_SPLIT = 5;
+export function unitStart(days: ChartDay[], splits: Split[]): number {
+  for (let i = days.length - 1; i > 0; i -= 1) {
+    const times = days[i].close / days[i - 1].close;
+    if (times >= UNIT_BREAK) return i;
+    if (times >= UNIT_BREAK_SPLIT && splits.some((s) => {
+      const after = dayDiff(s.date, days[i].date);
+      return after >= -10 && after <= 366 && times * s.ratio > 0.5 && times * s.ratio < 2;
+    })) return i;
+  }
+  return 0;
+}
+
 // the day before the current calendar week (Monday to Sunday), month or quarter (Q1 Jan-Mar ... Q4 Oct-Dec) of an ISO date
 export function periodEve(iso: string, period: 'week' | 'month' | 'quarter'): string {
   if (period === 'week') return minusDays(iso, ((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
@@ -838,7 +870,9 @@ export function periodEve(iso: string, period: 'week' | 'month' | 'quarter'): st
 const pct = (start: number | null | undefined, end: number | null | undefined) => (start && start > 0 && end && end > 0 ? rounded((end / start - 1) * 100) : null);
 const cagr = (start: number | null | undefined, end: number | null | undefined, years: number) => (start && start > 0 && end && end > 0 ? rounded(((end / start) ** (1 / years) - 1) * 100) : null);
 
-export function priceReturns(days: ChartDay[]): JsonRecord {
+export function priceReturns(all: ChartDay[], splits: Split[] = []): JsonRecord {
+  const from = unitStart(all, splits);
+  const days = from ? all.slice(from) : all; // a horizon that starts before it is null, like one before the listing
   const last = days[days.length - 1];
   const empty = { perf1d: null, perf3d: null, perf1w: null, perfWtd: null, perf2w: null, perf20d: null, perf1m: null, perfMtd: null, perf40d: null, perf60d: null, perf1q: null, perfQtd: null, perf4m: null, perf6m: null, perf52w: null, perfYtd: null, perf1y: null, perf3y: null, perf5y: null, perf10y: null, ytd: null, tr1y: null, tr3y: null, tr5y: null, tr10y: null, cagr3y: null, cagr5y: null, cagr10y: null, siAnn: null };
   if (!last) return empty;
@@ -861,7 +895,7 @@ export function priceReturns(days: ChartDay[]): JsonRecord {
     perfYtd: pct(yearStart?.close, last.close), perf1y: pct(d1?.close, last.close), perf3y: pct(d3?.close, last.close), perf5y: pct(d5?.close, last.close), perf10y: pct(d10?.close, last.close),
     ytd: pct(yearStart?.adjClose, last.adjClose), tr1y: pct(d1?.adjClose, last.adjClose), tr3y: pct(d3?.adjClose, last.adjClose), tr5y: pct(d5?.adjClose, last.adjClose), tr10y: pct(d10?.adjClose, last.adjClose),
     cagr3y: cagr(d3?.adjClose, last.adjClose, 3), cagr5y: cagr(d5?.adjClose, last.adjClose, 5), cagr10y: cagr(d10?.adjClose, last.adjClose, 10),
-    siAnn: spanYears >= 1 ? cagr(first.adjClose, last.adjClose, spanYears) : null,
+    siAnn: !from && spanYears >= 1 ? cagr(first.adjClose, last.adjClose, spanYears) : null,
   };
 }
 
@@ -879,12 +913,15 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
   };
   // the last N regular payments, one-off specials out, a cut at its new level (scripts/metrics/dividends.ts forwardDividend, Q34 a)
   const forward = forwardDividend(dividends, lastDate, firstDate);
-  const ttm = forward.rate;
+  // more than the price of the share in a year is no yearly rate but a payout of the capital or an amount restated for later
+  // reverse splits (GMEX: 8618.4 a share at a price of 0.47): neither the rate nor the yield is known
+  const known = !price || forward.rate <= price;
+  const ttm = known ? forward.rate : 0;
   // 30 complete calendar years and the current partial one (owner answer N20): the streak can reach 29
   const annual = Array.from(byYear.entries()).sort((a, b) => b[0] - a[0]).filter(([year]) => year > complete - ANNUAL_DPS_YEARS).map(([year, v]) => ({ year, dps: round(v, 4) }));
   return {
     metrics: {
-      dividendYield: price ? (ttm > 0 ? rounded((ttm / price) * 100) : 0) : null, // no payments in the last year is an honest 0
+      dividendYield: price && known ? (ttm > 0 ? rounded((ttm / price) * 100) : 0) : null, // no payments in the last year is an honest 0
       dividendRate: ttm > 0 ? rounded(ttm, 4) : null,
       dividendGrowth: growth(1), dividendGrowth3y: growth(3), dividendGrowth5y: growth(5),
       ...dividendHistory(annual, lastDate), // streak of yearly increases and the 10-year cut flag (scripts/metrics/dividends.ts)
@@ -941,6 +978,13 @@ export type Snapshot = {
   forwardEps?: number | null; // Yahoo's own conversion of that estimate, only used to confirm ours
 };
 
+/** Yahoo's beta, null when no stock can have it (ELOX -162238.88, MDXH -517832.9; the largest believable one of the feed is 15.8) */
+const BETA_LIMIT = 20;
+const plausibleBeta = (value: unknown): number | null => {
+  const beta = numberOrNull(value);
+  return beta !== null && Math.abs(beta) <= BETA_LIMIT ? beta : null;
+};
+
 export function parseSummary(payload: JsonRecord): Snapshot {
   const r = payload?.quoteSummary?.result?.[0];
   if (!r) throw new Error('Yahoo quoteSummary returned no result');
@@ -954,7 +998,7 @@ export function parseSummary(payload: JsonRecord): Snapshot {
     sector: r.assetProfile?.sector ?? null, industry: r.assetProfile?.industry ?? null, country: r.assetProfile?.country ?? null,
     currency: String(price.currency ?? ''), financialCurrency: String(fd.financialCurrency ?? price.currency ?? ''),
     marketCap: numberOrNull(price.marketCap) ?? numberOrNull(sd.marketCap), enterpriseValue: numberOrNull(ks.enterpriseValue),
-    sharesOutstanding: numberOrNull(ks.sharesOutstanding), beta: numberOrNull(sd.beta) ?? numberOrNull(ks.beta),
+    sharesOutstanding: numberOrNull(ks.sharesOutstanding), beta: plausibleBeta(sd.beta) ?? plausibleBeta(ks.beta),
     pe: numberOrNull(sd.trailingPE), forwardPe: numberOrNull(ks.forwardPE) ?? numberOrNull(sd.forwardPE), ps: numberOrNull(sd.priceToSalesTrailing12Months),
     forwardRevenue: numberOrNull(trend?.revenueEstimate?.avg), evEbitda: numberOrNull(ks.enterpriseToEbitda), pb: numberOrNull(ks.priceToBook),
     freeCashflow: numberOrNull(fd.freeCashflow), ebitda: numberOrNull(fd.ebitda),
@@ -1722,7 +1766,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     if (snapshot && mixesCurrencies(snapshot)) valuation.forwardPe = await foreignForward(ticker, snapshot, price, last.date, numberOrNull(prevMarket?.valuation?.forwardPe), config);
     const range = closeRange52w(chart.days); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
     market = {
-      price, asOfDate: last.date, valuation, returns: priceReturns(chart.days), dividends: div.metrics, annualDps: div.annual,
+      price, asOfDate: last.date, valuation, returns: priceReturns(chart.days, chart.splits), dividends: div.metrics, annualDps: div.annual,
       recentDividends: chart.dividends.slice(-12).reverse(), week52High: range.high, week52Low: range.low,
       swing: chartSwing(chart.days, price, dailyFrom), // the full daily series: the published history keeps daily rows for 31 days only
       estimates: snapshot ? snapshot.estimates ?? null : prevMarket?.estimates ?? null, // a failed snapshot keeps the published estimates
@@ -1737,6 +1781,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   const secLayer = sec ? (secStored as SecFundamentals) : null;
   // a USD filer's annual EPS from the split-restated SEC layer (N18); a foreign layer's rows are already built from it
   if (secLayer && !isForeignLayer(secLayer)) rows = restateAnnualEps(rows, secLayer);
+  rows = withoutFalseZeroDividends(rows, chart?.dividends ?? market.recentDividends ?? []);
   // an annual-only filer: its last 12 months from Yahoo, kept apart from the SEC layer (compounders-scores reads them)
   let yahooTtm: YahooTtm | null = prevMeta?.fundamentals?.yahooTtm ?? null;
   if (snapshot && !keepPublished) yahooTtm = mixesCurrencies(snapshot) && secLayer?.ttmIsAnnual === true ? await fetchYahooTtm(ticker, snapshot, yahooTtm, config) : null;
