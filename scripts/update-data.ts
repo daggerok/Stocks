@@ -22,7 +22,8 @@ import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type P
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
 import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from './logos/logos';
 import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, latestFiled, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
-import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, unpackFacts, type StoredFiling } from './sec/filings';
+import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, periodicFilings, unpackFacts, type StoredFiling } from './sec/filings';
+import { addReport, endsWithoutCapex, lastKnownCapex, nextReport, olderPages, OWN_CAPEX, provenOwnTags, withOwnTags, type OwnCapex } from './sec/own-capex';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
 import { HOME_LISTING, withHomeDividends } from './home-dividends';
 import { fxPairs, fxPoints, rateAt, usdLayer, usdView, type FxSeries, type UsdLayer } from './sec/fx';
@@ -1470,6 +1471,57 @@ async function withMissingFilings(facts: JsonRecord, cik: number, kept: unknown,
   return { facts: out, filings, sec };
 }
 
+/** The SEC downloads of withOwnCapex: a test gives its own */
+type SecRequests = { json: (url: string, label: string) => Promise<JsonRecord>; text: (url: string, label: string) => Promise<string> };
+
+/** Reports read for the capex under a company's own tag in this run (reset by run) */
+const newCapexReads = () => ({ left: OWN_CAPEX.perRun as number, read: 0, failed: 0 });
+let capexReads = newCapexReads();
+
+/**
+ * The facts with the capex a company reports under its own tag (scripts/sec/own-capex.ts), and the layer parsed from them. A company
+ * whose layer lacks no capex asks nothing; the rest ask one submissions request and two for every report read, within
+ * OWN_CAPEX.perCompany and perRun, and never again for a period no report fills. A failed download keeps what is there for the next run
+ */
+export async function withOwnCapex(facts: JsonRecord, sec: SecFundamentals | null, cik: number, kept: unknown, splits: Split[], ticker: string, get: SecRequests): Promise<{ facts: JsonRecord; own: OwnCapex | null; sec: SecFundamentals | null }> {
+  const stored = kept as OwnCapex | null | undefined;
+  const before: OwnCapex = stored?.reports && Array.isArray(stored.closed) ? stored : { reports: {}, closed: [] };
+  let own = before;
+  const layer = (): { facts: JsonRecord; sec: SecFundamentals | null } => {
+    const out = withOwnTags(facts, own);
+    return out === facts ? { facts, sec } : { facts: out, sec: parseCompanyFacts(out, { splits }) };
+  };
+  let done = layer();
+  const ends = endsWithoutCapex(done.sec, facts, own);
+  if (ends.length && capexReads.left > 0 && capexReads.failed < OWN_CAPEX.perRun) {
+    try {
+      const submissions = await get.json(`${SEC_SUBMISSIONS_URL}/CIK${toCik(cik)}.json`, `[ sec       ] ${ticker} submissions`);
+      const list = periodicFilings(submissions, SEC_FORMS);
+      for (const page of olderPages(submissions, lastKnownCapex(facts) ?? '')) list.push(...periodicFilings({ filings: { recent: await get.json(`${SEC_SUBMISSIONS_URL}/${page}`, `[ sec       ] ${ticker} older submissions`) } }, SEC_FORMS));
+      let due = nextReport(list, ends, facts, own);
+      for (let i = 0; due && i < OWN_CAPEX.perCompany && capexReads.left > 0; i += 1) {
+        capexReads.left -= 1;
+        const folder = `${SEC_SITE}/Archives/edgar/data/${cik}/${due.accn.replace(/-/g, '')}`;
+        const file = instanceFile(await get.json(`${folder}/index.json`, `[ sec       ] ${ticker} filing index`).catch((error) => { capexReads.left += 1; throw error; })); // a failure gives its place back
+        const known = provenOwnTags(facts, own).length > 0;
+        own = addReport(own, due, file ? await get.text(`${folder}/${file}`, `[ sec       ] ${ticker} instance`) : '', cik, facts);
+        // the tag is proven only now: the periods given up before can be filled
+        if (!known && provenOwnTags(facts, own).length) own = { ...own, closed: [] };
+        capexReads.read += 1;
+        note(`[ sec       ] ${ticker}: ${due.form} of ${due.filed} read for the capex under an own tag: ${provenOwnTags(facts, own).join(', ') || 'none proven'}`);
+        due = nextReport(list, ends, facts, own);
+      }
+      if (own !== before) done = layer();
+      if (!due) own = { ...own, closed: own.closed.concat(endsWithoutCapex(done.sec, facts, own)).sort() };
+    } catch (error) {
+      capexReads.failed += 1;
+      if (own !== before) done = layer();
+      note(`[ sec       ] ${ticker} capex: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { ...done, own: own.closed.length || Object.keys(own.reports).length ? own : null };
+}
+
 function historyPeriods(range: string): { period1: number; period2: number } {
   const period2 = Math.floor(Date.now() / 1000) + DAY_MS / 1000;
   if (range === 'max') return { period1: 0, period2 };
@@ -1620,11 +1672,12 @@ export function isOperatingTicker(ticker: string): boolean {
 
 const listNames = (names: string[], cap = 40): string => (names.length > cap ? `${names.slice(0, cap).join(', ')} and ${names.length - cap} more` : names.join(', '));
 
-/** The lineage and kept reports of the published layer: they travel with it when this run keeps it */
+/** The lineage and the kept reports (also those of an own capex tag) of the published layer: they travel with it when this run keeps it */
 function publishedSecSources(prevMeta: JsonRecord | null): JsonRecord {
   const out: JsonRecord = {};
   if (prevMeta?.fundamentals?.lineage) out.lineage = prevMeta.fundamentals.lineage;
   if (prevMeta?.fundamentals?.filings) out.filings = prevMeta.fundamentals.filings;
+  if (prevMeta?.fundamentals?.ownCapex) out.ownCapex = prevMeta.fundamentals.ownCapex;
   return out;
 }
 
@@ -1687,11 +1740,13 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     const today = chart?.days[chart.days.length - 1]?.date ?? prevMeta?.asOfDate ?? new Date().toISOString().slice(0, 10);
     const own = await withPredecessorFacts(await fetchJson(`${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, `[ sec       ] ${ticker}`, config), listing, prevMeta, config);
     const complete = await withMissingFilings(own.facts, listing.cik, prevMeta?.cik === listing.cik ? prevMeta?.fundamentals?.filings : null, today, chart?.splits ?? [], ticker, config);
-    const facts = complete.facts;
+    const capex = await withOwnCapex(complete.facts, complete.sec, listing.cik, prevMeta?.cik === listing.cik ? prevMeta?.fundamentals?.ownCapex : null, chart?.splits ?? [], ticker, { json: (url, label) => fetchJson(url, label, config), text: (url, label) => fetchText(url, label, config) });
+    const facts = capex.facts;
+    if (capex.own) secSources.ownCapex = capex.own;
     if (own.lineage.predecessors.length || own.lineage.rejected.length) secSources.lineage = own.lineage;
     if (Object.keys(complete.filings).length) secSources.filings = complete.filings;
     rows = buildAnnualRows(facts);
-    sec = complete.sec;
+    sec = capex.sec;
     if (sec && needsClassShares(sec)) sec = await withAllClassShares(sec, facts, listing.cik, prevMeta?.fundamentals?.sec ?? null, ticker, config);
     annualForm = sec?.annualForm ?? null;
     // a foreign issuer (plan 1.3): annual rows from its 20-F or 40-F layer; a layer older than 15 months keeps the Yahoo fallback
@@ -2666,6 +2721,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   yahooSessionRetryAt = 0;
   fxCache = new Map<string, Promise<FxSeries>>();
   instanceReads = newInstanceReads();
+  capexReads = newCapexReads();
 
   const table = parseSecTickers(await fetchJson(SEC_TICKERS_URL, '[ universe  ] SEC ticker table', config));
   const previous = await readPreviousRows(table);
@@ -2800,6 +2856,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   console.log(`[ done      ] ${updated} updated, ${unchanged} unchanged, ${skipped} skipped, ${failed} failed, ${degradedRows} degraded (${sourceCounts}), ${spliced.length} spliced; index lists ${companies.length} companies`);
   for (const source of Object.keys(degradedBy)) if (degradedBy[source].length) console.log(`[ degraded  ] ${source}: ${listNames(degradedBy[source].slice().sort())}`);
   if (instanceReads.read || instanceReads.failed || instanceReads.waiting) console.log(`[ filings   ] reports missing from companyfacts: ${instanceReads.read} of ${MISSING_FILINGS.perRun} reads used, ${instanceReads.failed} failed, ${instanceReads.waiting} left for the next runs`);
+  if (capexReads.read || capexReads.failed) console.log(`[ capex     ] reports read for a capex under an own tag: ${capexReads.read} of ${OWN_CAPEX.perRun}, ${capexReads.failed} failed`);
   if (spliced.length) console.log(`[ chart     ] spliced onto the published history (${spliced.length}): ${listNames(spliced.slice().sort())}`);
   if (stale.tickers.length) console.log(`[ stale     ] ${stale.tickers.length} stocks with a newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf}: ${listNames(stale.tickers)}`);
   console.log(`[ health    ] ${health.line}`);

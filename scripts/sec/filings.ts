@@ -167,15 +167,25 @@ const sameCik = (identifier: string, cik: number) => /^\d+$/.test(identifier) &&
  * when it names it in any context
  */
 export function instanceFacts(xml: string, cik: number, wanted: Record<string, boolean> = readTags()): string[] {
+  return factLines(xml, cik, (taxonomy, tag) => TAXONOMIES.indexOf(taxonomy) >= 0 && !!wanted[`${taxonomy}:${tag}`]);
+}
+
+/** The amounts over a period one instance reports under the company's own tags (`cop:PaymentToAcquire...`), packed like instanceFacts; companyfacts has none of them */
+export function ownTagFacts(xml: string, cik: number): string[] {
+  return factLines(xml, cik, (taxonomy) => !/^(us-gaap|ifrs-full|dei|srt|ecd|country|exch|naics|sic|stpr|currency|cyd|xbrli|link|ix)$/.test(taxonomy))
+    .filter((line) => { const [, unit, start] = line.split('|'); return !!start && /^[A-Z]{3}$/.test(unit); });
+}
+
+function factLines(xml: string, cik: number, keep: (taxonomy: string, tag: string) => boolean): string[] {
   const ctx = contexts(xml);
   const unit = units(xml);
   const own = Object.keys(ctx).some((id) => sameCik(ctx[id].identifier, cik));
   const seen: Record<string, boolean> = {};
   const out: string[] = [];
-  const re = /<(us-gaap|ifrs-full):([\w.-]+)\b([^>]*)>\s*(-?\d[\d.]*(?:[eE][-+]?\d+)?)\s*<\//g;
+  const re = /<([\w-]+):([\w.-]+)\b([^>]*)>\s*(-?\d[\d.]*(?:[eE][-+]?\d+)?)\s*<\//g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml))) {
-    if (!wanted[`${m[1]}:${m[2]}`]) continue;
+    if (!keep(m[1], m[2])) continue;
     const c = ctx[(/\bcontextRef="([^"]+)"/.exec(m[3]) ?? [])[1] ?? ''];
     const u = unit[(/\bunitRef="([^"]+)"/.exec(m[3]) ?? [])[1] ?? ''];
     const val = Number(m[4]);
