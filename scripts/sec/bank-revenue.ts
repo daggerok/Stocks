@@ -10,6 +10,7 @@
  *   up to 3% off the reported total of Barclays, so nothing is made up
  * - ifrs-full insurer: a Revenue below the insurance revenue of the same period is one line of it (Manulife since 2022), not a total
  */
+import { withProvenCapex } from './capex';
 import { EXCISE_TAG, netOfExcise } from './excise-revenue';
 import { SEC_FIELDS } from './tags';
 
@@ -80,11 +81,11 @@ function ifrs(tags: Json): Json {
   return bank ? without(out, (SEC_FIELDS.revenue.ifrs ?? []).filter((t) => t !== IFRS_TOTAL)) : out;
 }
 
-/** the companyfacts document with the revenue put right; the same object when there is nothing to do */
+/** the companyfacts document with the revenue put right and the capex of another tag filled in; the same object when there is nothing to do */
 export function withWholeRevenue(facts: Json): Json {
   const us = facts?.facts?.['us-gaap'];
   const foreign = facts?.facts?.['ifrs-full'];
-  const nextUs = us ? usBank(netOfExcise(us)) : us; // sales with excise taxes: excise-revenue.ts
+  const nextUs = us ? withProvenCapex(usBank(netOfExcise(us))) : us; // sales with excise taxes: excise-revenue.ts, capex under another tag: capex.ts
   const nextForeign = foreign ? ifrs(foreign) : foreign;
   if (nextUs === us && nextForeign === foreign) return facts;
   return { ...facts, facts: { ...facts.facts, ...(us ? { 'us-gaap': nextUs } : {}), ...(foreign ? { 'ifrs-full': nextForeign } : {}) } };
