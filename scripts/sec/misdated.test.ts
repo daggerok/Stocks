@@ -48,3 +48,47 @@ describe('a quarter tagged with the dates of the year', () => {
       doc({ WeightedAverageNumberOfDilutedSharesOutstanding: [quarter(2025, 21), year(2025, 100), late(21)] }, 'shares')].forEach((facts) => expect(withoutMisdatedQuarters(facts)).toBe(facts));
   });
 });
+
+describe('a year tagged with the dates of its fourth quarter', () => {
+  const REVENUE = 'RevenueFromContractWithCustomerExcludingAssessedTax';
+  const COST = 'CostOfGoodsAndServicesSold';
+  const annual = (start: string, end: string, val: number) => row(start, end, val, '10-K', '2026-02-12');
+  const nine = (val: number) => row('2025-01-04', '2025-10-03', val, '10-Q', '2025-10-30');
+  const late4 = (val: number) => annual('2025-10-04', '2026-01-02', val);
+  const net = [annual('2023-12-30', '2025-01-03', 1502e6), annual('2025-01-04', '2026-01-02', 1606e6)];
+  /** the lines of L3Harris (LHX) */
+  const lhx = (revenue: Row[] = [annual('2023-12-30', '2025-01-03', 21325e6), nine(16217e6), late4(21865e6)], more: Record<string, Row[]> = {}) => doc({
+    NetIncomeLoss: net,
+    [REVENUE]: revenue,
+    [COST]: [annual('2023-12-30', '2025-01-03', 15801e6), nine(12038e6), late4(16240e6)],
+    ...more,
+  });
+  const startOf = (facts: any, tag = REVENUE) => facts.facts['us-gaap'][tag].units.USD.find((r: Row) => r.end === '2026-01-02').start;
+
+  test('the year gets revenue and cost, the fourth quarter is the year less nine months', () => {
+    const sec = parseCompanyFacts(lhx())!;
+    expect([sec.fy.end![0], sec.fy.revenue[0], sec.fy.costOfRevenue[0]]).toEqual(['2026-01-02', 21865e6, 16240e6]);
+    expect([sec.quarters.end![0], sec.quarters.revenue[0], sec.quarters.costOfRevenue[0]]).toEqual(['2026-01-02', 5648e6, 4202e6]);
+    expect(buildAnnualRows(lhx())[0]).toMatchObject({ end: '2026-01-02', revenue: 21865e6, grossProfit: 5625e6 });
+  });
+  test('still so when the next 10-K repeats the year under its right dates', () => {
+    const next = row('2025-01-04', '2026-01-02', 21865e6, '10-K', '2027-02-11');
+    const facts = lhx([annual('2023-12-30', '2025-01-03', 21325e6), nine(16217e6), late4(21865e6), next]);
+    expect(parseCompanyFacts(facts)!.quarters.revenue[0]).toBe(5648e6);
+  });
+  const prior = annual('2023-12-30', '2025-01-03', 21325e6);
+  const kept: Array<[string, any]> = [
+    ['a large fourth quarter beside its year', lhx([prior, nine(16217e6), late4(21865e6), annual('2025-01-04', '2026-01-02', 38082e6)])],
+    ['a year under another revenue tag', lhx(undefined, { Revenues: [annual('2025-01-04', '2026-01-02', 38082e6)] })],
+    ['no year before', lhx([nine(16217e6), late4(21865e6)])],
+    ['more than twice the year before', lhx([annual('2023-12-30', '2025-01-03', 10000e6), nine(16217e6), late4(21865e6)])],
+    ['less than half of the year before', lhx([annual('2023-12-30', '2025-01-03', 50000e6), nine(16217e6), late4(21865e6)])],
+    ['not above the nine months', lhx([prior, nine(22000e6), late4(21865e6)])],
+    ['no nine months', lhx([prior, late4(21865e6)])],
+    ['no net income of the year', lhx(undefined, { NetIncomeLoss: [net[0]] })],
+    ['a 10-Q', lhx([prior, nine(16217e6), row('2025-10-04', '2026-01-02', 21865e6, '10-Q', '2026-02-12')])],
+  ];
+  test.each(kept)('the quarter stays: %s', (_, facts) => {
+    expect(startOf(facts)).toBe('2025-10-04');
+  });
+});
