@@ -1088,9 +1088,65 @@ async function writeIfChanged(file: URL, value: unknown, format: (value: unknown
 
 /** The tickers stamped under HOLD_MS ago (a clock up to 5 minutes ahead is fine); no or an unreadable file is none. */
 export async function heldTickers(now: Date = new Date()): Promise<Set<string>> {
-  const stamps = (await readJson(new URL(HOLD_FILE, API_ROOT)).catch(() => null))?.tickers;
+  return new Set(youngStamps(await readJson(new URL(HOLD_FILE, API_ROOT)).catch(() => null), now));
+}
+
+/** The tickers of a tradingview.json whose stamp still holds them */
+function youngStamps(doc: JsonRecord | null, now: Date): string[] {
   const young = (stamp: unknown): boolean => { const age = now.getTime() - Date.parse(String(stamp)); return age >= -5 * 60_000 && age < HOLD_MS; };
-  return new Set(Object.entries((stamps ?? {}) as JsonRecord).filter(([, stamp]) => young(stamp)).map(([ticker]) => ticker));
+  return Object.entries((doc?.tickers ?? {}) as JsonRecord).filter(([, stamp]) => young(stamp)).map(([ticker]) => ticker);
+}
+
+/**
+ * A run that started before a `--publish` from TradingView still holds the older data of those tickers: the company folder,
+ * the index row, the ranges and candles entries and the stamps of every held ticker are taken from the published commit
+ * `ref` into the feed folder `dir`. Returns the tickers taken.
+ */
+export function takeHeld(dir: string, ref: string, cwd: string = fileURLToPath(new URL('../', SCRIPTS_DIR)), now: Date = new Date()): string[] {
+  const git = (args: string[]): string | null => {
+    const out = spawnSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 });
+    return out.status === 0 ? String(out.stdout ?? '') : null;
+  };
+  const parse = (text: string | null): JsonRecord | null => { try { return text === null ? null : JSON.parse(text) as JsonRecord; } catch { return null; } };
+  const theirs = (file: string) => parse(git(['show', `${ref}:api/stocks/${file}`]));
+  const ours = (file: string) => { try { return parse(readFileSync(join(dir, file), 'utf8')); } catch { return null; } };
+  const stamps = theirs(HOLD_FILE);
+  const held = youngStamps(stamps, now).filter((ticker) => RESTORE_TICKER.test(ticker)).sort();
+  const index = ours('index.json');
+  const published: JsonRecord[] = theirs('index.json')?.companies ?? [];
+  if (!held.length || !index || !Array.isArray(index.companies)) return [];
+  const rows = new Map<string, JsonRecord>(index.companies.map((row: JsonRecord) => [String(row.ticker), row]));
+  const taken: string[] = [];
+  const tmp = `${dir.replace(/\/+$/, '')}.held`;
+  try {
+    for (const ticker of held) {
+      const row = published.find((entry) => entry.ticker === ticker);
+      if (!row) continue;
+      const folder = `api/stocks/companies/${ticker}`;
+      rmSync(tmp, { recursive: true, force: true });
+      mkdirSync(tmp, { recursive: true });
+      const tar = join(tmp, 'held.tar');
+      if (git(['archive', '--format=tar', '-o', tar, ref, folder]) === null || spawnSync('tar', ['-xf', tar, '-C', tmp]).status !== 0) throw new Error(`--publish: cannot take ${folder} from ${PAGES_BRANCH}`);
+      rmSync(join(dir, 'companies', ticker), { recursive: true, force: true });
+      mkdirSync(join(dir, 'companies'), { recursive: true });
+      renameSync(join(tmp, folder), join(dir, 'companies', ticker));
+      rows.set(ticker, row);
+      taken.push(ticker);
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  if (!taken.length) return [];
+  index.companies = Array.from(rows.values()).sort((a, b) => String(a.ticker).localeCompare(String(b.ticker)));
+  writeFileSync(join(dir, 'index.json'), compactIndexText(index));
+  for (const [file, key, text] of [[RANGES_FILE, 'ranges', rangesText], [CANDLES_FILE, 'candles', candlesText]] as const) {
+    const doc = ours(file);
+    const entries = theirs(file)?.[key];
+    if (!doc?.[key] || !entries) continue;
+    for (const ticker of taken) if (entries[ticker] !== undefined) doc[key][ticker] = entries[ticker];
+    writeFileSync(join(dir, file), text(doc));
+  }
+  const own = ours(HOLD_FILE);
+  writeFileSync(join(dir, HOLD_FILE), `${JSON.stringify({ ...stamps, tickers: { ...own?.tickers, ...stamps?.tickers } })}\n`);
+  return taken;
 }
 
 async function readJson(file: URL): Promise<JsonRecord | null> {
@@ -1828,6 +1884,17 @@ function branchFeed(): string | null {
   return ok ? dir : null;
 }
 
+/** takeHeld over the local feed from a fresh fetch of gh-pages; a failed fetch only warns, --publish checks again */
+function takeHeldOfBranch(): void {
+  const cwd = fileURLToPath(new URL('../', SCRIPTS_DIR));
+  if (spawnSync('git', ['fetch', '--quiet', '--depth', '1', '--no-tags', 'origin', PAGES_BRANCH], { cwd, stdio: 'ignore' }).status !== 0) {
+    console.warn(`[ restore   ] cannot fetch ${PAGES_BRANCH}: TradingView stamps not read`);
+    return;
+  }
+  const taken = takeHeld(fileURLToPath(API_ROOT), 'FETCH_HEAD', cwd);
+  if (taken.length) console.log(`[ restore   ] published from TradingView under 60 minutes ago, taken from ${PAGES_BRANCH}: ${listNames(taken)}`);
+}
+
 /** logos/index.json of a feed folder, null when it has no logos */
 const logosIndexText = (dir: string): string | null => { try { return readFileSync(join(dir, 'logos', 'index.json'), 'utf8'); } catch { return null; } };
 
@@ -1899,6 +1966,8 @@ export async function restoreFeed(base: string = PUBLISHED_FEED_URL, concurrency
     if (root === PUBLISHED_FEED_URL) {
       const published = await fetchFeedFile(`${root}logos/index.json`).catch(() => null);
       if (published !== null && pickLogos(logosIndexText(fileURLToPath(API_ROOT)), published) === 'restored') branchLogos();
+      // on GitHub the kept feed may be of a run that overlapped a --publish from TradingView (takeHeld)
+      if (process.env.GITHUB_ACTIONS) takeHeldOfBranch();
     }
     return { companies: Array.isArray(local.companies) ? local.companies.length : 0, files: 0 };
   }
@@ -2054,6 +2123,12 @@ export function publishSite(build = true, force = false): { companies: number; c
   const indexText = readText(index);
   const companies = publishableCompanies(index, indexText);
   const published = publishedSite(root);
+  // a data run on GitHub that overlapped a --publish from TradingView must not put the older data back; the lease of the
+  // push is on the same tip, so a publish landing after this read fails the push instead of being overwritten
+  if (process.env.GITHUB_ACTIONS && published) {
+    const taken = takeHeld(join(dist, 'api', 'stocks'), published.tip, root);
+    if (taken.length) console.log(`[ publish   ] published from TradingView under 60 minutes ago, kept as published: ${listNames(taken)}`);
+  }
   const refusal = publishRefusal({ olderCode: codeIsOlder(root, published?.code ?? null), companies, generatedAt: String(JSON.parse(indexText ?? '{}').generatedAt ?? '') }, published);
   if (refusal && !force) throw new Error(`--publish: ${refusal}: not publishing (-y publishes anyway)`);
   if (refusal) console.warn(`[ publish   ] -y: publishing although ${refusal}`);
