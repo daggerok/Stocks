@@ -1837,6 +1837,38 @@ async function readPreviousRows(table: Map<string, Listing>): Promise<Map<string
   return out;
 }
 
+/**
+ * The age rule of the TTM for a row no run refreshes (gone from the SEC table or moved off the exchanges, so it is frozen):
+ * a quarterly filer whose newest quarter ended too long before its last close loses the 12-month values, in the row and
+ * its meta.json. Every metric the full update computes from the TTM is computed again from the layer without it and only
+ * the nulls are taken over, so nothing new is published
+ */
+async function withoutFrozenTtm(row: JsonRecord): Promise<JsonRecord> {
+  const m = row.metrics;
+  const asOf = typeof row.asOfDate === 'string' ? row.asOfDate : null;
+  if (!m || !outdatedTtm({ ttm: { end: row.ttmAsOf }, ttmIsAnnual: m.ttmIsAnnual === true }, asOf)) return row;
+  const file = new URL('meta.json', companyDir(String(row.ticker)));
+  const meta = await readJson(file);
+  const sec: SecFundamentals | null = meta?.fundamentals?.sec ?? null;
+  if (!meta || !sec || !outdatedTtm(sec, asOf)) return row; // 20-F and 40-F filers have a year of grace
+  const layer = withoutTtm(sec);
+  const usdLayer = sec.currency === 'USD' ? layer : null;
+  const ttmLayer = isForeignLayer(sec) ? usdLayer : layer;
+  const marketCap = numberOrNull(m.marketCap);
+  const industry: string | null = row.industry ?? null;
+  const derived: JsonRecord = {
+    ...fundamentalMetrics(layer, { marketCap, sector: row.sector ?? null, industry, price: numberOrNull(row.price), ...(isForeignLayer(sec) ? { usd: usdLayer } : {}) }),
+    ...ownEbitdaMetrics(ttmLayer, marketCap), ...ownPFcf(usdLayer, marketCap), ...ownValuationMetrics(ttmLayer, { marketCap, industry }),
+    ...leaseAndTaxMetrics(isForeignLayer(sec) ? usdLayer : layer, { industry }), ...sectorValuationMetrics(ttmLayer, { marketCap, industry }),
+    ...impliedGrowthMetrics(ttmLayer, { marketCap, industry, revenueGrowth3y: numberOrNull(m.revenueGrowth3y) }), ...ttmAmounts(usdLayer),
+  };
+  const gone: string[] = Object.keys(derived).filter((k) => derived[k] === null)
+    .concat(TTM_AMOUNT_KEYS, OUTDATED_TTM_KEYS, STALE_TTM_MULTIPLE_KEYS, OWN_VALUATION_KEYS, IMPLIED_GROWTH_KEYS, ['pbExAoci', 'pFfo', 'pegHist', 'forwardToTtmPe']);
+  const without = (metrics: JsonRecord): JsonRecord => Object.fromEntries(Object.entries(metrics).map(([k, v]) => [k, gone.indexOf(k) >= 0 ? null : v]));
+  if (meta.metrics) await writeIfChanged(file, { ...meta, metrics: without(meta.metrics) }, metaText);
+  return { ...row, metrics: without(m) };
+}
+
 /** --prune: removes the folders of delisted companies the index no longer lists (run by hand, about once a quarter). */
 export async function pruneCompanies(): Promise<string[]> {
   const index = await readJson(indexFile());
@@ -2694,6 +2726,8 @@ export async function run(controls: Record<string, string | undefined>, options:
       if (!table.has(ticker) && String(row.asOfDate ?? '') < staleBefore) { byTicker.delete(ticker); delisted.push(ticker); }
     }
   }
+  const refreshed = new Set(results.map((r) => String(r.ticker)));
+  for (const [ticker, row] of Array.from(byTicker)) if (!refreshed.has(ticker)) byTicker.set(ticker, await withoutFrozenTtm(row));
   // every row gets range52w from its own price and 52-week low and high, also the rows this run did not refresh
   const companies = Array.from(byTicker.values()).sort((a, b) => String(a.ticker).localeCompare(String(b.ticker))).map(withMetricKeys).map(withRange52w).map((row) => withIsMine(row, allowed));
   const indexDoc = indexDocument(companies, allowed ? Array.from(allowed).sort() : undefined);
