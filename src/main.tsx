@@ -802,11 +802,11 @@ function downloadText(text: string, fileName: string, mime: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10000); // revoking at once can abort the download in Safari and Firefox
 }
 
-const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i;
+const PLAIN_NUMBER = /^[+-]?[$€£¥]?(\d[\d,]*\.?\d*|\.\d+)(e[+-]?\d+)?[%x]?$/i; // -5, -1,234.50, -$1,234.50, -9.28E-7, +1.2%, -2x
 
-/** Spreadsheet formula injection guard: a text cell that starts with = + - @ TAB or CR gets a leading apostrophe (plain numbers are left alone). */
+/** Spreadsheet formula injection guard: a text cell that starts with = + - @ TAB or CR gets a leading apostrophe (plain numbers and the - or -- of an empty cell are left alone). */
 function neutralizeFormula(value: string): string {
-  return /^[=+\-@\t\r]/.test(value) && !PLAIN_NUMBER.test(value) ? `'${value}` : value;
+  return /^[=+\-@\t\r]/.test(value) && !/^--?$/.test(value) && !PLAIN_NUMBER.test(value) ? `'${value}` : value;
 }
 
 function toCsv(rows: string[][]): string {
@@ -1089,14 +1089,15 @@ function parseMagnitude(raw: string): Magnitude | null {
   let negative = false;
   const paren = /^\((.*)\)$/.exec(text);
   if (paren) { negative = true; text = paren[1].trim(); }
-  const m = /^([+-]?)\s*([$€£¥]?)\s*([+-]?)\s*(\d[\d,]*(?:\.\d*)?|\.\d+)\s*([kmbtKMBT])?\s*(%|pp|bp|x)?$/.exec(text);
+  // scientific notation has one digit before the point and a short exponent, so a CUSIP such as 03783E100 stays text
+  const m = /^([+-]?)\s*([$€£¥]?)\s*([+-]?)\s*(?:(\d(?:\.\d+)?)e([+-]?\d{1,2})|(\d[\d,]*(?:\.\d*)?|\.\d+)\s*([kmbt])?)\s*(%|pp|bp|x)?$/i.exec(text);
   if (!m) return null;
   if (m[1] === '-' || m[3] === '-') negative = !negative;
-  const digits = m[4].replace(/,/g, '');
-  const scale = m[5] ? MAGNITUDES[m[5].toLowerCase()] : 1;
-  const value = Number(digits) * scale;
+  const digits = m[4] ?? m[6].replace(/,/g, '');
+  const scale = m[5] ? 10 ** Number(m[5]) : m[7] ? MAGNITUDES[m[7].toLowerCase()] : 1;
+  const value = m[5] ? Number(`${digits}e${m[5]}`) : Number(digits) * scale;
   if (!Number.isFinite(value)) return null;
-  return { value: negative ? -value : value, decimals: digits.includes('.') ? digits.length - digits.indexOf('.') - 1 : 0, scale, percent: m[6] === '%', currency: m[2] !== '' };
+  return { value: negative ? -value : value, decimals: digits.includes('.') ? digits.length - digits.indexOf('.') - 1 : 0, scale, percent: m[8] === '%', currency: m[2] !== '' };
 }
 
 /** The sortable and filterable number behind a cell text for its column type; NaN when there is none. */
@@ -1139,10 +1140,24 @@ function detectColType(samples: string[]): ColType {
 
 // ---- filter expressions ---------------------------------------------------------
 
+/**
+ * A comma inside a number of a numeric column, 1,000 or $1,234.50, is part of it, not an OR: one to three digits before, three after.
+ * `5, 100` with a space is still 5 or 100, and `10..50,100..200` two ranges
+ */
+function isThousandsComma(before: string, rest: string): boolean {
+  if (!/(^|\.\.|[^\d.,])[1-9]\d{0,2}(,\d{3})*$/.test(before) || !/^,\d{3}(?!\d)/.test(rest)) return false;
+  return !(before.includes('..') && /^[\d,.]*?\.\./.test(rest));
+}
+
 type FilterToken = { op: string; text: string; neg: boolean; quoted: boolean; regex: boolean; flags: string };
 
-/** Splits an expression into AND tokens grouped by commas (OR groups); quotes keep spaces, !/>= prefixes may precede a quote. */
-function tokenizeFilter(input: string): FilterToken[][] {
+/**
+ * Splits an expression into AND tokens grouped by commas (OR groups); quotes keep spaces, !/>= prefixes may precede a quote.
+ * A bare and or && is a space (AND), a bare or or || a comma (OR), any case (owner 2026-12-08: "instead of ' ' just
+ * space ' and ' or ' && ' and instead of ', ' just ' or ' or ' || '"); quoted ("or") they are the words themselves
+ */
+function tokenizeFilter(input: string, type: ColType = 'string'): FilterToken[][] {
+  const numeric = type === 'number' || type === 'percent' || type === 'currency';
   const groups: FilterToken[][] = [[]];
   let i = 0;
   const length = input.length;
@@ -1175,7 +1190,7 @@ function tokenizeFilter(input: string): FilterToken[][] {
       }
     }
     if (!quoted && !regex) {
-      while (i < length && input[i] !== ' ' && input[i] !== '\t' && input[i] !== ',') { text += input[i]; i += 1; }
+      while (i < length && input[i] !== ' ' && input[i] !== '\t' && (input[i] !== ',' || numeric && isThousandsComma(text, input.slice(i)))) { text += input[i]; i += 1; }
     }
     const word = !neg && prefix === '' && !quoted && !regex ? text.toLowerCase() : '';
     if (word === 'and' || word === '&&') continue;
@@ -1345,7 +1360,7 @@ function evalCondition(condition: Condition, type: ColType, num: number, text: s
 /** Compiles a filter expression for a column type. `text` passed to test() must be lower-case; `num` is NaN when unavailable. Null for an empty expression. */
 function compileFilter(input: string, type: ColType, now: number = wallClockNow()): CompiledFilter | null {
   if (input.trim() === '') return null;
-  const groups = tokenizeFilter(input);
+  const groups = tokenizeFilter(input, type);
   if (!groups.length) return null;
   const compiled: Condition[][] = [];
   for (const group of groups) {
