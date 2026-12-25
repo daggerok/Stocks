@@ -14,6 +14,7 @@ import {
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
   cliFlags, CLI_FLAGS_HELP, sameHistoryPage,
+  rowFromMeta,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -725,6 +726,17 @@ describe('pipeline', () => {
       await mkdir(join(dir, 'companies', ticker), { recursive: true });
       await writeFile(join(dir, 'companies', ticker, 'meta.json'), JSON.stringify({ ticker, asOfDate: day(90) }));
     }
+    // ZZB is frozen with quarters that ended long ago: its 12-month values go, the row stays
+    const frozen = JSON.parse(await readText('companies/AAA/meta.json'));
+    Object.assign(frozen, { ticker: 'ZZB', asOfDate: day(1), ttmAsOf: day(400) });
+    Object.assign(frozen.fundamentals.sec, { annualForm: '10-K', ttmIsAnnual: false });
+    frozen.fundamentals.sec.ttm.end = day(400);
+    Object.assign(frozen.metrics, { revenueTtm: 5, pe: 3, ttmIsAnnual: false });
+    await mkdir(join(dir, 'companies', 'ZZB'), { recursive: true });
+    await writeFile(join(dir, 'companies', 'ZZB', 'meta.json'), JSON.stringify(frozen));
+    const withZzb = await readIndex();
+    withZzb.companies = withZzb.companies.map((c: any) => (c.ticker === 'ZZB' ? rowFromMeta(frozen) : c));
+    await writeFile(join(dir, 'index.json'), JSON.stringify(withZzb));
     const tickers = async () => (await readIndex()).companies.map((c: any) => c.ticker);
     await run(controls({ TICKERS: 'AAA' })); // a TICKERS run never shrinks the index and never brings ZZD back
     expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZB', 'ZZC']);
@@ -732,11 +744,14 @@ describe('pipeline', () => {
     expect(await candleTickers()).toEqual(['AAA', 'BBB']);
     expect(await run(controls())).toMatchObject({ rows: 3 });
     expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZB']);
+    const zzb = (await readIndex()).companies.find((c: any) => c.ticker === 'ZZB');
+    expect([zzb.metrics.revenueTtm, zzb.metrics.pe, zzb.metrics.marketCap]).toEqual([null, null, frozen.metrics.marketCap]);
+    expect(JSON.parse(await readText('companies/ZZB/meta.json')).metrics).toMatchObject({ revenueTtm: null, pe: null });
     expect(await rangeTickers()).toEqual(['AAA', 'BBB']); // the delisted stock leaves ranges.json with the index
     expect(await candleTickers()).toEqual(['AAA', 'BBB']); // and candles.json
     expect(await pruneCompanies()).toEqual(['ZZC', 'ZZD']);
     const left = (await readdir(join(dir, 'companies'))).sort();
-    expect(left.filter((t) => t.startsWith('ZZ'))).toEqual([]);
+    expect(left.filter((t) => t.startsWith('ZZ'))).toEqual(['ZZB']); // listed, so kept
     expect(left).toContain('AAA');
     expect(await pruneCompanies()).toEqual([]); // listed stocks and folders without meta.json are never removed
   });
