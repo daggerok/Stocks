@@ -442,6 +442,24 @@ describe('sec companyfacts: feed stability', () => {
     return rows;
   };
 
+  test('cash equivalents are the cash only when they equal the total of the cash flow statement (IPAR since 2023), not when they are a part of it (HOV)', () => {
+    const facts = apple();
+    const gaap = facts.facts['us-gaap'];
+    const at = (val: number) => ({ units: { USD: [I(FY25[1], val)] } });
+    const cash = () => column(parseCompanyFacts(facts)!.fy, 'cash')[0];
+    ['CashAndCashEquivalentsAtCarryingValue', 'Cash', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'CashCashEquivalentsAndShortTermInvestments'].forEach((tag) => delete gaap[tag]);
+    const total = 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations';
+    gaap.CashEquivalentsAtCarryingValue = at(12000000);
+    expect(cash()).toBeNull(); // no total to compare with
+    gaap[total] = at(338682000);
+    expect(cash()).toBeNull();
+    gaap[total] = at(158091000);
+    gaap.CashEquivalentsAtCarryingValue = at(158091000);
+    expect(cash()).toBe(158091000);
+    gaap.CashAndCashEquivalentsAtCarryingValue = at(125000000);
+    expect(cash()).toBe(125000000);
+  });
+
   test('a trailing twelve months of a 10-Q is not a fiscal year (Amazon cash flows); nor a 12-month period that overlaps the fiscal years', () => {
     const rolling = ['2025-03-31', '2025-06-30', '2025-09-30'].map((end, i) => Q(`2024-0${4 + 3 * i}-01`, end, 500 + i, `2025-0${5 + 3 * i}-01`));
     const sec = layer({

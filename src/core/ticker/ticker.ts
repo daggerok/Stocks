@@ -61,6 +61,8 @@ export type StatementTable = {
   periods: string[];
   /** true for the TTM column (it has no year-over-year change) */
   ttm: boolean[];
+  /** the end of the 12 months of the TTM column (YYYY-MM-DD); null without that column */
+  ttmEnd: string | null;
   values: Record<string, Array<number | null>>;
   /** change against the fiscal year before, percent; null for TTM, the oldest year, a missing year in between or a zero or missing base */
   yoy: Record<string, Array<number | null>>;
@@ -72,6 +74,13 @@ const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v)
 const ALL_KEYS = STATEMENTS.reduce((keys: string[], s) => keys.concat(s.lines.map((l) => l.key)), []);
 /** annual rows of older feeds: their keys for the statement lines (capex was published negative there) */
 const ANNUAL_KEYS: Record<string, string> = { revenue: 'revenue', grossProfit: 'grossProfit', operatingIncome: 'operatingIncome', netIncome: 'netIncome', epsDiluted: 'eps', cfo: 'operatingCashFlow', capex: 'capex', fcf: 'fcf', dividendsPaid: 'dividendsPaid', assets: 'assets', cash: 'cash', debt: 'debt', equity: 'equity' };
+
+/** The ticker of an address hash (ticker=AAPL); null for another hash and for one with a broken percent sign (ticker=%) */
+export function tickerOfHash(hash: string): string | null {
+  const m = /^ticker=([^&]+)$/.exec(hash);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return null; }
+}
 
 /** Year-over-year change in percent against the base's absolute value (a loss that shrinks is a positive change) */
 export function yoyChange(value: number | null, base: number | null): number | null {
@@ -88,6 +97,7 @@ export function statementTable(meta: Json | null, options: { years?: number; usd
   const values: Record<string, Array<number | null>> = {};
   const periods: string[] = [];
   const ttm: boolean[] = [];
+  let ttmEnd: string | null = null;
   let source: StatementTable['source'] = 'none';
   let currency = 'USD';
   if (sec) {
@@ -100,7 +110,7 @@ export function statementTable(meta: Json | null, options: { years?: number; usd
     // quarters that stopped long before the last close are not the trailing twelve months
     const outdated = outdatedTtm(sec, meta && typeof meta.asOfDate === 'string' ? meta.asOfDate : null);
     const withTtm = !!(t && sec.ttm && sec.ttm.end && !sec.ttmIsAnnual && sec.ttm.end !== ends[0] && !outdated);
-    if (withTtm) { periods.push('TTM'); ttm.push(true); }
+    if (withTtm) { periods.push('TTM'); ttm.push(true); ttmEnd = String(sec.ttm.end); }
     ends.forEach((end) => { periods.push(String(end)); ttm.push(false); });
     const pickValue = (key: string, source2: Json | null, i: number | null): number | null => {
       if (!source2) return null;
@@ -138,7 +148,7 @@ export function statementTable(meta: Json | null, options: { years?: number; usd
       return yoyChange(v, older);
     });
   });
-  return { source, currency, periods, ttm, values, yoy, hasUsd };
+  return { source, currency, periods, ttm, ttmEnd, values, yoy, hasUsd };
 }
 
 export type ChartSeries = { key: string; label: Text; points: Array<{ period: string; value: number | null }> };

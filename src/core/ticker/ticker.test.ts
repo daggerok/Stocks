@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedSwitches, embedTabs, FUNDAMENTALS_ORIGIN, fundHost, fundSet, readFundSet, switchesBy, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedSwitches, embedTabs, FUNDAMENTALS_ORIGIN, fundHost, fundSet, readFundSet, switchesBy, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, tickerOfHash, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -21,6 +21,7 @@ describe('ticker', () => {
     const t = statementTable(META, { years: 5 });
     expect(t.source).toBe('sec');
     expect(t.periods).toEqual(['TTM', '2025-12-31', '2024-12-31', '2023-12-31']);
+    expect(t.ttmEnd).toBe('2026-09-30'); // under the word TTM in the header: an old TTM shows its age
     expect(t.values.revenue).toEqual([130, 120, 100, 80]);
     // 120 vs 100: +20%; 100 vs 80: +25%; TTM and the oldest year have none
     expect(t.yoy.revenue).toEqual([null, 20, 25, null]);
@@ -51,6 +52,11 @@ describe('ticker', () => {
     const old = statementTable({ financialCurrency: 'USD', fundamentals: { annual: [{ end: '2025-12-31', revenue: 10, capex: -2, operatingCashFlow: 5, fcf: 3 }, { end: '2024-12-31', revenue: 8 }] } });
     expect([old.source, old.values.capex[0], old.values.fcf[0], old.yoy.revenue[0], old.values.costOfRevenue[0]]).toEqual(['annual', 2, 3, 25, null]);
     expect(statementTable(null).source).toBe('none');
+    expect([local.ttmEnd, old.ttmEnd]).toEqual([null, null]); // no TTM column, no date
+  });
+
+  test('the ticker of an address: a broken percent sign is an unknown address, not an error', () => {
+    expect(['ticker=AAPL', 'ticker=BRK%2EB', 'ticker=%', 'ticker=%E0%A4', 'ticker=', 'signals', ''].map(tickerOfHash)).toEqual(['AAPL', 'BRK.B', null, null, null, null, null]);
   });
 
   test('long-run series oldest first with margins in percent of revenue; the scale keeps 0', () => {

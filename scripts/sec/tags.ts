@@ -100,7 +100,7 @@ export const SEC_FIELDS: Record<string, FieldDef> = {
   realEstateDepreciation: { kind: 'flow', tags: ['SECScheduleIIIRealEstateAccumulatedDepreciationDepreciationExpense', 'RealEstateAccumulatedDepreciationDepreciationExpense'], abs: true },
   gainOnSaleOfProperty: { kind: 'flow', tags: ['GainLossOnSaleOfProperties', 'GainsLossesOnSalesOfInvestmentRealEstate', 'GainLossOnSaleOfRealEstateInvestmentProperty', 'GainLossOnDispositionOfAssets', 'GainLossOnSaleOfPropertyPlantEquipment'] },
   // balance sheet
-  cash: { kind: 'instant', tags: ['CashAndCashEquivalentsAtCarryingValue', 'Cash', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'], ifrs: ['CashAndCashEquivalents'] }, // cash and equivalents only
+  cash: { kind: 'instant', tags: ['CashAndCashEquivalentsAtCarryingValue', 'Cash', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'], ifrs: ['CashAndCashEquivalents'] }, // cash and equivalents only, else cashEquivalents of HELPER_TAGS
   shortTermInvestments: { kind: 'instant', tags: [...TAGS.shortInvestments, 'OtherShortTermInvestments'], ifrs: ['CurrentInvestments'] },
   longTermInvestments: { kind: 'instant', tags: TAGS.longInvestments },
   receivables: { kind: 'instant', tags: TAGS.receivables, ifrs: ['TradeAndOtherCurrentReceivables', 'CurrentTradeReceivables', 'TradeReceivables'] },
@@ -143,6 +143,10 @@ export const HELPER_TAGS = {
   depreciation: ['Depreciation'],
   amortization: ['AmortizationOfIntangibleAssets'],
   cashAndShortTerm: ['CashCashEquivalentsAndShortTermInvestments'],
+  // the whole cash of some filers (Interparfums since 2023), a part of it for others (Hovnanian: 12M of 339M): it is the cash of a
+  // date only when it equals the cash total of the cash flow statement at that date
+  cashEquivalents: ['CashEquivalentsAtCarryingValue'],
+  cashFlowTotal: ['CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations'],
   liabilitiesAndEquity: ['LiabilitiesAndStockholdersEquity'],
   equityTotal: ['StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'],
   debtCombined: TAGS.debtCombined,
