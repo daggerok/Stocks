@@ -363,6 +363,12 @@ export function createScreenerUi(host: ScreenerUiHost) {
     host.rerender();
   }
 
+  /** Takes every chosen chip out; own presets, edits, horizons and pickers stay */
+  function clearChips(): void {
+    scr.chips = {};
+    screenerChanged();
+  }
+
   async function fetchPresetFolder(base: string): Promise<Preset[]> {
     const index = await fetchJson(`${base}index.json`);
     const files: string[] = index && Array.isArray(index.files) ? index.files.filter((file: unknown) => typeof file === 'string') : [];
@@ -1005,7 +1011,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
     else if (act === 'chip') toggleChip(id, 'in');
     else if (act === 'not') toggleChip(id, 'out');
     else if (act === 'expand') toggleEditor(id);
-    else if (act === 'clear') { scr.chips = {}; screenerChanged(); }
+    else if (act === 'clear') clearChips();
     else if (act === 'peers') { scr.peersOpen = !scr.peersOpen; scr.peersMessage = ''; renderScreener(); }
     else if (act === 'peer-close') { scr.peersOpen = false; renderScreener(); }
     else if (act === 'peer-remove') removePeerTicker(String(button.dataset.group || ''), String(button.dataset.ticker || ''));
@@ -1195,7 +1201,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
   return {
     scr, render: renderScreener, renderStatus: renderScreenerStatus, bindPanel, languageChanged, restore: restoreScreener, restorePeers, reset: resetScreener, resetVariants, resetPickers,
     isCollapsed, setCollapsed, toggleCollapsed, resetCollapsed, isHidden, setHidden, toggleHidden, resetHidden, hideLabel,
-    changed: screenerChanged, loadPresets, loadRepoPeers, applyHashPreset, sig: screenerSig, presetResults, screenMask, passedPresets, presetCountArray, presetBadgesHtml,
+    changed: screenerChanged, clearChips, loadPresets, loadRepoPeers, applyHashPreset, sig: screenerSig, presetResults, screenMask, passedPresets, presetCountArray, presetBadgesHtml,
     effectivePreset, takenIds, persistOwn, applyPeers, exportPreset, importPresetText, presetShareUrl, exportPeers, importPeersText, optionHtml,
   };
 }
