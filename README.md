@@ -80,6 +80,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Guide with every metric, its formula and how the screener works, with search
 - English and Russian switch
 - Light, dark and system theme
+- Content fades out softly where the table, the lists and the windows scroll under a still edge
 - Choices are remembered in the browser
 
 **Data and automation**
@@ -141,6 +142,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Guide: каждая метрика, её формула и как работает скринер, с поиском
 - Переключатель английского и русского
 - Светлая, тёмная и системная тема
+- Содержимое мягко исчезает там, где таблица, списки и окна прокручиваются под неподвижный край
 - Выбор запоминается в браузере
 
 **Данные и автоматизация**
