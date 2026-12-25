@@ -877,7 +877,7 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
     if (a === null || b === null || b <= 0) return null;
     return rounded((back === 1 ? a / b - 1 : (a / b) ** (1 / back) - 1) * 100);
   };
-  // the last N regular payments, specials out, a cut at its new level (scripts/metrics/dividends.ts forwardDividend, Q34 a)
+  // the last N regular payments, one-off specials out, a cut at its new level (scripts/metrics/dividends.ts forwardDividend, Q34 a)
   const forward = forwardDividend(dividends, lastDate, firstDate);
   const ttm = forward.rate;
   // 30 complete calendar years and the current partial one (owner answer N20): the streak can reach 29

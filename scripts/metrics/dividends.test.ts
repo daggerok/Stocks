@@ -133,6 +133,30 @@ describe('forward dividend (Q34 a: the last N regular payments)', () => {
     expect(fwd([['2025-03-15', 0.5], ['2025-06-15', 0.5], ['2025-09-15', 0.5], ['2025-12-15', 0.5], ['2026-03-15', 0.6], ['2026-06-15', 0.6], ['2026-09-15', 0.6], ['2026-11-15', 0.6]])).toEqual([2.4, 4, 'quarterly']);
   });
 
+  test('a large payment of every year counts, a one-off does not (review B-26)', () => {
+    const vea: Array<[string, number]> = [['2023-12-18', 0.61], ['2024-03-15', 0.287], ['2024-06-21', 0.461], ['2024-09-20', 0.144], ['2024-12-20', 0.713], ['2025-03-21', 0.242], ['2025-06-20', 0.441], ['2025-09-19', 0.287], ['2025-12-19', 1.04], ['2026-03-20', 0.109], ['2026-06-18', 0.377], ['2026-09-18', 0.178]];
+    const vwo: Array<[string, number]> = [['2023-12-18', 0.865], ['2024-03-15', 0.039], ['2024-06-21', 0.17], ['2024-09-20', 0.134], ['2024-12-20', 1.066], ['2025-03-21', 0.047], ['2025-06-20', 0.139], ['2025-09-19', 0.28], ['2025-12-19', 1.033], ['2026-06-18', 0.071], ['2026-09-18', 0.114]];
+    const faar: Array<[string, number]> = [['2023-12-15', 0.257], ['2024-03-21', 0.203], ['2024-06-27', 0.235], ['2024-09-26', 0.201], ['2024-12-17', 0.326], ['2025-03-27', 0.153], ['2025-06-26', 0.175], ['2025-09-25', 0.176], ['2025-12-16', 2.649], ['2026-03-26', 0.109], ['2026-06-25', 0.144], ['2026-09-24', 0.137], ['2026-12-11', 3.241]];
+    const fbcv: Array<[string, number]> = [['2023-12-15', 0.129], ['2024-03-15', 0.128], ['2024-06-21', 0.148], ['2024-09-20', 0.145], ['2024-12-20', 0.131], ['2025-03-21', 0.14], ['2025-06-20', 0.155], ['2025-09-19', 0.127], ['2025-12-19', 0.629], ['2026-03-20', 0.141], ['2026-06-18', 0.12], ['2026-09-18', 0.115], ['2026-12-18', 4.378]];
+    const ori: Array<[string, number]> = [['2024-03-07', 0.265], ['2024-06-07', 0.265], ['2024-09-06', 0.265], ['2024-12-06', 0.265], ['2025-01-03', 2], ['2025-03-10', 0.29], ['2025-06-06', 0.29], ['2025-09-05', 0.29], ['2025-12-05', 0.29], ['2026-01-02', 2.5], ['2026-03-09', 0.315], ['2026-06-05', 0.315], ['2026-09-04', 0.315], ['2026-12-04', 0.315]];
+    const alit: Array<[string, number]> = [['2024-12-02', 0.8], ['2025-03-03', 0.8], ['2025-06-02', 0.8], ['2025-09-02', 0.8], ['2025-12-01', 0.8]];
+    const DAY = '2026-12-24';
+    // FAAR: two large Decembers, the newer one counts in full; ORI: next to the regular ones, a fifth payment
+    expect(fwd(faar, DAY)).toEqual([3.631, 4, 'quarterly']);
+    expect(fwd(ori, DAY)).toEqual([3.76, 5, 'quarterly']);
+    // FBCV: 7 times the large payment of a year ago is a one-off
+    expect(fwd(fbcv, DAY)).toEqual([0.5115, 4, 'quarterly']);
+    // VEA, VWO: the December of 2025 is 370 days old and the one of 2026 not in the data yet: it stays, and the lower September
+    // of VEA does not cap it
+    expect(fwd(vea, DAY)).toEqual([1.505, 4, 'quarterly']);
+    expect(fwd(vwo, DAY)).toEqual([1.218, 3, 'quarterly']);
+    // the new December takes its place (June is still capped at the lower September); without one it is out 31 days after its anniversary
+    expect(fwd(vea.concat([['2026-12-28', 1.1]]), '2026-12-30')).toEqual([1.565, 4, 'quarterly']);
+    expect(fwd(vea, '2027-01-25')).toEqual([0.465, 3, 'quarterly']);
+    // ALIT stopped paying a year ago: nothing is held
+    expect(fwd(alit, DAY)).toEqual([0, null, null]);
+  });
+
   test('irregular, too young or stopped: the regular payments in the exclusive 12 calendar months', () => {
     // 2025-12-08 is the start day of the window and stays out
     expect(fwd([['2025-12-08', 0.4], ['2026-01-15', 0.1], ['2026-02-15', 0.1], ['2026-04-15', 0.1], ['2026-05-15', 0.1], ['2026-07-15', 0.1], ['2026-08-15', 0.1], ['2026-10-15', 0.1]])).toEqual([0.7, 7, 'irregular']);
