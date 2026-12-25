@@ -13,6 +13,7 @@
  * - percentile = share of the monthly values strictly below the current one × 100
  * - yieldVsAvg5y = current dividend yield / mean of the month-end trailing-12-month yields of the last 5 years
  */
+import { MAX_QUARTER_AGE_DAYS } from '../../src/core/fiscal';
 import { column, type SecFundamentals } from '../sec/companyfacts';
 import { closeBasis } from '../sec/splits';
 
@@ -23,11 +24,7 @@ type Dividend = { date: string; amount: number };
 const DAY = 86_400_000;
 /** a quarter's numbers count from this many days after its end (10-Q and 10-K filing deadlines) */
 export const REPORT_LAG_DAYS = 60;
-/**
- * A 12-month sum is of the last 12 months only while its newest quarter ended at most this many days before the close. The longest
- * regular wait is from the end of the third quarter to the 10-K: 92 days of the fourth quarter, 90 to file, 15 of a late notice
- */
-export const MAX_QUARTER_AGE_DAYS = 200;
+export { MAX_QUARTER_AGE_DAYS };
 /** monthly points needed out of the 60 of five years */
 export const MIN_MONTHS = 48;
 const ms = (iso: string) => Date.parse(`${iso}T00:00:00Z`);

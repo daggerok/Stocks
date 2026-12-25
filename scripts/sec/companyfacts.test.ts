@@ -700,3 +700,26 @@ describe('sec companyfacts: share counts typed in millions or thousands', () => 
     same([['2025-12-31', -30074000, -3376, 2922], ['2024-12-31', -69005000, -8317392, 6], ['2023-12-31', -98501000, -12380952, 6]]);
   });
 });
+
+describe('sec companyfacts: a half-year report without a first quarter', () => {
+  const F = (start: string, end: string, val: number, form: string, filed: string) => ({ start, end, val, form, filed });
+  const flows = (y24: number, y25: number, h25: number, h26: number | null) => ({ units: { EUR: [
+    F('2024-01-01', '2024-12-31', y24, '20-F', '2025-03-13'), F('2025-01-01', '2025-12-31', y25, '20-F', '2026-03-12'),
+    ...(h26 === null ? [] : [F('2025-01-01', '2025-06-30', h25, '6-K', '2026-07-28'), F('2026-01-01', '2026-06-30', h26, '6-K', '2026-07-28')]),
+  ] } });
+  const demo = (cfoHalf: number | null) => ({ facts: { 'ifrs-full': {
+    Revenue: flows(1000, 1100, 500, 580), ProfitLossAttributableToOwnersOfParent: flows(100, 120, 50, 65), CashFlowsFromUsedInOperatingActivities: flows(150, 160, 70, cfoHalf),
+    Assets: { units: { EUR: [{ end: '2025-12-31', val: 5000, form: '20-F', filed: '2026-03-12' }, { end: '2026-06-30', val: 5200, form: '6-K', filed: '2026-07-28' }] } },
+  } } });
+
+  test('the TTM is the last fiscal year + this half year - the half year before, the balance is of the half year', () => {
+    const sec = parseCompanyFacts(demo(90));
+    expect([sec?.ttm.end, sec?.ttm.basis, sec?.ttmIsAnnual, sec?.quarters.end.length]).toEqual(['2026-06-30', 'fy2025+ytd-q2', false, 0]);
+    expect([sec?.ttm.revenue, sec?.ttm.netIncome, sec?.ttm.cfo, sec?.ttm.assets]).toEqual([1180, 135, 180, 5200]);
+  });
+
+  test('a half year that misses a flow of the fiscal year (no cash flow statement) keeps the fiscal year', () => {
+    const sec = parseCompanyFacts(demo(null));
+    expect([sec?.ttm.end, sec?.ttm.basis, sec?.ttm.revenue, sec?.ttm.cfo]).toEqual(['2025-12-31', 'fy', 1100, 160]);
+  });
+});

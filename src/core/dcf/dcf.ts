@@ -7,6 +7,7 @@
  * so is a base that is not positive (a DCF of a negative flow says nothing). Rates are percent (9.5 = 9.5%); nothing is rounded
  * inside, `cents` rounds a result for display and for the tests ("to the cent", owner decision В10)
  */
+import { staleTtm } from '../fiscal';
 
 export type DcfKind = 'fcf' | 'eps';
 export type DcfInput = {
@@ -227,8 +228,7 @@ export function dcfInputsFromMeta(meta: Json | null, row: Json | null): DcfFeedI
     const industry = row && typeof row.industry === 'string' ? row.industry : '';
     const noFcfDcf = /\bBanks\b/.test(industry) || /^Insurance\b/.test(industry) || /^REIT\b/.test(industry);
     const asOf = row && typeof row.asOfDate === 'string' ? row.asOfDate : null;
-    const staleAnnual = !!sec.ttmIsAnnual && !!asOf && typeof sec.ttm.end === 'string' && (Date.parse(`${asOf}T00:00:00Z`) - Date.parse(`${sec.ttm.end}T00:00:00Z`)) / 86_400_000 > 365;
-    const impliedOk = !noFcfDcf && !staleAnnual && num(ttm.debt) !== null && num(ttm.cash) !== null;
+    const impliedOk = !noFcfDcf && !staleTtm(sec, asOf) && num(ttm.debt) !== null && num(ttm.cash) !== null;
     const operating = operatingEpsAfterTax(num(ttm.operatingIncome), num(ttm.pretaxIncome), num(ttm.incomeTax), secShares);
     return {
       fcf: cfo !== null && capex !== null ? cfo - capex : null, eps, epsOperating: operating.value, taxRate: operating.taxRate, netDebt: debt - cash - sti, fcfAfterSbc: cfo !== null && capex !== null && ttmOrFy('sbc') !== null ? cfo - capex - (ttmOrFy('sbc') as number) : null, sbc: ttmOrFy('sbc'), claims: claimParts.reduce<number>((sum, v) => sum + (v ?? 0), 0), impliedOk, shares,

@@ -48,6 +48,10 @@ describe('splice', () => {
     // another series behind the ticker: the ratio drifts from 1.0 to 1.2 over the common days
     const other = full.slice(100).map((d, i) => ({ ...d, close: d.close * (1 + i / 1000), adjClose: d.adjClose * (1 + i / 1000) }));
     expect(spliceHistory(published, other)).toBeNull();
+    // Yahoo corrected single old bars (SENEA: 3 of 363): 5% of the common days may be off, not more
+    const corrected = (n: number) => full.slice(100).map((d, i) => (i % 10 === 0 && i / 10 < n ? { ...d, close: d.close * 1.05, adjClose: d.adjClose * 1.05 } : d));
+    expect([spliceHistory(published, corrected(10))?.closeRatio, spliceHistory(published, corrected(10))?.kept]).toEqual([1, 100]);
+    expect(spliceHistory(published, corrected(11))).toBeNull();
     // one disagreeing column is enough: closes agree, adjusted closes spread 3%
     const adjOnly = full.slice(100).map((d, i) => ({ ...d, adjClose: d.adjClose * (i % 2 ? 1.03 : 1) }));
     expect(spliceHistory(published, adjOnly)).toBeNull();

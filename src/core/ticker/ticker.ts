@@ -5,7 +5,7 @@
  * field, newest first) is the source; a foreign issuer can switch to its USD view (`fundamentals.usd`); a feed without the SEC
  * layer falls back to the annual rows (`fundamentals.annual`) with fewer lines
  */
-import { yearsApart } from '../fiscal';
+import { outdatedTtm, yearsApart } from '../fiscal';
 import type { Text } from '../metrics';
 
 type Json = Record<string, any>;
@@ -97,7 +97,9 @@ export function statementTable(meta: Json | null, options: { years?: number; usd
     source = useUsd ? 'sec-usd' : 'sec';
     currency = useUsd ? 'USD' : String(sec.currency || 'USD');
     const ends: Array<string | null> = sec.fy.end.slice(0, years);
-    const withTtm = !!(t && sec.ttm && sec.ttm.end && !sec.ttmIsAnnual && sec.ttm.end !== ends[0]);
+    // quarters that stopped long before the last close are not the trailing twelve months
+    const outdated = outdatedTtm(sec, meta && typeof meta.asOfDate === 'string' ? meta.asOfDate : null);
+    const withTtm = !!(t && sec.ttm && sec.ttm.end && !sec.ttmIsAnnual && sec.ttm.end !== ends[0] && !outdated);
     if (withTtm) { periods.push('TTM'); ttm.push(true); }
     ends.forEach((end) => { periods.push(String(end)); ttm.push(false); });
     const pickValue = (key: string, source2: Json | null, i: number | null): number | null => {

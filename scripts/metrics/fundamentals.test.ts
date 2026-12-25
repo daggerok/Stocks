@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import type { SecFundamentals } from '../sec/companyfacts';
-import { altman, capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, ownEbitdaMetrics, ownPFcf, piotroski, slope, staleAnnualTtm, stdev, ttmAmounts, withoutZeroMultiples, withRevenueSanity, withSectorExceptions, REVENUE_RATIO_KEYS } from './fundamentals';
+import { altman, capMultiples, FUNDAMENTAL_METRIC_KEYS, fundamentalMetrics, ownEbitdaMetrics, ownPFcf, piotroski, slope, stdev, ttmAmounts, withoutTtm, withoutZeroMultiples, withRevenueSanity, withSectorExceptions, REVENUE_RATIO_KEYS } from './fundamentals';
 
 type Row = Record<string, number | null>;
 /** Fiscal years newest first, one per calendar year ending 2025-12-31, plus TTM values */
@@ -166,11 +166,15 @@ describe('sec layer defaults', () => {
     expect(withSectorExceptions({ fcfTtm: 5, revenueTtm: 9 }, 'Banks - Regional')).toEqual({ fcfTtm: null, revenueTtm: 9 });
   });
 
-  test('stale annual TTM (N29): an annual-only TTM ending more than 12 months before the last close; a quarterly TTM never', () => {
-    const annual = { ...sec([GOOD], {}), ttmIsAnnual: true, ttm: { end: '2025-03-31' } };
-    expect([staleAnnualTtm(annual, '2026-03-31'), staleAnnualTtm(annual, '2026-04-02'), staleAnnualTtm(annual, null)]).toEqual([false, true, false]);
-    expect(staleAnnualTtm({ ...annual, ttmIsAnnual: false }, '2027-01-01')).toBe(false);
-    expect(staleAnnualTtm(null, '2027-01-01')).toBe(false);
+  test('a layer without its outdated TTM gives no 12-month sum and nothing computed from it; the fiscal years stay', () => {
+    const old = sec([GOOD, PREV], { end: '2014-12-31', basis: 'fy2013+ytd-q3', revenue: 1000, netIncome: 100, operatingIncome: 200, cfo: 130, capex: 40, assets: 900, equity: 500, debt: 10, cash: 5, da: 20 });
+    expect([ttmAmounts(old).revenueTtm, fundamentalMetrics(old, CTX).operatingMargin, ownPFcf(old, 1000).pFcf]).toEqual([1000, 20, 11.11]);
+    const bare = withoutTtm(old);
+    expect(ttmAmounts(bare)).toEqual({ revenueTtm: null, netIncomeTtm: null, fcfTtm: null });
+    const m = fundamentalMetrics(bare, CTX);
+    expect([m.operatingMargin, m.cfoToNi, m.capexToRevenue, m.altmanZ, m.roe, m.roa]).toEqual([null, null, null, null, null, null]);
+    expect(m.piotroskiF).toBe(9); // two fiscal years
+    expect([ownPFcf(bare, 1000), ownEbitdaMetrics(bare, 1000).evEbitda, bare.ttm.end, old.ttm.revenue]).toEqual([{}, null, '2014-12-31', 1000]);
   });
 });
 

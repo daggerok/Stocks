@@ -520,6 +520,8 @@ function fiscalYears(fields: FieldData[]): FiscalYear[] {
   return years;
 }
 
+/** the flows that make a period worth a TTM */
+const CORE_FLOWS = ['revenue', 'netIncome', 'cfo'];
 const round = (v: number, kind: FieldKind) => (kind === 'perShare' || kind === 'perShareInstant' ? Math.round(v * 1e4) / 1e4 : Math.round(v));
 
 function checkPct(a: number | null, b: number | null, tolerancePct = 1): CheckResult {
@@ -684,15 +686,28 @@ export function parseCompanyFacts(reported: Json, options: ParseOptions = {}): S
     }
   }
 
-  // TTM at the latest quarter: last fiscal year + year-to-date - the same year-to-date a year earlier; a filer without 10-Q
+  // TTM at the latest quarter or half year: last fiscal year + year-to-date - the same year-to-date a year earlier; a filer without 10-Q
   // quarters after its latest 10-K (annual-only filers too) gets the fiscal year itself (basis fy)
   const ttm: TtmValues = { end: null, start: null, fiscalYear: null, period: 'TTM', basis: null, filed: null };
   keys.forEach((k) => { ttm[k] = null; });
   const latestYear = newestFirst.filter((y) => !!y.end && fy.end.indexOf(y.end) >= 0)[0];
   const latestQuarter = quarterPeriods[0];
-  const latest: { y: FiscalYear; n: number } | undefined = latestYear && (!latestQuarter || (latestYear.end as string) >= (latestQuarter.y.quarters[latestQuarter.n] as Quarter).end)
+  // a year-to-date without a discrete quarter (a half-year report, nine months of a filer whose half year is missing): the formula
+  // needs only the same months of the year before. Taken when it serves every core flow the last fiscal year has
+  const throughOf = (y: FiscalYear, n: number): boolean => {
+    const before = years[years.indexOf(y) - 1];
+    if (!before || !before.end || !near(addDays(before.end, 1), y.s, 7) || [1, 2, 3].some((k) => k <= n && y.quarters[k]?.stub)) return false;
+    const has = CORE_FLOWS.filter((k) => readers[k].year(before));
+    return has.length > 0 && has.every((k) => !!readers[k].cumFact(y, y.quarters[n] as Quarter) && !!readers[k].cumAt(before, n));
+  };
+  let toDate: { y: FiscalYear; n: number } | undefined;
+  const newestYear = newestFirst[0];
+  for (let n = 3; n >= 2 && newestYear && !newestYear.end && !toDate; n -= 1) if (newestYear.quarters[n] && throughOf(newestYear, n)) toDate = { y: newestYear, n };
+  const endOfQuarter = (at: { y: FiscalYear; n: number } | undefined): string => (at ? (at.y.quarters[at.n] as Quarter).end : '');
+  const newestInterim = endOfQuarter(toDate) > endOfQuarter(latestQuarter) ? toDate : latestQuarter;
+  const latest: { y: FiscalYear; n: number } | undefined = latestYear && (latestYear.end as string) >= endOfQuarter(newestInterim)
     ? { y: latestYear, n: 4 }
-    : latestQuarter;
+    : newestInterim;
   let ttmReported: Record<string, boolean> = {};
   let ttmIsAnnual = false;
   let byFormula = true;
