@@ -1041,6 +1041,25 @@ export function samePublishedContent(previous: string, value: unknown): boolean 
   try { return JSON.stringify(strip(JSON.parse(previous))) === JSON.stringify(strip(value)); } catch { return false; }
 }
 
+/**
+ * Yahoo's adjusted close moves in its 4th decimal between two requests of the same day (KO, 2026-12-25: 26 rows by 0.0001),
+ * so a history page is the published one when only Adj Close differs, in every row by no more than that. Everything else
+ * (dates, Close, Volume, the rows) must be equal; a dividend or a split moves Adj Close far more and is written.
+ */
+export const ADJ_CLOSE_TOLERANCE = { absolute: 0.00015, relative: 0.000002 };
+export function sameHistoryPage(previous: string, value: unknown): boolean {
+  try {
+    const old = JSON.parse(previous) as { rows: Array<Record<string, string>> };
+    const fresh = value as { rows: Array<Record<string, string>> };
+    const rows = fresh.rows.map((row, i) => {
+      const was = old.rows[i]?.['Adj Close'];
+      const a = Number(was || NaN), b = Number(row['Adj Close'] || NaN);
+      return Math.abs(a - b) <= Math.max(ADJ_CLOSE_TOLERANCE.absolute, Math.abs(a) * ADJ_CLOSE_TOLERANCE.relative) ? { ...row, 'Adj Close': was } : row;
+    });
+    return samePublishedContent(previous, { ...fresh, rows });
+  } catch { return false; }
+}
+
 /** One top-level entry per line: the index stays diff-friendly in git without the indentation that is 30% of its bytes. */
 export function compactIndexText(value: unknown): string {
   const doc = value as Record<string, unknown>;
@@ -1073,11 +1092,11 @@ export function metaText(value: unknown): string {
   return `${render(value, '') ?? 'null'}\n`;
 }
 
-async function writeIfChanged(file: URL, value: unknown, format: (value: unknown) => string = (v) => `${JSON.stringify(v, null, 2)}\n`): Promise<boolean> {
+async function writeIfChanged(file: URL, value: unknown, format: (value: unknown) => string = (v) => `${JSON.stringify(v, null, 2)}\n`, same = samePublishedContent): Promise<boolean> {
   const text = format(value);
   try {
     const previous = await readFile(file, 'utf8');
-    if (previous === text || samePublishedContent(previous, value)) return false;
+    if (previous === text || same(previous, value)) return false;
   } catch { /* new file */ }
   await mkdir(new URL('.', file), { recursive: true });
   const tmp = new URL(`${file.pathname.split('/').pop()}.tmp`, file);
@@ -1775,7 +1794,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
 
   // 5. ordered writes of a published stock only: history pages, then meta.json, then stale pages removed
   let changed = false;
-  for (const file of historyFiles) changed = (await writeIfChanged(new URL(file.path, dir), file.page)) || changed;
+  for (const file of historyFiles) changed = (await writeIfChanged(new URL(file.path, dir), file.page, undefined, sameHistoryPage)) || changed;
   const meta = {
     schemaVersion: FEED_SCHEMA_VERSION, ...row,
     sources: { universe: SEC_TICKERS_URL, fundamentals: `${SEC_FACTS_URL}/CIK${toCik(listing.cik)}.json`, market: 'Yahoo Finance chart API', snapshot: 'Yahoo Finance quoteSummary' },

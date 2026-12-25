@@ -13,7 +13,7 @@ import {
   coverageMarkdown, metaText, scaleCheck, bookRatio, FEED_SCHEMA_VERSION, adrCoverage, adrFlag, annualRowsFromSec, FUNDAMENTALS_BASIS, SCALE_TOLERANCE_ANNUAL_PCT, staleForeignLayer,
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
-  cliFlags, CLI_FLAGS_HELP,
+  cliFlags, CLI_FLAGS_HELP, sameHistoryPage,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -1911,5 +1911,27 @@ describe('a run that overlapped a --publish from TradingView', () => {
       expect([(await read('ranges.json')).ranges, (await read('candles.json')).candles]).toEqual([{ AAA: [200], BBB: [11] }, { AAA: [200], BBB: [11] }]);
       expect((await read('tradingview.json')).tickers).toEqual({ AAA: '2026-12-24T11:50:00Z' });
     } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('sameHistoryPage', () => {
+  const row = (date: string, close: string, adj: string) => ({ Date: date, Close: close, 'Adj Close': adj, Volume: '10' });
+  const page = (...rows: unknown[]) => ({ ticker: 'KO', page: 1, pageSize: 1000, totalRows: rows.length, rows });
+  const published = JSON.stringify(page(row('2020-01-31', '50', '4.7143'), row('2020-02-28', '80', '75.4321')));
+  const fresh = (first: string, second: string, close = '80') => page(row('2020-01-31', '50', first), row('2020-02-28', close, second));
+
+  test('an adjusted close that moved in its 4th decimal is the published one', () => {
+    expect(sameHistoryPage(published, fresh('4.7144', '75.432'))).toBe(true);
+    expect(sameHistoryPage(published, fresh('4.7142', '75.4322'))).toBe(true);
+  });
+
+  test('a dividend, a split, a corrected close, a new or missing value are changes', () => {
+    expect(sameHistoryPage(published, fresh('4.6907', '75.0549'))).toBe(false); // a 0.5% dividend
+    expect(sameHistoryPage(published, fresh('4.7146', '75.4321'))).toBe(false);
+    expect(sameHistoryPage(published, fresh('2.3572', '37.716'))).toBe(false); // a 2:1 split
+    expect(sameHistoryPage(published, fresh('4.7143', '75.4321', '80.01'))).toBe(false);
+    expect(sameHistoryPage(published, fresh('', '75.4321'))).toBe(false);
+    expect(sameHistoryPage(published, page(row('2020-01-31', '50', '4.7143')))).toBe(false);
+    expect(sameHistoryPage('not json', fresh('4.7143', '75.4321'))).toBe(false);
   });
 });
