@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { publishedDays, spliceHistory, SPLICE_MIN_COMMON, type SpliceDay } from './splice';
+import { lostDivisor, publishedDays, spliceHistory, SPLICE_MIN_COMMON, type SpliceDay } from './splice';
 
 // weekdays from a start date: n bars of close 10 + i / 10 and adjClose = close * adj
 const weekdays = (from: string, n: number, adj = 1, scale = 1): SpliceDay[] => {
@@ -64,6 +64,31 @@ describe('splice', () => {
     const splice = spliceHistory(rounded, raw.slice(100));
     expect([splice?.closeRatio, splice?.adjRatio]).toEqual([1, 1]);
     expect(splice?.days.slice(0, 100)).toEqual(rounded.slice(0, 100));
+  });
+
+  test('splits the fresh chart lost (CBSH pays 5% in stock every year): its closes are put back on the published level', () => {
+    // the fresh days before 200 miss one 5% stock dividend, the days before 150 two; the last one is newer than the published rows
+    const flat = full.map((d) => ({ ...d, close: 50, adjClose: 49 }));
+    const lostBy = (i: number) => (i < 150 ? 1.05 ** 3 : i < 200 ? 1.05 ** 2 : i < 280 ? 1.05 : 1);
+    const fresh = flat.map((d, i) => ({ ...d, close: d.close * lostBy(i), adjClose: d.adjClose * lostBy(i) })).slice(100);
+    const splice = spliceHistory(flat.slice(0, 280), fresh);
+    expect(splice?.lost.map((s) => [s.until, Math.round(s.divisor * 1e4) / 1e4])).toEqual([[full[149].date, 1.1576], [full[199].date, 1.1025], [full[279].date, 1.05]]);
+    expect([splice?.closeRatio, splice?.adjRatio]).toEqual([1, 1]);
+    expect(splice?.days.every((d) => Math.abs(d.close - 50) < 1e-3 && Math.abs((d.adjClose ?? 0) - 49) < 1e-3)).toBe(true);
+    expect([lostDivisor(splice?.lost ?? [], full[279].date), lostDivisor(splice?.lost ?? [], full[280].date)]).toEqual([1.05, 1]);
+    // the split was on the last published day (VABK)
+    const lastDay = spliceHistory(flat.slice(0, 281), fresh);
+    expect(lastDay?.lost.at(-1)?.until).toBe(full[279].date);
+    // the fresh chart names a split on day 200: this step is its own correction, the published rows are rescaled by it
+    const own = spliceHistory(flat, flat.map((d, i) => ({ ...d, close: i < 200 ? 25 : 50, adjClose: i < 200 ? 24.5 : 49 })).slice(100), [{ date: full[200].date, ratio: 2 }]);
+    expect([own?.lost, own?.closeRatio, own?.days[0].close, own?.days[100].close]).toEqual([[], 0.5, 25, 25]);
+  });
+
+  test('a price in cents before a reverse split: the fresh chart rounds it to a cent, the published row does not (TOVX)', () => {
+    const cents = full.map((d, i) => ({ ...d, close: i % 2 ? 2.475 : 2.4, adjClose: i % 2 ? 2.475 : 2.4 }));
+    const fresh = full.slice(100).map((d) => ({ ...d, close: 2.4, adjClose: 2.4 }));
+    expect(spliceHistory(cents, fresh, [{ date: '2026-12-02', ratio: 1 / 30 }])?.lost).toEqual([]);
+    expect(spliceHistory(cents, fresh)).toBeNull(); // the same difference at a price of 2.4 is another series
   });
 
   test('published page rows become days; bad and repeated rows are left out', () => {
