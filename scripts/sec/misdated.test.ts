@@ -121,3 +121,31 @@ describe('a year tagged with the dates of its fourth quarter', () => {
     expect(startOf(facts)).toBe('2025-10-04');
   });
 });
+
+describe('a part of the revenue tagged as the year', () => {
+  const PART = 'RevenueFromContractWithCustomerIncludingAssessedTax';
+  const y = (val: number, form: string, filed: string) => row('2024-01-01', '2024-12-31', val, form, filed);
+  /** the lines of ABVC BioPharma (ABVC) */
+  const abvc = (part: Row[], more: Record<string, Row[]> = {}) => doc({
+    Revenues: [row('2024-01-01', '2024-09-30', 507623, '10-Q', '2025-11-03'), y(509589, '10-K', '2025-04-15'), y(509589, '10-K', '2026-03-03')],
+    NetIncomeLoss: [y(-4902878, '10-K', '2026-03-03')],
+    [PART]: part,
+    ...more,
+  });
+  const later = [y(200000, '10-Q', '2026-05-18'), y(296000, '10-Q', '2026-08-12'), y(296000, '10-Q', '2026-11-10')];
+  const revenueOf = (facts: any) => parseCompanyFacts(facts)!.fy.revenue[0];
+
+  test('the year of the annual report stays, with a part in it or without', () => {
+    expect(revenueOf(abvc([y(0, '10-K', '2026-03-03'), ...later]))).toBe(509589);
+    expect(revenueOf(abvc(later))).toBe(509589);
+    expect(parseCompanyFacts(abvc(later))!.quarters.revenue[0]).toBe(1966);
+  });
+  test('a year recast in a 10-Q beside its other lines counts', () => {
+    const lines = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`Line${i}`, [y(1000 + i, '10-Q', '2026-11-10')]]));
+    expect(revenueOf(abvc(later, lines))).toBe(296000);
+  });
+  test('an amount an annual report has too, or a larger one, counts', () => {
+    expect(revenueOf(abvc([y(296000, '10-K', '2025-04-15'), ...later]))).toBe(296000);
+    expect(revenueOf(abvc([y(600000, '10-Q', '2026-11-10')]))).toBe(600000);
+  });
+});
