@@ -22,7 +22,7 @@ import { oneUnit, publishedInUnit, unitStart } from './metrics/unit';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
 import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from './logos/logos';
-import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, latestFiled, parseCompanyFacts, SEC_FORMS, type SecFundamentals, type Split } from './sec/companyfacts';
+import { ANNUAL_FORMS as SEC_ANNUAL_FORMS, column, displaces, latestFiled, newestAnnualHas, parseCompanyFacts, SEC_FORMS, tagSources, type SecFundamentals, type Split } from './sec/companyfacts';
 import { factAccessions, instanceFacts, looksBehind, mergeFacts, missingFilings, MISSING_FILINGS, needsRead, periodicFilings, unpackFacts, type StoredFiling } from './sec/filings';
 import { addReport, endsWithoutCapex, lastKnownCapex, nextReport, olderPages, OWN_CAPEX, provenOwnTags, withOwnTags, type OwnCapex } from './sec/own-capex';
 import { continuesFrom, lineageOf, predecessorCandidates, type Lineage } from './sec/predecessor';
@@ -31,7 +31,7 @@ import { fxPairs, fxPoints, rateAt, usdLayer, usdView, type FxSeries, type UsdLa
 import { instanceFile, needsClassShares, parseInstanceShares, publishedShares, ttmAccession, withClassShares } from './sec/shares';
 import { withWholeRevenue } from './sec/bank-revenue';
 import { withoutMisdatedQuarters } from './sec/misdated';
-import { revenueTagsOf, TAGS } from './sec/tags';
+import { revenueTagsOf, SEC_FIELDS, TAGS } from './sec/tags';
 import { computeSignals, parseSignals, signalNames, signalsIssue, SIGNALS_FILE, type SignalsResult } from '../src/core/signals';
 import { loadSignalSources } from '../src/core/signals/load';
 import { BUY_PRESET_IDS } from '../src/core/scoring/buy-criteria';
@@ -445,10 +445,11 @@ function factList(facts: JsonRecord, tag: string, unit: string): Fact[] {
   return Array.isArray(node?.units?.[unit]) ? node.units[unit] : [];
 }
 
-/** One value per fiscal period end: annual 10-K facts only, the latest filing wins unless it is a scale error (latestFiled), earlier tags in `tags` win over later ones (`largest`: the total among a total and its parts). */
-export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | 'instant', unit = 'USD', largest = false): Series {
+/** One value per fiscal period end: annual 10-K facts only, the latest filing wins unless it is a scale error (latestFiled), earlier tags in `tags` win over later ones (`total`, the tag of the total among a total and its parts: the rule of the SEC layer instead, `displaces`). */
+export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | 'instant', unit = 'USD', total?: string): Series {
   const out: Series = new Map();
-  const filedOf = new Map<string, string>();
+  const seenAt = new Map<string, { filed: string; tag: string }>();
+  const totalTag = total !== undefined && newestAnnualHas(facts, tagSources(tags, undefined, ['us-gaap']), unit, [], total) ? total : null;
   for (const tag of tags) {
     const byEnd = new Map<string, Fact[]>();
     const all = factList(facts, tag, unit);
@@ -465,9 +466,10 @@ export function annualSeries(facts: JsonRecord, tags: string[], kind: 'flow' | '
     byEnd.forEach((list, end) => {
       const val = latestFiled(list, unit, all).val;
       const filed = list.reduce((latest, f) => (String(f.filed ?? '') > latest ? String(f.filed) : latest), '');
-      const seen = filedOf.get(end);
-      // largest: the same rule as the SEC layer (tags.ts FieldDef): the latest filing, and inside one filing the largest amount
-      if (seen === undefined || (largest && (filed > seen || (filed === seen && Math.abs(val) > Math.abs(out.get(end) as number))))) { out.set(end, val); filedOf.set(end, filed); }
+      const seen = seenAt.get(end);
+      if (seen && (total === undefined || !displaces({ val, filed }, tag, { val: out.get(end) as number, filed: seen.filed }, seen.tag, totalTag))) return;
+      out.set(end, val);
+      seenAt.set(end, { filed, tag });
     });
   }
   return out;
@@ -491,7 +493,7 @@ export function buildAnnualRows(reported: JsonRecord, limit = 15): AnnualRow[] {
   if (!facts?.facts?.['us-gaap']) return [];
   const flow = (tags: string[]) => annualSeries(facts, tags, 'flow');
   const inst = (tags: string[]) => annualSeries(facts, tags, 'instant');
-  const revenue = annualSeries(facts, revenueTagsOf([...TAGS.revenue, 'RevenuesNetOfInterestExpense'], facts), 'flow', 'USD', true); // a bank's lease income is not its revenue
+  const revenue = annualSeries(facts, revenueTagsOf(SEC_FIELDS.revenue.tags, facts), 'flow', 'USD', SEC_FIELDS.revenue.total); // a bank's lease income is not its revenue
   const cost = flow(TAGS.costOfRevenue);
   const gross = flow(TAGS.grossProfit);
   const op = flow(TAGS.operatingIncome);

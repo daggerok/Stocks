@@ -208,7 +208,7 @@ function series(facts: Json, sources: TagSource[], unit: string, splits: Split[]
 }
 
 /** true when the filer's newest annual period (a 340 to 380 day duration of an annual form) carries a value under `tag` */
-function newestAnnualHas(facts: Json, sources: TagSource[], unit: string, splits: Split[], tag: string): boolean {
+export function newestAnnualHas(facts: Json, sources: TagSource[], unit: string, splits: Split[], tag: string): boolean {
   let newest = '';
   let has = false;
   sources.forEach((s) => tagFacts(facts, s.taxonomy, s.tag, unit, splits).forEach((f) => {
@@ -221,6 +221,18 @@ function newestAnnualHas(facts: Json, sources: TagSource[], unit: string, splits
 }
 
 /**
+ * Across the tags of a `largest` field (FieldDef), one period: true when amount `v` of `tag` displaces amount `seen` of `seenTag`.
+ * The latest filing wins; inside one filing the `total` tag (null: this filer has none, see newestAnnualHas) when it is at least
+ * TOTAL_FLOOR of the other amount, else the larger amount. One rule for the SEC layer and the annual rows of update-data.ts
+ */
+export function displaces(v: { val: number; filed: string }, tag: string, seen: { val: number; filed: string }, seenTag: string | undefined, total: string | null): boolean {
+  if (v.filed !== seen.filed) return v.filed > seen.filed;
+  if (total !== null && tag === total && Math.abs(v.val) >= TOTAL_FLOOR * Math.abs(seen.val)) return true;
+  if (total !== null && seenTag === total && Math.abs(seen.val) >= TOTAL_FLOOR * Math.abs(v.val)) return false;
+  return Math.abs(v.val) > Math.abs(seen.val);
+}
+
+/**
  * The series of the tags of one taxonomy: per key the latest filed inside a tag, the first tag with a value across tags.
  * `largest` (a field whose tags are a total and its parts, see FieldDef): across tags the latest filing wins, and inside one
  * filing the largest amount, which is the total. With `total` (FieldDef) and a filer whose newest annual period carries a value
@@ -230,7 +242,7 @@ function taxonomySeries(facts: Json, sources: TagSource[], unit: string, splits:
   const dur = new Map<string, Value>();
   const inst = new Map<string, Value>();
   let any = false;
-  const totalWins = largest && total !== null && newestAnnualHas(facts, sources, unit, splits, total);
+  const totalTag = largest && total !== null && newestAnnualHas(facts, sources, unit, splits, total) ? total : null;
   const durTag = new Map<string, string>();
   const instTag = new Map<string, string>();
   for (let t = 0; t < sources.length; t += 1) {
@@ -253,10 +265,7 @@ function taxonomySeries(facts: Json, sources: TagSource[], unit: string, splits:
     const wins = (v: Value, seen: Value | undefined, seenTag: string | undefined) => {
       if (!seen) return true;
       if (!largest) return false;
-      if (v.filed !== seen.filed) return v.filed > seen.filed;
-      if (totalWins && tag === total && Math.abs(v.val) >= TOTAL_FLOOR * Math.abs(seen.val)) return true;
-      if (totalWins && seenTag === total && Math.abs(seen.val) >= TOTAL_FLOOR * Math.abs(v.val)) return false;
-      return Math.abs(v.val) > Math.abs(seen.val);
+      return displaces(v, tag, seen, seenTag, totalTag);
     };
     const put = (to: Map<string, Value>, tags: Map<string, string>) => (v: Value, k: string) => { const seen = to.get(k); if (wins(v, seen, tags.get(k))) { to.set(k, { ...v, annual: v.annual || !!seen?.annual }); tags.set(k, tag); } else if (v.annual && seen && !seen.annual) to.set(k, { ...seen, annual: true }); };
     ownDur.forEach(put(dur, durTag));
