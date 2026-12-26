@@ -1953,6 +1953,16 @@ describe('pipeline: sec sources', () => {
     expect(annualSeries(facts, ['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues'], 'flow').get('2025-12-31')).toBe(200); // other lines keep the order of their tags
   });
 
+  test('annual revenue: a larger contract amount from the notes loses to the Revenues total of the same 10-K (AUC 2021-07), like the SEC layer', () => {
+    const rows = (contract: number, total: number, newestTag = 'Revenues') => buildAnnualRows({ facts: { 'us-gaap': {
+      RevenueFromContractWithCustomerExcludingAssessedTax: units([fact('2024-12-31', contract)].concat(newestTag === 'Revenues' ? [] : [fact('2025-12-31', 500)])),
+      Revenues: units([fact('2024-12-31', total)].concat(newestTag === 'Revenues' ? [fact('2025-12-31', 500)] : [])),
+    } } }).map((r) => r.revenue);
+    expect(rows(2400000, 936935)).toEqual([500, 936935]);
+    expect(rows(2400000, 500000)).toEqual([500, 2400000]); // under a quarter: a part or a scale error
+    expect(rows(2400000, 936935, 'contract')).toEqual([500, 2400000]); // the filer no longer tags Revenues: no proof that it is the total
+  });
+
   test('annual revenue of a bank: its lease income is not its revenue, a lessor keeps it', () => {
     const lessor = { facts: { 'us-gaap': { OperatingLeaseLeaseIncome: units([fact('2025-12-31', 1520)]), NetIncomeLoss: units([fact('2025-12-31', 400)]) } } };
     expect(buildAnnualRows(lessor)[0].revenue).toBe(1520);
