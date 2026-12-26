@@ -70,7 +70,7 @@ describe('column filter engine', () => {
 });
 
 describe('CSV cells', () => {
-  const guard = page.slice(page.indexOf('const PLAIN_NUMBER'), page.indexOf('/** One TXT line cell'));
+  const guard = page.slice(page.indexOf('const PLAIN_NUMBER'), page.indexOf('function exportFileName'));
   const { toCsv } = new Function(`${new Bun.Transpiler({ loader: 'ts' }).transformSync(guard)}\nreturn { toCsv };`)() as { toCsv: (rows: string[][]) => string };
 
   test('numbers and the dashes of an empty cell stay as they are', () => {

@@ -59,7 +59,9 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Use checkbox to tick stocks into the Watchlist tab
 - Detail tabs per ticked stock: Overview, Fundamentals, Dividends and History
 - Blacklist to hide stocks from the catalog, with add, remove and clear
-- Copy Tickers, Export .csv and Export .txt of the filtered rows, with the rank column first
+- `Export .csv` saves the filtered rows with all their columns, the rank column first
+- `Export .txt` saves only the tickers of the filtered rows, one per line in the shown order, each once. It is off on a table without a `Ticker` column
+- Copy Tickers copies the tickers of the filtered rows
 - Clear dialog to reset chosen parts of the page to the first-visit view
 
 **Screener**
@@ -212,7 +214,9 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (public domai
 - Флажок «Выбор» добавляет акцию во вкладку «Избранное»
 - Вкладки по каждой отмеченной акции: «Обзор», «Фундаментал», «Дивиденды» и «История»
 - Чёрный список скрывает акции из каталога: добавить, убрать, очистить
-- «Копировать тикеры», «Экспорт .csv» и «Экспорт .txt» для отфильтрованных строк, колонка с рангом первая
+- «Экспорт .csv» сохраняет отфильтрованные строки со всеми колонками, колонка с рангом первая
+- «Экспорт .txt» сохраняет только тикеры отфильтрованных строк, по одному в строке в показанном порядке, каждый один раз. Он выключен на таблице без колонки `Ticker`
+- «Копировать тикеры» копирует тикеры отфильтрованных строк
 - Диалог «Очистить» сбрасывает выбранные части страницы к виду первого визита
 
 **Скринер**

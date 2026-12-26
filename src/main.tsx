@@ -18,6 +18,7 @@ import {
   indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
 } from './core/research';
 import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedSwitches, fundHost, fundSet, FundSet, FundSwitches, switchesBy, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, tickerOfHash, STATEMENTS } from './core/ticker';
+import { tickersText } from './core/export/tickers';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
   totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
@@ -816,11 +817,6 @@ function toCsv(rows: string[][]): string {
       return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
     }).join(','))
     .join('\r\n');
-}
-
-/** One TXT line cell: tabs and line breaks would break the columns. */
-function txtCell(cell: unknown): string {
-  return String(cell ?? '').replace(/[\t\r\n]+/g, ' ');
 }
 
 function exportFileName(scope: string, extension: string): string {
@@ -3011,6 +3007,7 @@ function render(keepRows = true): void {
   if (isDetailTab(state.activeTab)) renderDetailTable(detailTabKey(state.activeTab));
   else renderCatalogTable(keepRows && anchor.tab === state.activeTab ? anchor : null);
   renderFilterControls();
+  renderTableActions();
   fitTableHeight();
   syncHeadHeight();
   renderStaticLoadSentinel();
@@ -4590,10 +4587,39 @@ function exportCsv(): void {
   );
 }
 
+/** Export .txt is off on a detail tab: none of those tables has a Ticker column. The tooltip says why. */
+function renderTableActions(): void {
+  if (el.resetBtn.disabled) return; // the catalog is not loaded yet
+  const txt = el.exportTxtBtn;
+  const off = isDetailTab(state.activeTab);
+  const key = off ? 'This table has no Ticker column' : 'Download only the tickers of the shown rows as a text file, one per line, in the shown order, each once';
+  txt.disabled = off;
+  txt.dataset.i18nTitle = key; // applyLanguage translates it again
+  txt.title = L(key);
+}
+
+let tableActionNoteTimer: ReturnType<typeof setTimeout> | undefined;
+
+function tableActionNote(message: string): void {
+  let note = document.getElementById('table-action-note');
+  if (!note) {
+    note = document.createElement('div');
+    note.id = 'table-action-note';
+    note.setAttribute('role', 'status');
+    note.className = 'fixed bottom-10 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 px-4 py-2 text-sm shadow-lg';
+    document.body.appendChild(note);
+  }
+  note.textContent = message;
+  note.hidden = false;
+  clearTimeout(tableActionNoteTimer);
+  tableActionNoteTimer = setTimeout(() => { note.hidden = true; }, 6000);
+}
+
 function exportTxt(): void {
-  const exportData = currentExportRows();
-  if (!exportData.rows.length || !confirmExport(exportData.warning)) return;
-  downloadText([exportData.headers, ...exportData.rows].map(row => row.map(txtCell).join('\t')).join('\n'), exportFileName(exportData.scope, 'txt'), 'text/plain;charset=utf-8;');
+  if (isDetailTab(state.activeTab)) return;
+  const text = tickersText(catalogIds().map(id => (store ? store.ticker[id] : '')));
+  if (!text) { tableActionNote(L('The shown rows have no tickers, so nothing was saved.')); return; }
+  downloadText(text, exportFileName(state.activeTab === 'watchlist' ? 'watchlist' : 'stocks', 'txt'), 'text/plain;charset=utf-8;');
 }
 
 // =========================================================================
