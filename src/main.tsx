@@ -7,7 +7,7 @@ import {
   COMPOUNDERS_ITEM, COMPOUNDERS_PARTS, COMPOUNDER_VALUE_FIELDS, CompoundersRows, compoundersRowsOf, mergeCompounders, presetReadsAny,
 } from './core/screener';
 import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
-import { createScreenerUi, iconButtonHtml, iconFileHtml, numberInput, numberOrNull, screenerStorageKeys } from './core/screener-ui';
+import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, screenerStorageKeys, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
@@ -577,6 +577,14 @@ function saveThemeMode(mode: string): void {
   try { localStorage.setItem(THEME_KEY, mode); } catch { /* blocked storage: the choice lives until reload */ }
 }
 
+/** Every `data-ui-icon` of index.html becomes its drawing (src/core/screener-ui/icons.ts), so a sign is drawn in one place */
+function drawIcons(): void {
+  document.querySelectorAll<HTMLElement>('[data-ui-icon]').forEach(slot => {
+    const name = slot.dataset.uiIcon;
+    if (isUiIcon(name)) slot.innerHTML = uiIcon(name, slot.dataset.small !== undefined);
+  });
+}
+
 const themeState = { mode: DEFAULT_THEME_MODE, systemDark: false, forced: forcedTheme(location.search) };
 // called with the new look after it changed (Stocks redraws its ticker page and the frame inside it)
 const themeListeners: Array<(dark: boolean) => void> = [];
@@ -603,7 +611,7 @@ function applyTheme(): void {
   const button = el.themeToggle;
   const icon = themeState.forced ? { icon: dark ? '🌙' : '☀️', auto: false } : themeIcon(themeState.mode, themeState.systemDark);
   const title = themeWords(themeState.forced ? (dark ? 'Dark theme. Click: system theme' : 'Light theme. Click: dark theme') : themeTitle(themeState.mode, themeState.systemDark));
-  button.textContent = icon.icon;
+  button.innerHTML = uiIcon(icon.icon === '🌙' ? 'moon' : 'sun');
   if (icon.auto) {
     const badge = document.createElement('span');
     badge.className = 'theme-auto';
@@ -2310,13 +2318,11 @@ function renderTabButtons(container: any, tabs: TabInfo[], alwaysShow: boolean):
   const allSelected = store !== null && everyone.length > 0 && everyone.every(id => state.selected.has(store ? store.ticker[id] : ''));
   container.innerHTML = tabs.map(tab => {
     const isActive = tab.id === state.activeTab;
-    const activeClasses = 'bg-blue-600 text-white font-medium border-blue-500 shadow-xs';
-    const inactiveClasses = 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700';
     if (tab.id === 'All') {
       return `
-        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs transition border whitespace-nowrap ${isActive ? activeClasses : inactiveClasses}">
+        <div class="ui-btn ui-group${isActive ? ' is-on' : ''}">
           <input type="checkbox" role="switch" id="select-all-toggle" ${allSelected ? 'checked' : ''} class="ui-switch" title="${escapeHtml(L('Select / Deselect all stocks'))}" />
-          <button data-tab="All" class="font-medium hover:underline focus:outline-hidden">
+          <button data-tab="All">
             ${escapeHtml(tab.label)} (${tab.count})
           </button>
         </div>
@@ -2326,7 +2332,7 @@ function renderTabButtons(container: any, tabs: TabInfo[], alwaysShow: boolean):
       <button
         data-tab="${escapeHtml(tab.id)}"
         ${tab.disabled ? 'disabled aria-disabled="true"' : ''}
-        class="px-3.5 py-1.5 rounded-full text-xs transition border whitespace-nowrap ${tab.disabled ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-700 opacity-60 cursor-not-allowed' : isActive ? activeClasses : inactiveClasses}">
+        class="ui-chip${isActive ? ' is-current' : ''}">
         ${escapeHtml(tab.label)}<span${container === el.selectedTabsBar ? ' class="lg:max-xl:hidden"' : ''}> (${tab.count})</span>
       </button>
     `;
@@ -2522,8 +2528,8 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
     <div class="dd-search">
       <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 3.5 3.5"/></svg>
       <input type="text" class="dd-input" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="${uid}-list" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <button type="button" class="dd-qclear" hidden tabindex="-1">✕</button>
-      <button type="button" class="dd-close">✕</button>
+      <button type="button" class="dd-qclear" hidden tabindex="-1">${uiIcon('close', true)}</button>
+      <button type="button" class="dd-close">${uiIcon('close')}</button>
     </div>
     <div class="dd-actions" role="group">
       <button type="button" class="dd-act" data-act="all"></button>
@@ -3079,7 +3085,7 @@ function restoreViewAnchor(anchor: ViewAnchor, keepRows: boolean): void {
     // the anchor row may sit outside the mounted window (a saved view): mount a window around it (not every row above it).
     // render() already mounted its window around the anchor, so there this finds the row mounted and mounts nothing
     const at = catalogAnchorIndex(anchor);
-    if (at >= 0 && (at >= catalogRenderedCount || at < catalogRenderedFrom)) mountCatalogWindow(at);
+    if (at >= 0 && (at >= catalogRenderedCount || at < catalogRenderedFrom)) mountCatalogWindow(catalogAnchorTop(anchor, at));
   }
   const headBottom = el.tableHead.getBoundingClientRect().bottom;
   if (keepRows && anchor.rows.length) {
@@ -3255,7 +3261,7 @@ function filterRowHtml(scope: string, cells: FilterCell[], leading: string): str
     const compiled = active ? compileFilter(expression, cell.type) : null;
     const error = compiled && !compiled.ok ? compiled.error : '';
     const help = `${error ? L('Cannot apply this filter: {error}.', { error }) + '\n' : ''}${COL_TYPE_HELP[cell.type].split('\n').map(line => L(line)).join('\n')}`;
-    return `<th class="filter-cell${cell.extraClass ? ' ' + cell.extraClass : ''}"><div class="filter-wrap"><input type="text" data-filter-col="${escapeHtml(cell.key)}" data-filter-scope="${escapeHtml(scope)}" value="${escapeHtml(expression)}" placeholder="${escapeHtml(COL_TYPE_PLACEHOLDERS[cell.type])}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(L('Filter {name}', { name: cell.label }))}" title="${escapeHtml(help)}" class="filter-input${active ? ' is-active' : ''}${error ? ' is-invalid' : ''}" />${active ? `<button type="button" data-clear-filter="${escapeHtml(cell.key)}" data-filter-scope="${escapeHtml(scope)}" class="filter-clear" title="${escapeHtml(L('Clear this filter'))}" aria-label="${escapeHtml(L('Clear the {name} filter', { name: cell.label }))}">✕</button>` : ''}</div></th>`;
+    return `<th class="filter-cell${cell.extraClass ? ' ' + cell.extraClass : ''}"><div class="filter-wrap"><input type="text" data-filter-col="${escapeHtml(cell.key)}" data-filter-scope="${escapeHtml(scope)}" value="${escapeHtml(expression)}" placeholder="${escapeHtml(COL_TYPE_PLACEHOLDERS[cell.type])}" spellcheck="false" autocomplete="off" aria-label="${escapeHtml(L('Filter {name}', { name: cell.label }))}" title="${escapeHtml(help)}" class="filter-input${active ? ' is-active' : ''}${error ? ' is-invalid' : ''}" />${active ? `<button type="button" data-clear-filter="${escapeHtml(cell.key)}" data-filter-scope="${escapeHtml(scope)}" class="filter-clear" title="${escapeHtml(L('Clear this filter'))}" aria-label="${escapeHtml(L('Clear the {name} filter', { name: cell.label }))}">${uiIcon('close', true)}</button>` : ''}</div></th>`;
   }).join('')}</tr>`;
 }
 const STICKY_RANK_TIP = 'Sticky rank: the position of the row in the table sorted by the current column, before the column filters. Column filters only hide rows, so the numbers keep gaps (1, 4, 7...); the sort, the search and the top panel (Watchlist, exchanges, sectors, blacklist, hide stale) rank again. Sticky # off: 1..N of the shown rows.';
@@ -3270,7 +3276,7 @@ function useHeader(): string {
   const allSelected = ids.length > 0 && ids.every(id => state.selected.has(keys[id]));
   return `<th class="catalog-sticky-col catalog-sticky-use py-3.5 px-4 w-20 text-center" title="${escapeHtml(getHeaderTooltip('Use'))}">
     <div class="inline-flex items-center justify-center gap-1">
-      <input type="checkbox" id="select-all-checkbox" ${allSelected ? 'checked' : ''} class="w-4 h-4 accent-blue-600 cursor-pointer" title="${escapeHtml(L('Select / Deselect all visible stocks'))}" />
+      <input type="checkbox" id="select-all-checkbox" ${allSelected ? 'checked' : ''} class="ui-check" title="${escapeHtml(L('Select / Deselect all visible stocks'))}" />
       <span>${escapeHtml(L('Use'))}</span>
     </div>
   </th>`;
@@ -3369,8 +3375,8 @@ function stockRowHtml(id: number, index: number, cols: Col[]): string {
           <td class="py-2.5 px-4 text-slate-400 dark:text-slate-500 text-xs text-center font-mono">${catalogRowNumber(id, index)}</td>
           <td class="catalog-sticky-col catalog-sticky-use py-2.5 px-4 text-center">
             <div class="inline-flex items-center justify-center gap-1.5">
-              <input data-checkbox="${escapeHtml(key)}" type="checkbox" ${selected ? 'checked' : ''} class="w-4 h-4 accent-blue-600 cursor-pointer" aria-label="${escapeHtml(L('Use {ticker}', { ticker: key }))}" />
-              <button data-blacklist="${escapeHtml(key)}" class="w-4 h-4 rounded-sm text-slate-300 dark:text-slate-600 hover:text-rose-500 dark:hover:text-rose-400 leading-none transition" title="${escapeHtml(L('Blacklist {ticker} - hide it from All Stocks', { ticker: key }))}">✕</button>
+              <input data-checkbox="${escapeHtml(key)}" type="checkbox" ${selected ? 'checked' : ''} class="ui-check" aria-label="${escapeHtml(L('Use {ticker}', { ticker: key }))}" />
+              <button data-blacklist="${escapeHtml(key)}" class="row-x" title="${escapeHtml(L('Blacklist {ticker} - hide it from All Stocks', { ticker: key }))}">${uiIcon('close', true)}</button>
             </div>
           </td>
           <td class="catalog-sticky-col catalog-sticky-ticker py-2.5 px-4 font-mono font-semibold text-blue-600 dark:text-blue-400"><button type="button" class="tp-open" data-page="${escapeHtml(key)}" title="${escapeHtml(t('tp.open.tip', { ticker: key }))}">${escapeHtml(key)}</button></td>
@@ -3468,6 +3474,13 @@ function catalogAnchorIndex(anchor: ViewAnchor): number {
   return best;
 }
 
+/** Position of the row that will stand at the top of the viewport once row `at` is back at its remembered offset: the rows above it may have left the list. */
+function catalogAnchorTop(anchor: ViewAnchor, at: number): number {
+  const key = store ? store.ticker[catalogVisibleIds[at]] : '';
+  const row = anchor.rows.find(item => item.key === key);
+  return row ? Math.max(0, at - Math.max(0, Math.ceil(row.offset / catalogRowHeight))) : at;
+}
+
 /** Mounts the window around one row of the catalog (a saved scroll position). */
 function mountCatalogWindow(center: number): void {
   const from = catalogWindowFrom(center);
@@ -3520,13 +3533,33 @@ function slideCatalogWindow(newFrom: number, newTo: number): void {
   rememberCatalogColumnWidths();
 }
 
+/**
+ * Position of the row at the top of the viewport. Read from the mounted rows while they cover the viewport's top: rows that wrap are
+ * taller than catalogRowHeight, so the scroll offset alone is some rows off. Outside the mounted rows (a jump) the offset decides.
+ */
+function catalogTopRow(): number {
+  const rows = el.tableBody.querySelectorAll('tr[data-key]');
+  const headBottom = el.tableHead.getBoundingClientRect().bottom;
+  if (rows.length && rows[0].getBoundingClientRect().top <= headBottom + 1 && rows[rows.length - 1].getBoundingClientRect().bottom > headBottom + 1) {
+    let low = 0;
+    let high = rows.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (rows[middle].getBoundingClientRect().bottom > headBottom + 1) high = middle;
+      else low = middle + 1;
+    }
+    return catalogRenderedFrom + low;
+  }
+  return Math.max(0, Math.min(catalogVisibleIds.length - 1, Math.floor(el.tableScroll.scrollTop / catalogRowHeight)));
+}
+
 /** Called while scrolling: when the viewport gets within CATALOG_MARGIN rows of an end of the window, the window moves (in steps) to keep the viewport in its middle. */
 function ensureCatalogWindow(): void {
   if (!isCatalogTab(state.activeTab)) return;
   const len = catalogVisibleIds.length;
   if (!len) return;
   const box = el.tableScroll;
-  const first = Math.max(0, Math.min(len - 1, Math.floor(box.scrollTop / catalogRowHeight)));
+  const first = catalogTopRow();
   const visible = Math.ceil(box.clientHeight / catalogRowHeight);
   catalogViewRows = Math.max(1, visible);
   const size = catalogWindowRows();
@@ -3610,7 +3643,7 @@ function renderCatalogTable(anchor: ViewAnchor | null = null): void {
     // a new list puts the window around the anchor row, so the scroll that brings the row back does not move the window again
     const at = catalogAnchorIndex(anchor);
     if (at >= 0 && (fresh || at < catalogRenderedFrom || at >= Math.min(ids.length, catalogRenderedCount))) {
-      catalogRenderedFrom = catalogWindowFrom(at);
+      catalogRenderedFrom = catalogWindowFrom(catalogAnchorTop(anchor, at));
       catalogRenderedCount = catalogRenderedFrom + catalogWindowRows();
     }
   }
@@ -4366,21 +4399,23 @@ function clearSelectionAndSearch(): void {
   const opener = document.activeElement as HTMLElement | null;
   const backdrop = document.createElement('div');
   backdrop.id = 'clear-dialog';
-  backdrop.className = 'clear-backdrop';
+  backdrop.className = 'clear-backdrop ui-modal-backdrop';
   backdrop.innerHTML = `
-    <div class="clear-modal" role="dialog" aria-modal="true" aria-labelledby="clear-title">
-      <h2 id="clear-title" class="clear-title">${escapeHtml(L('Clear'))}</h2>
-      <p class="clear-hint">${escapeHtml(L('Choose what to reset to the first-visit view. Your choice is remembered for the next time.'))}</p>
+    <div class="clear-modal ui-modal ui-modal-sm" role="dialog" aria-modal="true" aria-labelledby="clear-title">
+      <div class="ui-modal-head"><h2 id="clear-title" class="ui-modal-title">${escapeHtml(L('Clear'))}</h2></div>
+      <div class="ui-modal-body">
+      <p class="ui-hint">${escapeHtml(L('Choose what to reset to the first-visit view. Your choice is remembered for the next time.'))}</p>
       <div class="clear-tools">
         <button type="button" class="dd-act" data-clear-all>${escapeHtml(L('All'))}</button>
         <button type="button" class="dd-act" data-clear-none>${escapeHtml(L('None'))}</button>
       </div>
       <div class="clear-list">
-        ${RESET_ITEMS.map(item => `<label class="clear-row"><input type="checkbox" data-clear-id="${item.id}" class="w-4 h-4 accent-blue-600" ${saved[item.id] === false ? '' : 'checked'} /><span>${escapeHtml(L(item.label))}</span></label>`).join('')}
+        ${RESET_ITEMS.map(item => `<label class="clear-row dd-opt"><input type="checkbox" data-clear-id="${item.id}" class="ui-check" ${saved[item.id] === false ? '' : 'checked'} /><span>${escapeHtml(L(item.label))}</span></label>`).join('')}
       </div>
-      <div class="clear-actions">
-        <button type="button" class="clear-btn" data-clear-cancel>${escapeHtml(L('Cancel'))}<kbd>Esc</kbd></button>
-        <button type="button" class="clear-btn clear-btn-ok" data-clear-ok>${escapeHtml(L('OK'))}<kbd>Enter</kbd></button>
+      </div>
+      <div class="ui-modal-foot">
+        <button type="button" class="ui-btn" data-clear-cancel>${escapeHtml(L('Cancel'))}<kbd>Esc</kbd></button>
+        <button type="button" class="ui-btn is-danger-solid" data-clear-ok>${escapeHtml(L('OK'))}<kbd>Enter</kbd></button>
       </div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -4471,10 +4506,10 @@ function renderBlacklistPanel(): void {
   const keys = Array.from(state.blacklist).sort((a, b) => collator.compare(a, b));
   keys.forEach(key => {
     const chip = document.createElement('span');
-    chip.className = 'inline-flex items-center gap-1.5 bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/50 rounded-full pl-3 pr-1.5 py-1 text-xs font-medium';
+    chip.className = 'ui-chip is-danger';
     const id = store ? store.keyIndex.get(key) : undefined;
     chip.title = id !== undefined && store ? store.name[id] : key;
-    chip.innerHTML = `${escapeHtml(key)}<button data-unblacklist="${escapeHtml(key)}" class="w-5 h-5 rounded-full hover:bg-rose-200 dark:hover:bg-rose-800 transition" title="${escapeHtml(L('Remove {ticker} from blacklist', { ticker: key }))}">✕</button>`;
+    chip.innerHTML = `${escapeHtml(key)}<button data-unblacklist="${escapeHtml(key)}" class="ui-x" title="${escapeHtml(L('Remove {ticker} from blacklist', { ticker: key }))}">${uiIcon('close', true)}</button>`;
     el.blacklistChips.appendChild(chip);
   });
   el.blacklistEmpty.classList.toggle('hidden', keys.length > 0);
@@ -5642,7 +5677,7 @@ function drawFundSwitches(s: FundSwitches | null): void {
   const off = (text: string | null) => (fundSwitches.busy || text ? ' aria-disabled="true"' : '');
   const periods = s.periods.map(p => `<button type="button" data-tp-period="${p.id}" aria-pressed="${p.id === s.period}" title="${escapeHtml(p.off ? `${p.name}: ${p.off}` : p.name)}"${off(p.off)}>${escapeHtml(p.label)}</button>`).join('');
   const views = s.views.map(v => `<button type="button" data-tp-view="${v.id}" aria-pressed="${v.id === s.view}" title="${escapeHtml(v.name)}"${off(null)}>${escapeHtml(v.label)}</button>`).join('');
-  box.innerHTML = `<span class="scr-seg sec-seg" role="group" aria-label="${escapeHtml(s.labels.period)}">${periods}</span><span class="scr-seg sec-seg" role="group" aria-label="${escapeHtml(s.labels.view)}">${views}</span>`;
+  box.innerHTML = `<span class="ui-seg sec-seg" role="group" aria-label="${escapeHtml(s.labels.period)}">${periods}</span><span class="ui-seg sec-seg" role="group" aria-label="${escapeHtml(s.labels.view)}">${views}</span>`;
 }
 
 function setFundSwitch(set: FundSet): void {
@@ -5725,7 +5760,7 @@ function similarTabHtml(ticker: string, index: number): string {
   const pickedKnown = Object.keys(tickerPage.picked).some(key => result.hits.some(hit => hit.ticker === key));
   if (!pickedKnown) result.hits.slice(0, 3).forEach(hit => { tickerPage.picked[hit.ticker] = true; }); // the three closest are picked to start with
   const seg = config.groups.map(g => ({ id: g.id, label: pick(g.title) })).concat([{ id: 'custom', label: t('similar.custom') }])
-    .map(item => `<button type="button" class="tp-pill" data-tp-act="group" data-value="${item.id}" aria-pressed="${tickerPage.group === item.id}">${escapeHtml(item.label)}</button>`).join('');
+    .map(item => `<button type="button" class="ui-chip" data-tp-act="group" data-value="${item.id}" aria-pressed="${tickerPage.group === item.id}">${escapeHtml(item.label)}</button>`).join('');
   const custom = tickerPage.group === 'custom'
     ? `<input type="text" id="tp-custom" class="ui-input ui-sm tp-custom" list="tp-metric-list" value="${escapeHtml(tickerPage.custom.join(', '))}" placeholder="${escapeHtml(t('similar.custom.placeholder'))}" title="${escapeHtml(t('similar.custom.tip'))}" aria-label="${escapeHtml(t('similar.custom'))}" />
        <datalist id="tp-metric-list">${REGISTRY.metrics.filter(isNumericMetric).map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(pick(m.name))}</option>`).join('')}</datalist>`
@@ -5738,7 +5773,7 @@ function similarTabHtml(ticker: string, index: number): string {
     : scopeText;
   const s = store;
   const rows = result.hits.map((hit, k) => `<tr data-hit="${escapeHtml(hit.ticker)}">
-      <td><input type="checkbox" data-tp-pick="${escapeHtml(hit.ticker)}" ${tickerPage.picked[hit.ticker] ? 'checked' : ''} aria-label="${escapeHtml(`${t('similar.col.pick')} ${hit.ticker}`)}" /></td>
+      <td><input type="checkbox" class="ui-check" data-tp-pick="${escapeHtml(hit.ticker)}" ${tickerPage.picked[hit.ticker] ? 'checked' : ''} aria-label="${escapeHtml(`${t('similar.col.pick')} ${hit.ticker}`)}" /></td>
       <td class="tp-num">${k + 1}</td>
       <td><button type="button" class="tp-link" data-tp-open="${escapeHtml(hit.ticker)}">${escapeHtml(hit.ticker)}</button></td>
       <td>${escapeHtml(s ? s.name[hit.index] : '')}</td>
@@ -5757,7 +5792,7 @@ function similarTabHtml(ticker: string, index: number): string {
     <p class="scr-muted" id="tp-similar-info">${escapeHtml(info)}</p>
     <p class="scr-muted">${escapeHtml(inGroups.length ? t('similar.inGroups', { ticker, names: inGroups.join(', ') }) : t('similar.noGroups', { ticker }))}</p>
     ${result.hits.length ? `<div class="scr-table-wrap themed-scroll tp-table-wrap"><table class="scr-conds tp-table" id="tp-similar-table">
-      <thead><tr><th>${escapeHtml(t('similar.col.pick'))}</th><th>#</th><th>${escapeHtml(t('similar.col.ticker'))}</th><th>${escapeHtml(t('similar.col.name'))}</th><th title="${escapeHtml(t('similar.col.similarity.tip'))}">${escapeHtml(t('similar.col.similarity'))}</th><th>${escapeHtml(t('similar.col.common'))}</th><th>${escapeHtml(t('similar.col.diff', { ticker }))}</th></tr></thead>
+      <thead><tr><th>${escapeHtml(t('similar.col.pick'))}</th><th class="tp-num">#</th><th>${escapeHtml(t('similar.col.ticker'))}</th><th>${escapeHtml(t('similar.col.name'))}</th><th class="tp-num" title="${escapeHtml(t('similar.col.similarity.tip'))}">${escapeHtml(t('similar.col.similarity'))}</th><th class="tp-num">${escapeHtml(t('similar.col.common'))}</th><th>${escapeHtml(t('similar.col.diff', { ticker }))}</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : `<p class="scr-error">${escapeHtml(t('similar.none', { ticker }))}</p>`}
     <div class="scr-ed-foot">
       ${groupSelect}
@@ -5792,8 +5827,8 @@ function renderTickerPage(): void {
   const tabsKey = `${getLocale()} ${tabs.join(' ')}`;
   if (el.tickerPageTabs.dataset.tabs !== tabsKey) { // drawn again only when they change, so the strip keeps its scroll
     el.tickerPageTabs.dataset.tabs = tabsKey;
-    const chartPill = CHART_HOST ? `<button type="button" role="tab" class="tp-pill" data-tp-go="chart" aria-selected="false">${escapeHtml(t('tp.tab.chart'))}</button>` : '';
-    el.tickerPageTabs.innerHTML = chartPill + tabs.map(tab => `<button type="button" role="tab" class="tp-pill" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
+    const chartPill = CHART_HOST ? `<button type="button" role="tab" class="ui-chip" data-tp-go="chart" aria-selected="false">${escapeHtml(t('tp.tab.chart'))}</button>` : '';
+    el.tickerPageTabs.innerHTML = chartPill + tabs.map(tab => `<button type="button" role="tab" class="ui-chip" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
   }
   const scroll = el.tickerPageBody.scrollTop;
   const focused: any = document.activeElement;
@@ -6145,11 +6180,11 @@ const buyInt = (v: number): string => (v > 0 ? `+${v}` : String(v));
 function buyCriteriaHtml(raw: any): string {
   const result = buyResultOf(raw);
   const stops = result.stops.length
-    ? result.stops.map(stop => `<span class="bc-stop tp-bad" title="${escapeHtml(pick(STOP_TITLES[stop.id]))}">${STOP_ICONS[stop.id]} ${escapeHtml(pick(STOP_TITLES[stop.id]))}: ${escapeHtml(pick(stop.why))}</span>`).join('')
+    ? result.stops.map(stop => `<span class="ui-badge is-bad" title="${escapeHtml(pick(STOP_TITLES[stop.id]))}">${STOP_ICONS[stop.id]} ${escapeHtml(pick(STOP_TITLES[stop.id]))}: ${escapeHtml(pick(stop.why))}</span>`).join('')
     : `<span class="bc-nostop">${escapeHtml(L('No active stops'))}</span>`;
   const flags = redFlagsOf(result);
   const flagChips = flags.length
-    ? flags.map(j => `<span class="bc-stop tp-bad" title="${escapeHtml(`${pick(BUY_DEF_NAME[j.id])}: ${pick(j.why)}`)}">${escapeHtml(buyLabel(j.id))} ${buyInt(j.score ?? 0)}</span>`).join('')
+    ? flags.map(j => `<span class="ui-badge is-bad" title="${escapeHtml(`${pick(BUY_DEF_NAME[j.id])}: ${pick(j.why)}`)}">${escapeHtml(buyLabel(j.id))} ${buyInt(j.score ?? 0)}</span>`).join('')
     : `<span class="bc-nostop">${escapeHtml(L('No red flags'))}</span>`;
   const criterion = (j: Judged): string => {
     const name = pick(BUY_DEF_NAME[j.id]);
@@ -6472,7 +6507,7 @@ async function loadSignals(): Promise<void> {
 }
 
 function signalsSelect(id: string, value: string, all: string, options: Array<{ value: string; label: string }>): string {
-  return `<select id="${id}" class="scr-input">${[{ value: '', label: all }].concat(options).map(o => `<option value="${escapeHtml(o.value)}"${o.value === value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>`;
+  return `<select id="${id}" class="ui-input ui-sm">${[{ value: '', label: all }].concat(options).map(o => `<option value="${escapeHtml(o.value)}"${o.value === value ? ' selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>`;
 }
 
 function renderSignals(): void {
@@ -6663,7 +6698,7 @@ function sectorsControlsHtml(model: PageModel | null): string {
     const on = c.lookbacks.indexOf(period) >= 0;
     const colorTip = escapeHtml(t('sectors.color.tip', { label }));
     const pop = sectorsView.colorPop === period ? sectorsColorPopHtml(period) : '';
-    return `<span class="sec-lb-chip" data-on="${on}"><button type="button" class="sec-swatch-btn" data-sec-color="${escapeHtml(period)}" style="background:${secColor(periods, period)}" title="${colorTip}" aria-label="${colorTip}"${off}></button><button type="button" data-sec-lb="${escapeHtml(period)}" aria-pressed="${on}" title="${escapeHtml(t('sectors.lookback.tip', { label }))}"${lock}>${escapeHtml(label)}</button>${pop}</span>`;
+    return `<span class="sec-lb-chip ui-chip${on ? ' is-on' : ''}" data-on="${on}"><button type="button" class="sec-swatch-btn" data-sec-color="${escapeHtml(period)}" style="background:${secColor(periods, period)}" title="${colorTip}" aria-label="${colorTip}"${off}></button><button type="button" data-sec-lb="${escapeHtml(period)}" aria-pressed="${on}" title="${escapeHtml(t('sectors.lookback.tip', { label }))}"${lock}>${escapeHtml(label)}</button>${pop}</span>`;
   }).join('');
   const bases = doc ? doc.config.indexes.map(ix => ({ id: ix.id, name: pick(ix.name) })) : [{ id: 'sp500', name: 'S&P 500' }, { id: 'nasdaq100', name: 'Nasdaq-100' }];
   const index = (bases.filter(b => b.id === c.base)[0] ?? bases[0]).name;
@@ -6674,20 +6709,20 @@ function sectorsControlsHtml(model: PageModel | null): string {
   <span class="sec-group"><span id="sec-lookbacks-label" class="scr-label">${escapeHtml(t('sectors.lookbacks'))}</span>
     <span id="sec-lookbacks" role="group" aria-label="${escapeHtml(t('sectors.lookbacks'))}">${lookbacks}</span></span>
   <span class="sec-group"><label id="sec-anchor-label" class="scr-label" for="sec-anchor">${escapeHtml(t('sectors.anchor'))}</label>
-    <select id="sec-anchor" class="scr-input sec-select"${off}>${sectorsMonthOptions(doc, c.anchor)}</select>
+    <select id="sec-anchor" class="ui-input ui-sm sec-select"${off}>${sectorsMonthOptions(doc, c.anchor)}</select>
     <button type="button" id="sec-today" class="dd-act" title="${escapeHtml(t('sectors.today.tip'))}"${ready && c.anchor !== '' ? '' : ' disabled'}>${escapeHtml(t('sectors.today'))}</button></span>
   <span class="sec-group">
     <label id="sec-compare-label" class="sec-group" title="${escapeHtml(t('sectors.compare.tip'))}"><input type="checkbox" role="switch" id="sec-compare" class="ui-switch"${c.compare ? ' checked' : ''}${off} /><span>${escapeHtml(t('sectors.compare'))}</span></label>
     <span id="sec-compare-with" class="scr-muted">${escapeHtml(t('sectors.compare.with'))}</span>
-    <select id="sec-compare-to" class="scr-input sec-select"${ready && c.compare ? '' : ' disabled'}>${sectorsMonthOptions(doc, c.compareTo)}</select></span>
-  <span id="sec-measure" class="scr-seg sec-seg" role="group">
+    <select id="sec-compare-to" class="ui-input ui-sm sec-select"${ready && c.compare ? '' : ' disabled'}>${sectorsMonthOptions(doc, c.compareTo)}</select></span>
+  <span id="sec-measure" class="ui-seg sec-seg" role="group">
     ${seg('measure', 'trailing', c.measure === 'trailing', t('sectors.measure.trailing'), t('sectors.measure.trailing.tip'))}
     ${seg('measure', 'forward', c.measure === 'forward', t('sectors.measure.forward'), t('sectors.measure.forward.tip'))}</span>
   <span class="sec-group"><span id="sec-base-label" class="scr-label">${escapeHtml(t('sectors.base'))}</span>
-    <span id="sec-base" class="scr-seg sec-seg" role="group" aria-labelledby="sec-base-label">
+    <span id="sec-base" class="ui-seg sec-seg" role="group" aria-labelledby="sec-base-label">
       ${bases.map(b => seg('base', escapeHtml(b.id), b.id === c.base, b.name, b.name)).join('')}</span></span>
   <span class="sec-group"><span id="sec-sort-label" class="scr-label">${escapeHtml(t('sectors.sort'))}</span>
-    <span id="sec-sort" class="scr-seg sec-seg" role="group">
+    <span id="sec-sort" class="ui-seg sec-seg" role="group">
       ${seg('sort', 'relative', c.sort === 'relative', t('sectors.sort.relative', { index }), t('sectors.sort.relative.tip', { index }))}
       ${seg('sort', 'own', c.sort === 'own', t('sectors.sort.own'), t('sectors.sort.own.tip'))}
       ${seg('sort', 'change', c.sort === 'change', c.compare ? t('sectors.sort.change.compare') : t('sectors.sort.change', { period }), t('sectors.sort.change.tip'))}</span></span>
@@ -6698,7 +6733,7 @@ function sectorsControlsHtml(model: PageModel | null): string {
 function sectorsColorPopHtml(period: string): string {
   const now = (sectorsView.colors[period] ?? '').toLowerCase();
   const swatches = LOOKBACK_PALETTE.map(hex => `<button type="button" class="sec-pick${hex === now ? ' is-current' : ''}" data-sec-pick="${hex}" style="background:${hex}" title="${hex}" aria-label="${hex}"></button>`).join('');
-  return `<span id="sec-color-pop" class="sec-color-pop" role="group" data-period="${escapeHtml(period)}">${swatches}<button type="button" class="dd-act" data-sec-pick="">${escapeHtml(t('sectors.color.reset'))}</button></span>`;
+  return `<span id="sec-color-pop" class="sec-color-pop ui-pop" role="group" data-period="${escapeHtml(period)}">${swatches}<button type="button" class="dd-act" data-sec-pick="">${escapeHtml(t('sectors.color.reset'))}</button></span>`;
 }
 
 function sectorsHelpHtml(c: Choices): string {
@@ -6745,7 +6780,7 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
       const p = row.view.percentile;
       if (p.status === 'ok' && p.verdict && p.value != null) {
         const pct = Math.round(p.value);
-        percentile = `<span class="sec-chip is-${p.verdict}" title="${escapeHtml(t('sectors.chip.own.tip', { pct, n: p.n, from: p.from ?? '' }))}">${escapeHtml(t('sectors.verdict.' + p.verdict) + ' ' + secPct(p.value))}</span>`;
+        percentile = `<span class="ui-badge is-${p.verdict}" title="${escapeHtml(t('sectors.chip.own.tip', { pct, n: p.n, from: p.from ?? '' }))}">${escapeHtml(t('sectors.verdict.' + p.verdict) + ' ' + secPct(p.value))}</span>`;
       } else percentileTitle = t('sectors.chip.short.tip', { n: p.n, min: doc.config.minPointsForPercentile });
     }
     const drawdown = drawdownAt(doc, row.id, model.choices.anchor);
@@ -6763,7 +6798,7 @@ function sectorsIndexStripHtml(doc: SectorsDoc, model: PageModel): string {
       ladder = [1, 2, 3].map(k => -k * doc.config.drawdownStepPct).map(pct => `<span class="sec-rung" data-rung="${pct}" title="${escapeHtml(past)}">${pct}%</span>`).join('') + `<span class="sec-ladder-note scr-muted" data-sec-ladder-note>${escapeHtml(past)}</span>`;
     }
     return `<article class="sec-index" data-sec-index="${escapeHtml(row.id)}">
-    <header class="sec-index-head"><h3>${escapeHtml(name)}</h3><button type="button" class="sec-icon" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">⤢</button></header>
+    <header class="sec-index-head"><h3>${escapeHtml(name)}</h3><button type="button" class="ui-btn ui-sm ui-icon is-ghost" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">${uiIcon('expand', true)}</button></header>
     <div class="tp-grid">
       ${cell('pe', t('sectors.index.pe'), pe)}
       ${cell('forward', t('sectors.index.forward'), forward)}
@@ -6790,7 +6825,7 @@ function sectorChipsHtml(doc: SectorsDoc, row: Row, base: string): string {
   if (row.state === 'no-point' || !row.view || !row.anchor) return '';
   const chips: string[] = [];
   const chip = (kind: string, cls: string, text: string, title: string): void => {
-    chips.push(`<span class="sec-chip ${cls}" data-sec-chip="${kind}" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`);
+    chips.push(`<span class="ui-badge ${cls}" data-sec-chip="${kind}" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`);
   };
   const min = doc.config.minPointsForPercentile;
   const ix = doc.config.indexes.filter(g => g.id === base)[0] ?? doc.config.indexes[0];
@@ -6874,9 +6909,9 @@ function sectorRowHtml(doc: SectorsDoc, model: PageModel, row: Row): string {
   return `<div class="sec-row" data-sec-row="${escapeHtml(row.id)}" data-sec-kind="${row.kind}" data-sec-state="${row.state}">
     <div class="sec-name">
       <div class="sec-name-line">
-        <button type="button" class="sec-icon" data-sec-act="expand" data-id="${escapeHtml(row.id)}" aria-expanded="${open}" title="${escapeHtml(t('sectors.expand', { name }))}" aria-label="${escapeHtml(t('sectors.expand', { name }))}">${open ? '▾' : '▸'}</button>
+        <button type="button" class="ui-btn ui-sm ui-icon is-ghost" data-sec-act="expand" data-id="${escapeHtml(row.id)}" aria-expanded="${open}" title="${escapeHtml(t('sectors.expand', { name }))}" aria-label="${escapeHtml(t('sectors.expand', { name }))}">${uiIcon(open ? 'chevron-down' : 'chevron-right', true)}</button>
         <span class="sec-title" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
-        <button type="button" class="sec-icon" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">⤢</button>
+        <button type="button" class="ui-btn ui-sm ui-icon is-ghost" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">${uiIcon('expand', true)}</button>
       </div>
       ${sectorChipsHtml(doc, row, model.choices.base)}
     </div>
@@ -7131,8 +7166,8 @@ function renderSectorsZoom(): void {
   const svg = sectorHistorySvg(h.points, { series, digits, suffix, index, lines, marks, title: t('sectors.zoom.title', { name }) });
   const annual = h.points.some(p => p.basis === 'annual');
   el.sectorsZoomBody.innerHTML = `<div id="sec-zoom-controls" class="sec-controls">
-  <span id="sec-zoom-series" class="scr-seg sec-seg" role="group">${seriesButtons}</span>
-  <span id="sec-zoom-period" class="scr-seg sec-seg" role="group">${periodButtons}</span>
+  <span id="sec-zoom-series" class="ui-seg sec-seg" role="group">${seriesButtons}</span>
+  <span id="sec-zoom-period" class="ui-seg sec-seg" role="group">${periodButtons}</span>
 </div>
 <figure class="tp-chart" id="sec-zoom-chart"><figcaption>${legend}</figcaption>${svg}</figure>
 <p class="scr-muted" id="sec-zoom-caption">${h.points.length ? escapeHtml(t('sectors.zoom.caption', { count: h.points.length, from: h.from, to: h.to })) : ''}</p>
@@ -7383,6 +7418,7 @@ function bindScreenerEvents(): void {
 }
 
 function init(): void {
+  drawIcons();
   restoreSelectedStocks();
   restoreBlacklist();
   restoreViewFilters();

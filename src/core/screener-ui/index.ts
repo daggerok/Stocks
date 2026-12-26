@@ -17,10 +17,10 @@ import {
   presetFileText, presetKey, PresetResult, RELATIVE_SCOPES, samePreset, Scope, SCOPES, setGroup, uniqueId, Universe, validatePreset, withPickers, withVariant,
   BUSINESS_RULES, BUSINESS_TYPES, isNotApplicable,
 } from '../screener';
-import { iconButtonHtml, iconFileHtml } from './icons';
+import { iconButtonHtml, iconFileHtml, uiIcon } from './icons';
 
-export { iconButtonHtml, iconFileHtml, iconSvg } from './icons';
-export type { IconName } from './icons';
+export { iconButtonHtml, iconFileHtml, iconSvg, isUiIcon, uiIcon } from './icons';
+export type { IconName, UiIconName } from './icons';
 
 export type ChipMode = 'in' | 'out';
 export type TypeFilter = 'stock' | 'etf' | 'all';
@@ -569,7 +569,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
     const num = (field: string, value: unknown, placeholder: string) => `<input type="number" step="any" class="scr-input scr-num" data-field="${field}" data-ci="${index}" value="${escapeHtml(value === null || value === undefined ? '' : String(value))}" placeholder="${escapeHtml(placeholder || (relative ? t('screener.percentile') : ''))}" aria-label="${escapeHtml(t('screener.value'))}" />`;
     if (c.op === 'in') {
       const list = Array.isArray(c.value) ? c.value : [];
-      return `<div class="scr-list">${list.map((item, li) => `<span class="scr-li">${escapeHtml(String(item))}<button type="button" data-act="list-remove" data-ci="${index}" data-li="${li}" title="${escapeHtml(t('screener.list.remove'))}" aria-label="${escapeHtml(`${t('screener.list.remove')} ${String(item)}`)}">✕</button></span>`).join('')}<input type="text" class="scr-input scr-list-add" data-field="list-add" data-ci="${index}" placeholder="${escapeHtml(t('screener.list.add'))}" aria-label="${escapeHtml(t('screener.list.add'))}" /></div>`;
+      return `<div class="scr-list">${list.map((item, li) => `<span class="scr-li">${escapeHtml(String(item))}<button type="button" data-act="list-remove" data-ci="${index}" data-li="${li}" title="${escapeHtml(t('screener.list.remove'))}" aria-label="${escapeHtml(`${t('screener.list.remove')} ${String(item)}`)}">${uiIcon('close', true)}</button></span>`).join('')}<input type="text" class="scr-input scr-list-add" data-field="list-add" data-ci="${index}" placeholder="${escapeHtml(t('screener.list.add'))}" aria-label="${escapeHtml(t('screener.list.add'))}" /></div>`;
     }
     if (c.op === 'range') {
       const pair = Array.isArray(c.value) ? c.value : [null, null];
@@ -605,14 +605,14 @@ export function createScreenerUi(host: ScreenerUiHost) {
       const skippedFor = BUSINESS_TYPES.filter(type => isNotApplicable(type, c.metric)).map(type => pick(BUSINESS_RULES[type].title));
       const skipNote = skippedFor.length ? ` <span class="scr-muted scr-na" title="${escapeHtml(t('screener.skippedFor.tip'))}">${escapeHtml(t('screener.skippedFor', { types: skippedFor.join(', ') }))}</span>` : '';
       return `<tr class="scr-cond${changed[i] ? ' is-changed' : ''}${off ? ' is-off' : ''}" data-ci="${i}">
-      <td><input type="checkbox" data-field="enabled" data-ci="${i}" ${off ? '' : 'checked'} title="${escapeHtml(t('screener.enabled.tip'))}" aria-label="${escapeHtml(t('screener.enabled'))}" /></td>
+      <td><input type="checkbox" class="ui-check" data-field="enabled" data-ci="${i}" ${off ? '' : 'checked'} title="${escapeHtml(t('screener.enabled.tip'))}" aria-label="${escapeHtml(t('screener.enabled'))}" /></td>
       <td><input type="text" list="scr-metric-list" class="scr-input scr-metric" data-field="metric" data-ci="${i}" value="${escapeHtml(c.metric)}" placeholder="${escapeHtml(t('screener.metricSearch'))}" aria-label="${escapeHtml(t('screener.metric'))}" title="${escapeHtml(def ? `${pick(def.name)}: ${pick(def.short)}` : c.metric)}" /><div class="scr-metric-name">${escapeHtml(def ? pick(def.name) : c.metric)}</div></td>
       <td><select class="scr-input" data-field="op" data-ci="${i}" aria-label="${escapeHtml(t('screener.op'))}">${opsFor(c.metric).map(op => optionHtml(op, opLabel(op), op === c.op)).join('')}</select></td>
       <td>${valueCellHtml(c, i)}</td>
       <td><select class="scr-input" data-field="scope" data-ci="${i}" aria-label="${escapeHtml(t('screener.scope'))}">${scopesFor(c.metric).map(scope => optionHtml(scope, t(`scope.${scope}`), scope === (c.scope || 'absolute'))).join('')}</select>${c.scope === 'benchmark' ? `<input type="text" class="scr-input scr-bench" data-field="benchmark" data-ci="${i}" value="${escapeHtml(c.benchmark || '')}" placeholder="SPY" title="${escapeHtml(t('screener.benchmark.tip'))}" aria-label="${escapeHtml(t('screener.benchmark'))}" />` : ''}</td>
       <td><select class="scr-input" data-field="missing" data-ci="${i}" aria-label="${escapeHtml(t('screener.missing'))}">${MISSING_MODES.map(mode => optionHtml(mode, t(`missing.${mode}`), mode === (c.missing || 'fail'))).join('')}</select></td>
       <td class="scr-funnel" data-funnel="${i}" title="${escapeHtml(t('screener.funnel.tip'))}">${funnel}${skipNote}</td>
-      <td><button type="button" class="scr-x" data-act="delete-cond" data-ci="${i}" title="${escapeHtml(t('screener.delete'))}" aria-label="${escapeHtml(t('screener.delete'))}">✕</button></td>
+      <td><button type="button" class="scr-x" data-act="delete-cond" data-ci="${i}" title="${escapeHtml(t('screener.delete'))}" aria-label="${escapeHtml(t('screener.delete'))}">${uiIcon('close', true)}</button></td>
     </tr>`;
     }).join('');
     const isDraft = !!scr.drafts[id];
@@ -658,7 +658,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
       + `<button type="button" class="scr-chip-main" data-act="chip" data-id="${escapeHtml(p.id)}" aria-pressed="${mode === 'in'}" title="${escapeHtml(tip)}"><span class="scr-chip-title">${p.refine ? `<span class="scr-chip-and" title="${escapeHtml(t('screener.refine.tip'))}">${escapeHtml(t('screener.refine'))}</span> ` : ''}${mode === 'out' ? '¬ ' : ''}${escapeHtml(title)}</span>${scr.drafts[p.id] ? `<span class="scr-edited" title="${escapeHtml(t('screener.chip.changed'))}">*</span>` : ''}${count === null ? '' : `<span class="scr-count">${count.toLocaleString('en-US')}</span>`}${own && !own.exported ? `<span class="scr-dot" title="${escapeHtml(t('screener.notExported.tip'))}"></span>` : ''}</button>`
       + variantPicker(p)
       + `<button type="button" class="scr-chip-btn" data-act="not" data-id="${escapeHtml(p.id)}" aria-pressed="${mode === 'out'}" title="${escapeHtml(t('screener.chip.exclude'))}" aria-label="${escapeHtml(`${t('screener.chip.exclude')}: ${title}`)}">¬</button>`
-      + `<button type="button" class="scr-chip-btn" data-act="expand" data-id="${escapeHtml(p.id)}" aria-expanded="${open}" title="${escapeHtml(t(open ? 'screener.chip.hideEdit' : 'screener.chip.edit'))}" aria-label="${escapeHtml(`${t(open ? 'screener.chip.hideEdit' : 'screener.chip.edit')}: ${title}`)}">${open ? '▴' : '▾'}</button></span>`;
+      + `<button type="button" class="scr-chip-btn" data-act="expand" data-id="${escapeHtml(p.id)}" aria-expanded="${open}" title="${escapeHtml(t(open ? 'screener.chip.hideEdit' : 'screener.chip.edit'))}" aria-label="${escapeHtml(`${t(open ? 'screener.chip.hideEdit' : 'screener.chip.edit')}: ${title}`)}">${uiIcon(open ? 'chevron-up' : 'chevron-down', true)}</button></span>`;
   }
 
   /**
@@ -717,7 +717,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
     if (collapsed && wasShown && body && canSlide(body)) {
       // the head row follows at once, the body slides up and the panel is rendered collapsed when it is gone
       const head = document.querySelector('#' + host.panelId + ' .scr-collapse');
-      if (head) { head.setAttribute('aria-expanded', 'false'); const chev = head.querySelector('.scr-chev'); if (chev) chev.textContent = '▸'; }
+      if (head) { head.setAttribute('aria-expanded', 'false'); const chev = head.querySelector('.scr-chev'); if (chev) chev.innerHTML = uiIcon('chevron-right', true); }
       slide(body, body.offsetHeight, 0).onfinish = () => { if (token === slideToken) renderScreener(); };
       return;
     }
@@ -818,7 +818,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
     if (scr.expanded === id) {
       if (current instanceof HTMLElement && canSlide(current)) {
         const button = document.querySelector('#' + host.panelId + ' .scr-chip[data-chip="' + id + '"] [data-act="expand"]');
-        if (button) { button.textContent = '▾'; button.setAttribute('aria-expanded', 'false'); }
+        if (button) { button.innerHTML = uiIcon('chevron-down', true); button.setAttribute('aria-expanded', 'false'); }
         slideBox(current, true).onfinish = () => { if (scr.expanded === id) { scr.expanded = null; screenerChanged(); } };
         return;
       }
@@ -880,7 +880,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
     // both sides are equally wide so the title stays in the center whatever the status says (below 1280 px the title line wraps under the buttons)
     panel.innerHTML = `<div class="scr-bar">
       <span class="scr-side scr-side-left">${typeSeg}${combineSeg}</span>
-      <span class="scr-center"><span class="scr-center-pad"></span><button type="button" class="scr-label scr-collapse" data-act="collapse" aria-expanded="${!collapsed}" aria-controls="scr-body" title="${escapeHtml(t(collapsed ? 'screener.expand' : 'screener.collapse'))}"><span class="scr-label-text">${escapeHtml(t('screener.title'))}</span><span class="scr-chev" aria-hidden="true">${collapsed ? '▸' : '▾'}</span></button><span class="scr-after">${collapsed && activeNote ? `<span id="scr-on" class="scr-on" title="${escapeHtml(activeNote)}">${escapeHtml(activeNote)}</span>` : ''}<span id="scr-status" class="scr-muted" aria-live="polite" title="${escapeHtml(screenerStatusText())}">${escapeHtml(screenerStatusText())}</span></span></span>
+      <span class="scr-center"><span class="scr-center-pad"></span><button type="button" class="scr-label scr-collapse" data-act="collapse" aria-expanded="${!collapsed}" aria-controls="scr-body" title="${escapeHtml(t(collapsed ? 'screener.expand' : 'screener.collapse'))}"><span class="scr-label-text">${escapeHtml(t('screener.title'))}</span><span class="scr-chev" aria-hidden="true">${uiIcon(collapsed ? 'chevron-right' : 'chevron-down', true)}</span></button><span class="scr-after">${collapsed && activeNote ? `<span id="scr-on" class="scr-on" title="${escapeHtml(activeNote)}">${escapeHtml(activeNote)}</span>` : ''}<span id="scr-status" class="scr-muted" aria-live="polite" title="${escapeHtml(screenerStatusText())}">${escapeHtml(screenerStatusText())}</span></span></span>
       <span class="scr-side scr-tools">
         ${chosen ? `<button type="button" class="dd-act" data-act="clear" title="${escapeHtml(t('screener.clear.tip'))}">${escapeHtml(t('screener.clear'))}</button>` : ''}
         ${peersShown ? `<button type="button" class="dd-act" data-act="peers" aria-expanded="${scr.peersOpen}" title="${escapeHtml(t('peers.button.tip'))}">${escapeHtml(t('peers.button'))} (${Object.keys(scr.peers).length})${peersAreExported() ? '' : '<span class="scr-dot"></span>'}</button>` : ''}
@@ -1130,7 +1130,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
     const changed = changedGroups(scr.peersRepo, scr.peersOverlay);
     const groups = names.map(name => `<div class="peer-group" data-group="${escapeHtml(name)}">
       <strong class="peer-name">${escapeHtml(name)}</strong>${changed.indexOf(name) >= 0 ? ` <span class="scr-muted">${escapeHtml(t('peers.changed'))}</span>` : ''}
-      <div class="scr-list">${scr.peers[name].map(ticker => `<span class="scr-li">${escapeHtml(ticker)}<button type="button" data-act="peer-remove" data-group="${escapeHtml(name)}" data-ticker="${escapeHtml(ticker)}" title="${escapeHtml(t('peers.remove', { ticker }))}" aria-label="${escapeHtml(t('peers.remove', { ticker }))}">✕</button></span>`).join('')}
+      <div class="scr-list">${scr.peers[name].map(ticker => `<span class="scr-li">${escapeHtml(ticker)}<button type="button" data-act="peer-remove" data-group="${escapeHtml(name)}" data-ticker="${escapeHtml(ticker)}" title="${escapeHtml(t('peers.remove', { ticker }))}" aria-label="${escapeHtml(t('peers.remove', { ticker }))}">${uiIcon('close', true)}</button></span>`).join('')}
         <input type="text" class="scr-input scr-list-add" data-field="peer-add" data-group="${escapeHtml(name)}" placeholder="${escapeHtml(t('peers.add'))}" aria-label="${escapeHtml(`${t('peers.add')}: ${name}`)}" /></div>
       <button type="button" class="dd-act" data-act="peer-delete" data-group="${escapeHtml(name)}" title="${escapeHtml(t('peers.delete.tip'))}">${escapeHtml(t('peers.delete'))}</button>
     </div>`).join('');
