@@ -10,14 +10,14 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
   - [Getting started](#getting-started)
   - [Data](#data)
   - [Updating the data](#updating-the-data)
-  - [License](#license)
+  - [Disclaimer](#disclaimer)
 - [Оглавление](#russian)
   - [Как пользоваться](#kak-polzovatsya)
   - [Возможности](#vozmozhnosti)
   - [Запуск для разработки](#zapusk)
   - [Данные](#dannye)
   - [Обновление данных](#obnovlenie-dannyh)
-  - [Лицензия](#licenziya)
+  - [Отказ от ответственности](#otkaz)
 
 ---
 
@@ -161,14 +161,12 @@ TICKERS="AAPL MSFT" ./scripts/update-data.ts   # only these stocks
 
 [back to contents](#toc)
 
-<a id="license"></a>
-## License
-
-MIT, see [LICENSE](LICENSE)
+<a id="disclaimer"></a>
+## Disclaimer
 
 This is an independent, unofficial tool; it is not affiliated with, endorsed by, or sponsored by Nasdaq, NYSE, Cboe, the U.S. Securities and Exchange Commission, Yahoo, TradingView or any listed company. All data is reproduced from public SEC EDGAR filings, Yahoo Finance and, for some tickers, TradingView for research purposes; nothing here is investment advice
 
-Company logos under `api/stocks/logos` come from Wikimedia Commons (public domain, CC0, CC BY or CC BY-SA; source page of each file in `attribution.json`, authors and licences in [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); they are trademarks of their owners and are shown only to identify the company
+Company logos under `api/stocks/logos` come from Wikimedia Commons (source page of each file in `attribution.json`, authors in [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); they are trademarks of their owners and are shown only to identify the company
 
 [back to contents](#toc)
 
@@ -316,13 +314,11 @@ TICKERS="AAPL MSFT" ./scripts/update-data.ts   # только эти акции
 
 [к оглавлению](#toc)
 
-<a id="licenziya"></a>
-## Лицензия
-
-MIT, см. [LICENSE](LICENSE)
+<a id="otkaz"></a>
+## Отказ от ответственности
 
 Это независимый неофициальный инструмент; он не связан с Nasdaq, NYSE, Cboe, Комиссией по ценным бумагам и биржам США (SEC), Yahoo, TradingView или компаниями из списка, не одобрен и не спонсируется ими. Все данные взяты из открытых отчётов SEC EDGAR, Yahoo Finance и, для некоторых тикеров, TradingView в исследовательских целях; ничто здесь не является инвестиционной рекомендацией
 
-Логотипы компаний в `api/stocks/logos` взяты из Wikimedia Commons (public domain, CC0, CC BY или CC BY-SA; страница источника каждого файла в `attribution.json`, авторы и лицензии в [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); это товарные знаки их владельцев, они показаны только для обозначения компании
+Логотипы компаний в `api/stocks/logos` взяты из Wikimedia Commons (страница источника каждого файла в `attribution.json`, авторы в [credits.html](https://daggerok.github.io/Stocks/api/stocks/logos/credits.html)); это товарные знаки их владельцев, они показаны только для обозначения компании
 
 [к оглавлению](#toc)
