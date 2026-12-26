@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
-import { iconButtonHtml, iconFileHtml, iconSvg } from '.';
+import { iconButtonHtml, iconFileHtml, iconSvg, isUiIcon, uiIcon, type UiIconName } from '.';
 
 const attr = (html: string, name: string): string => {
   const found = new RegExp(`\\s${name}="([^"]*)"`).exec(html.slice(0, html.indexOf('>')));
@@ -53,5 +53,32 @@ describe('export and import icons', () => {
       expect(en[key].startsWith(icon === 'export' ? 'Export: ' : 'Import: ')).toBe(true);
       expect(ru[key].startsWith(icon === 'export' ? 'Экспорт: ' : 'Импорт: ')).toBe(true);
     }
+  });
+});
+
+describe('interface icons', () => {
+  const NAMES: UiIconName[] = ['sun', 'moon', 'search', 'menu', 'close', 'expand', 'chevron-down', 'chevron-up', 'chevron-right'];
+
+  test('every drawing has one line weight, inherits the text color and is hidden from screen readers', () => {
+    for (const name of NAMES) {
+      const svg = uiIcon(name);
+      expect(attr(svg, 'data-icon')).toBe(name);
+      expect(attr(svg, 'viewBox')).toBe('0 0 24 24');
+      expect(attr(svg, 'stroke')).toBe('currentColor');
+      expect(attr(svg, 'stroke-width')).toBe('2');
+      expect(attr(svg, 'aria-hidden')).toBe('true');
+      expect(visibleText(svg)).toBe('');
+    }
+    expect(new Set(NAMES.map(name => uiIcon(name).slice(uiIcon(name).indexOf('>')))).size).toBe(NAMES.length);
+  });
+
+  test('two sizes: 18 px in an icon button, 14 px beside a text', () => {
+    expect([attr(uiIcon('close'), 'width'), attr(uiIcon('close'), 'class')]).toEqual(['18', 'ui-ico']);
+    expect([attr(uiIcon('close', true), 'width'), attr(uiIcon('close', true), 'class')]).toEqual(['14', 'ui-ico is-sm']);
+  });
+
+  test('a word of the markup is checked before it is drawn', () => {
+    expect(NAMES.every(name => isUiIcon(name))).toBe(true);
+    expect([isUiIcon('toString'), isUiIcon('emoji'), isUiIcon(undefined)]).toEqual([false, false, false]);
   });
 });
