@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "id": "compounder-quality",
+  "title": {
+    "en": "Compounder quality 10Y",
+    "ru": "Качество компаундера 10 лет"
+  },
+  "description": {
+    "en": "A regular business (not a bank, utility, insurer or REIT) with ROIC of 15% or more, revenue and EPS growing 7% a year or more over 5 years, a free cash flow margin of 15% or more that grew 5% a year or more, capex of 25% or less of the operating cash of 5 years, an operating margin that did not lose more than 1 point in 5 years, free cash flow of 80% or more of net income and no revenue fall deeper than 10% in any of 10 years. Price is not judged",
+    "ru": "Обычный бизнес (не банк, коммунальная компания, страховщик или REIT) с ROIC от 15%, ростом выручки и EPS от 7% в год за 5 лет, маржой свободного потока от 15%, который рос от 5% в год, капзатратами не больше 25% операционных денег за 5 лет, операционной маржой, не потерявшей больше 1 пункта за 5 лет, свободным потоком от 80% чистой прибыли и без падения выручки глубже 10% ни в одном из 10 лет. Цена не оценивается"
+  },
+  "appliesTo": [
+    "stock"
+  ],
+  "match": "all",
+  "conditions": [
+    {
+      "metric": "businessType",
+      "op": "=",
+      "value": "regular",
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "roic",
+      "op": ">=",
+      "value": 15,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "revenueGrowth5y",
+      "op": ">=",
+      "value": 7,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "epsGrowth5y",
+      "op": ">=",
+      "value": 7,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfMargin",
+      "op": ">=",
+      "value": 15,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfGrowth5y",
+      "op": ">=",
+      "value": 5,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "capexToCfo5y",
+      "op": "<=",
+      "value": 25,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "opMarginDelta5y",
+      "op": ">=",
+      "value": -1,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfToNi",
+      "op": ">=",
+      "value": 0.8,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "revenueWorstYear10y",
+      "op": ">=",
+      "value": -10,
+      "scope": "absolute",
+      "missing": "fail"
+    }
+  ]
+}
