@@ -3,10 +3,17 @@
  * Quarters tagged with the dates of a year (2026-12-24). A 10-Q may tag a column of one quarter with the dates of the whole
  * fiscal year: the 10-Q of Colony Bankcorp (CBAN) of 2026-05-08 tags the first quarter of 2025 as 2025-01-01 to 2025-12-31, a
  * net income of 6.6M where the 10-K has 28.3M. The latest filing of a period wins (latestFiled), so the quarter replaced the year.
- * Such a row is dropped before anything is read. It is proven by two facts, a restated year has neither:
+ * Such a row is dropped before anything is read. It is proven by two facts, a restated year has not both:
  * - an annual report carries the same period of the same tag, and no filing but a 10-Q or 6-K has this amount for it (Stagwell,
  *   STGW: an 8-K of 2020-08-31 repeats the restated 2017 of the 10-Q, there the quarter of a later 10-Q is the wrong row)
  * - the amount is the one of a quarter of the same tag that starts in that year or later and ends before the filing
+ * A year quoted in the text of a 10-Q goes the same way (2026-12-25): the 10-Q of Mentari (MTRI) of 2026-11-03 tags "$1.7 million"
+ * as the net loss of the year to 2025-06-30, two 10-Ks have 8,162,133. The first fact holds, and the amount is rounded at least
+ * TEXT_ZEROS digits more than every one of the annual reports. A year recast in a 10-Q is not a text, two facts tell it:
+ * - it keeps the rounding of its own filing: Infleqtion (INFQ) recast 2025 in thousands after a 10-K in dollars, so an amount
+ *   of a text is rounder than most amounts of the same 10-Q too
+ * - it comes as a column of the year, 43 amounts and more, where one may end in zeros by chance (Grupo Galicia, GGAL). The
+ *   filings that quote a year in the text have 9 amounts of it at most (5,916 companies, 2026-12-25)
  * Share counts stay: the average of a quarter may be the one of the year, and after a split the later filing is the right one
  */
 import { withoutOtherQuarters } from './misdated-quarter';
@@ -22,18 +29,43 @@ const daysOf = (r: Row): number => (r.start && r.end ? (Date.parse(r.end) - Date
 const isYear = (r: Row): boolean => { const d = daysOf(r); return d >= 340 && d <= 380; };
 const isQuarter = (r: Row): boolean => { const d = daysOf(r); return d >= 70 && d <= 120; };
 
-/** the rows of one tag in one unit without the misdated quarters; the same array when there are none */
-function cleaned(rows: Row[]): Row[] {
+/** a text rounds to 100 thousand what a statement gives in dollars or thousands */
+const TEXT_ZEROS = 2;
+const zerosOf = (val: number): number => /0*$/.exec(String(Math.abs(val)))![0].length;
+/** an amount of a text beside the amounts of the statements */
+const isRounded = (val: number, annual: Row[]): boolean => annual.every((a) => zerosOf(val) >= zerosOf(Number(a.val)) + TEXT_ZEROS);
+/** a filing with this many amounts of one year has a column of it */
+const COLUMN = 20;
+
+/** the amounts of one filing in one currency, over all tags */
+function filingAmounts(facts: Json, accn: string | undefined, unit: string): Row[] {
+  const out: Row[] = [];
+  Object.values<Json>(facts?.facts ?? {}).forEach((tags) => Object.values<Json>(tags ?? {}).forEach((tag) => {
+    (tag?.units?.[unit] ?? []).forEach((r: Row) => { if (r.accn === accn && r.val) out.push(r); });
+  }));
+  return out;
+}
+
+/** the row is rounder than most amounts of its filing, and the filing has no column of its year */
+function isQuote(row: Row, filing: Row[]): boolean {
+  const finer = filing.filter((r) => isRounded(Number(row.val), [r])).length;
+  return finer * 2 > filing.length && filing.filter((r) => r.start === row.start && r.end === row.end).length < COLUMN;
+}
+
+/** the rows of one tag in one unit without the misdated quarters and the years of a text (filingOf: a currency only); the same array when there are none */
+function cleaned(rows: Row[], filingOf: ((r: Row) => Row[]) | null): Row[] {
   const years = rows.filter((r) => isYear(r) && typeof r.val === 'number' && r.val !== 0);
   const settled = years.filter((r) => !INTERIM_FORM.test(String(r.form)));
+  const sameYear = (r: Row) => settled.filter((a) => a.start === r.start && a.end === r.end);
   const suspects = years.filter((r) => INTERIM_FORM.test(String(r.form)) && settled.length > 0).filter((r) => {
-    const same = settled.filter((a) => a.start === r.start && a.end === r.end);
+    const same = sameYear(r);
     return same.some((a) => ANNUAL_FORM.test(String(a.form))) && same.every((a) => a.val !== r.val);
   });
   if (!suspects.length) return rows;
   const quarters = rows.filter(isQuarter);
-  const misdated = new Set(suspects.filter((r) => quarters.some((q) => q.val === r.val && String(q.start) >= String(r.start) && String(q.end) < String(r.filed))));
-  return misdated.size ? rows.filter((r) => !misdated.has(r)) : rows;
+  const annualOf = (r: Row) => sameYear(r).filter((a) => ANNUAL_FORM.test(String(a.form)));
+  const wrong = new Set(suspects.filter((r) => (filingOf && isRounded(Number(r.val), annualOf(r)) && isQuote(r, filingOf(r))) || quarters.some((q) => q.val === r.val && String(q.start) >= String(r.start) && String(q.end) < String(r.filed))));
+  return wrong.size ? rows.filter((r) => !wrong.has(r)) : rows;
 }
 
 /**
@@ -87,7 +119,7 @@ function withRedatedYears(facts: Json): Json {
   return out;
 }
 
-/** the companyfacts document without the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears) */
+/** the companyfacts document without the years of a text and the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears) */
 export function withoutMisdatedQuarters(facts: Json): Json {
   let out = facts;
   Object.keys(facts?.facts ?? {}).forEach((taxonomy) => {
@@ -96,7 +128,7 @@ export function withoutMisdatedQuarters(facts: Json): Json {
       const units = tags[tag]?.units ?? {};
       Object.keys(units).forEach((unit) => {
         if (unit === 'shares' || !Array.isArray(units[unit])) return;
-        const years = cleaned(units[unit]);
+        const years = cleaned(units[unit], CURRENCY.test(unit) ? (r) => filingAmounts(facts, r.accn, unit) : null);
         const rows = CURRENCY.test(unit) ? withoutOtherQuarters(years) : years;
         if (rows === units[unit]) return;
         const before = out.facts[taxonomy];
