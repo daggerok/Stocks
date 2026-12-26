@@ -149,3 +149,29 @@ describe('a part of the revenue tagged as the year', () => {
     expect(revenueOf(abvc([y(600000, '10-Q', '2026-11-10')]))).toBe(600000);
   });
 });
+
+describe('a part of the revenue in a later annual report', () => {
+  const PART = 'RevenueFromContractWithCustomerExcludingAssessedTax';
+  const y = (val: number, filed: string) => row('2021-08-01', '2022-07-31', val, '10-K', filed);
+  const next = (val: number, filed: string) => row('2022-08-01', '2023-07-31', val, '10-K', filed);
+  /** the lines of ATIF Holdings (AUC) */
+  const auc = (part: Row[], more: Record<string, Row[]> = {}) => doc({
+    Revenues: [y(1667310, '2022-11-02'), y(1667310, '2023-11-13'), next(2450000, '2023-11-13'), next(2450000, '2024-11-13')],
+    NetIncomeLoss: [y(-2910394, '2023-11-13'), next(-2882299, '2023-11-13'), next(-2882299, '2024-11-13')],
+    [PART]: part,
+    ...more,
+  });
+  const late = [y(20785, '2024-11-13'), next(20785, '2024-11-13')];
+  const revenuesOf = (facts: any) => [parseCompanyFacts(facts)!.fy.revenue.slice(0, 2), buildAnnualRows(facts).map((r) => r.revenue)];
+
+  test('the year of the reports before it stays, in both layers', () => {
+    expect(revenuesOf(auc(late))).toEqual([[2450000, 1667310], [2450000, 1667310]]);
+  });
+  test('a year restated beside its other lines counts', () => {
+    const lines = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`Line${i}`, [y(1000 + i, '2024-11-13')]]));
+    expect(revenuesOf(auc(late, lines))).toEqual([[2450000, 20785], [2450000, 20785]]);
+  });
+  test('an amount a report before it has too counts', () => {
+    expect(revenuesOf(auc([y(20785, '2022-11-02'), ...late]))).toEqual([[2450000, 20785], [2450000, 20785]]);
+  });
+});

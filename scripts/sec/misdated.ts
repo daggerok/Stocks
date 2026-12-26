@@ -127,8 +127,14 @@ function withRedatedYears(facts: Json): Json {
  * - the annual reports have a larger amount for the same year under another revenue tag, and this amount under none of them
  * - the filing has less than PART_COLUMN amounts of the year: a year recast in a 10-Q comes with its other lines and stays
  *   (AH Realty Trust, AHRT: 16 and 17 amounts in the 10-Q of 2026-05-07; the parts that replaced a year have 4 at most, 5,882 companies)
+ * A later annual report does the same with a year it has no column of (2026-12-26): the 10-K of AUC of 2024-11-13 gives 20,785 for
+ * the year to 2022-07-31, the only income amount of that year in it, two 10-Ks before it have 1,667,310 under Revenues. There the
+ * annual reports filed before it are the witnesses, the filing itself has no larger revenue of the year, and it has less than
+ * ANNUAL_PART_COLUMN amounts of the year. A restated year comes with its net income and more: the filings of 5,787 companies that
+ * lower a year this way have 3 amounts at most (8 parts, none a restatement) or 7 and more (The9, NCTY: 7 in the 20-F of 2024-04-15)
  */
 const PART_COLUMN = 10;
+const ANNUAL_PART_COLUMN = 5;
 function withoutPartYears(facts: Json): Json {
   const tags = facts?.facts?.['us-gaap'];
   if (!tags) return facts;
@@ -137,10 +143,13 @@ function withoutPartYears(facts: Json): Json {
   let out = facts;
   line.forEach((tag) => Object.keys(tags[tag].units ?? {}).forEach((unit) => {
     const wrong = new Set(yearsOf(tag, unit).filter((r) => {
-      if (!INTERIM_FORM.test(String(r.form))) return false;
-      const annual = line.flatMap((t) => yearsOf(t, unit).filter((a) => ANNUAL_FORM.test(String(a.form)) && a.start === r.start && a.end === r.end).map((a) => ({ t, val: Number(a.val) })));
+      const late = ANNUAL_FORM.test(String(r.form));
+      if (!late && !INTERIM_FORM.test(String(r.form))) return false;
+      const reports = line.flatMap((t) => yearsOf(t, unit).filter((a) => ANNUAL_FORM.test(String(a.form)) && a.start === r.start && a.end === r.end).map((a) => ({ t, val: Number(a.val), accn: a.accn, filed: String(a.filed) })));
+      if (late && reports.some((a) => a.accn === r.accn && a.val > Number(r.val))) return false;
+      const annual = late ? reports.filter((a) => a.filed < String(r.filed)) : reports;
       if (annual.some((a) => a.val === r.val) || !annual.some((a) => a.t !== tag && a.val > Math.abs(Number(r.val)))) return false;
-      return filingAmounts(facts, r.accn, unit).filter((o) => o.start === r.start && o.end === r.end).length < PART_COLUMN;
+      return filingAmounts(facts, r.accn, unit).filter((o) => o.start === r.start && o.end === r.end).length < (late ? ANNUAL_PART_COLUMN : PART_COLUMN);
     }));
     if (!wrong.size) return;
     const before = out.facts['us-gaap'];
