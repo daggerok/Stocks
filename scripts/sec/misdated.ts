@@ -119,7 +119,38 @@ function withRedatedYears(facts: Json): Json {
   return out;
 }
 
-/** the companyfacts document without the years of a text and the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears) */
+/**
+ * A part of the revenue tagged as the year (2026-12-25): a 10-Q may give a part of the last year (a segment, a customer, a
+ * quarter) the dates of the whole year under another revenue tag. The 10-Q of ABVC of 2026-11-10 has 296,000 for 2024 under
+ * RevenueFromContractWithCustomerIncludingAssessedTax, its 10-Ks have 509,589 under Revenues, and across the revenue tags the
+ * latest filing wins (taxonomySeries). Such a row of a 10-Q or 6-K is dropped when all of this holds:
+ * - the annual reports have a larger amount for the same year under another revenue tag, and this amount under none of them
+ * - the filing has less than PART_COLUMN amounts of the year: a year recast in a 10-Q comes with its other lines and stays
+ *   (AH Realty Trust, AHRT: 16 and 17 amounts in the 10-Q of 2026-05-07; the parts that replaced a year have 4 at most, 5,882 companies)
+ */
+const PART_COLUMN = 10;
+function withoutPartYears(facts: Json): Json {
+  const tags = facts?.facts?.['us-gaap'];
+  if (!tags) return facts;
+  const line = LINES[0].filter((tag) => tags[tag]);
+  const yearsOf = (tag: string, unit: string): Row[] => (tags[tag].units?.[unit] ?? []).filter((r: Row) => isYear(r) && typeof r.val === 'number');
+  let out = facts;
+  line.forEach((tag) => Object.keys(tags[tag].units ?? {}).forEach((unit) => {
+    const wrong = new Set(yearsOf(tag, unit).filter((r) => {
+      if (!INTERIM_FORM.test(String(r.form))) return false;
+      const annual = line.flatMap((t) => yearsOf(t, unit).filter((a) => ANNUAL_FORM.test(String(a.form)) && a.start === r.start && a.end === r.end).map((a) => ({ t, val: Number(a.val) })));
+      if (annual.some((a) => a.val === r.val) || !annual.some((a) => a.t !== tag && a.val > Math.abs(Number(r.val)))) return false;
+      return filingAmounts(facts, r.accn, unit).filter((o) => o.start === r.start && o.end === r.end).length < PART_COLUMN;
+    }));
+    if (!wrong.size) return;
+    const before = out.facts['us-gaap'];
+    const rows = before[tag].units[unit].filter((r: Row) => !wrong.has(r));
+    out = { ...out, facts: { ...out.facts, 'us-gaap': { ...before, [tag]: { ...before[tag], units: { ...before[tag].units, [unit]: rows } } } } };
+  }));
+  return out;
+}
+
+/** the companyfacts document without the years of a text and the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears), a part of the revenue is no year (withoutPartYears) */
 export function withoutMisdatedQuarters(facts: Json): Json {
   let out = facts;
   Object.keys(facts?.facts ?? {}).forEach((taxonomy) => {
@@ -136,5 +167,5 @@ export function withoutMisdatedQuarters(facts: Json): Json {
       });
     });
   });
-  return withRedatedYears(out);
+  return withRedatedYears(withoutPartYears(out));
 }
