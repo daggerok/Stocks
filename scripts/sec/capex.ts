@@ -108,7 +108,7 @@ export function withProvenCapex(tags: Json): Json {
     const rowsIn = (tag: string): Row[] => { const rows = tags?.[tag]?.units?.[unit]; return Array.isArray(rows) ? rows : []; };
     // a reported zero is a known amount too
     const known = TAGS.capex.flatMap(rowsIn).filter((r) => !!r.start && !!r.end && typeof r.val === 'number');
-    const amounts = Array.from(latest(known).values()).map((r) => ({ ...r, val: Math.abs(r.val as number) }));
+    const amounts: Row[] = Array.from(latest(known).values()).map((r) => ({ ...r, val: Math.abs(r.val as number) }));
     const taken = new Set(known.map(period));
     const added: Row[] = [];
     sources.forEach((source) => {
