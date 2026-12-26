@@ -18,6 +18,7 @@ import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVID
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { changedGroups, type PublishedStock } from './metrics/changed';
 import { lostDivisor, publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
+import { oneUnit, publishedInUnit, unitStart } from './metrics/unit';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
 import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from './logos/logos';
@@ -840,27 +841,6 @@ function nearestDay(days: ChartDay[], target: string): ChartDay | null {
 }
 // N daily candles back from the last one (trading days, not calendar days)
 const tradingBack = (days: ChartDay[], n: number): ChartDay | null => days[days.length - 1 - n] ?? null;
-/**
- * Yahoo leaves the closes before some reverse splits in the old share unit, so a return across that day is impossible (ZBAO
- * +2909% in a day, COOT +5100% in a week). The index of the first day in today's unit, 0 when the whole series is in it.
- * A day breaks the unit when its close is UNIT_BREAK times the close before (the largest real day of the feed is DRUG,
- * 2024-10-15, 15.5 times), or UNIT_BREAK_SPLIT times and the chart lists a reverse split of about that size near it or in the
- * year after it (DHY: 10.05 times on 2026-01-02, the 1:10 split is of 2026-09-30, Yahoo restated the current year only)
- */
-const UNIT_BREAK = 20;
-const UNIT_BREAK_SPLIT = 5;
-export function unitStart(days: ChartDay[], splits: Split[]): number {
-  for (let i = days.length - 1; i > 0; i -= 1) {
-    const times = days[i].close / days[i - 1].close;
-    if (times >= UNIT_BREAK) return i;
-    if (times >= UNIT_BREAK_SPLIT && splits.some((s) => {
-      const after = dayDiff(s.date, days[i].date);
-      return after >= -10 && after <= 366 && times * s.ratio > 0.5 && times * s.ratio < 2;
-    })) return i;
-  }
-  return 0;
-}
-
 // the day before the current calendar week (Monday to Sunday), month or quarter (Q1 Jan-Mar ... Q4 Oct-Dec) of an ISO date
 export function periodEve(iso: string, period: 'week' | 'month' | 'quarter'): string {
   if (period === 'week') return minusDays(iso, ((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1);
@@ -872,7 +852,7 @@ const pct = (start: number | null | undefined, end: number | null | undefined) =
 const cagr = (start: number | null | undefined, end: number | null | undefined, years: number) => (start && start > 0 && end && end > 0 ? rounded(((end / start) ** (1 / years) - 1) * 100) : null);
 
 export function priceReturns(all: ChartDay[], splits: Split[] = []): JsonRecord {
-  const from = unitStart(all, splits);
+  const from = unitStart(all, splits); // the days before it are in an old share unit (scripts/metrics/unit.ts)
   const days = from ? all.slice(from) : all; // a horizon that starts before it is null, like one before the listing
   const last = days[days.length - 1];
   const empty = { perf1d: null, perf3d: null, perf1w: null, perfWtd: null, perf2w: null, perf20d: null, perf1m: null, perfMtd: null, perf40d: null, perf60d: null, perf1q: null, perfQtd: null, perf4m: null, perf6m: null, perf52w: null, perfYtd: null, perf1y: null, perf3y: null, perf5y: null, perf10y: null, ytd: null, tr1y: null, tr3y: null, tr5y: null, tr10y: null, cagr3y: null, cagr5y: null, cagr10y: null, siAnn: null };
@@ -1597,7 +1577,9 @@ async function joinTruncatedChart(ticker: string, dir: URL, prevMeta: JsonRecord
     }
     if (again.days.length && again.days[0].date < best.days[0].date) best = again;
   } catch (error) { note(`[ chart     ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
-  const splice = spliceHistory(await publishedHistoryDays(dir, prevMeta), best.days, best.splits);
+  // both in one share unit first, else a reverse split Yahoo did not restate looks like a split the chart lost
+  const unit = oneUnit(best.days, best.splits);
+  const splice = spliceHistory(publishedInUnit(await publishedHistoryDays(dir, prevMeta), unit), unit.days, best.splits);
   if (!splice) throw new Error(`the Yahoo chart starts ${best.days[0].date}, the published history ${publishedStart} (${best.days.length} days, no ${SPLICE_MIN_COMMON} common days with one price ratio): kept as published`);
   note(`[ chart     ] ${ticker}: the Yahoo chart starts ${best.days[0].date}: ${splice.kept} published rows from ${publishedStart} kept (${splice.common} common days, close x${round(splice.closeRatio, 6)}, adj close x${round(splice.adjRatio, 6)}${splice.lost.length ? `, splits missing in the chart: ${splice.lost.map((s) => `x${round(s.divisor, 4)} until ${s.until}`).join(', ')}` : ''})`);
   const dividends = best.dividends.map((d) => ({ ...d, amount: d.amount / lostDivisor(splice.lost, d.date) }));
@@ -1723,6 +1705,17 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     }
   }
 
+  // closes before a reverse split Yahoo did not restate: taken to today's unit when the split is known, else `unitDays` start at
+  // the first day in today's unit, and so do the range, the swing metrics, the candles and the published history
+  let unitDays: ChartDay[] = chart?.days ?? [];
+  if (chart) {
+    const unit = oneUnit(chart.days, chart.splits);
+    for (const step of unit.scaled) note(`[ chart     ] ${ticker}: closes before ${step.before} x${round(step.by, 4)}: Yahoo did not restate them for the reverse split`);
+    if (unit.from) note(`[ chart     ] ${ticker}: closes before ${unit.days[unit.from].date} are in an old share unit of unknown size, left out`);
+    chart = { ...chart, days: unit.days };
+    unitDays = unit.from ? unit.days.slice(unit.from) : unit.days;
+  }
+
   // a security without a market cap is never published, so it asks the SEC nothing: a note or a preferred share carries the CIK of
   // its issuer, and the issuer's missing reports read for it were dropped with it and read again on every run
   if (chart && numberOrNull(snapshot ? snapshot.marketCap : prevMeta?.market?.valuation?.marketCap) === null) return { skipped: NO_MARKET_CAP };
@@ -1820,14 +1813,14 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date);
     const valuation = snapshot ? valuationMetrics(snapshot) : (prevMarket?.valuation ?? {});
     if (snapshot && mixesCurrencies(snapshot)) valuation.forwardPe = await foreignForward(ticker, snapshot, price, last.date, numberOrNull(prevMarket?.valuation?.forwardPe), config);
-    const range = closeRange52w(chart.days); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
+    const range = closeRange52w(unitDays); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
     market = {
       price, asOfDate: last.date, valuation, returns: priceReturns(chart.days, chart.splits), dividends: div.metrics, annualDps: div.annual,
       recentDividends: chart.dividends.slice(-12).reverse(), week52High: range.high, week52Low: range.low,
-      swing: chartSwing(chart.days, price, dailyFrom), // the full daily series: the published history keeps daily rows for 31 days only
+      swing: chartSwing(unitDays, price, dailyFrom), // the full daily series: the published history keeps daily rows for 31 days only
       estimates: snapshot ? snapshot.estimates ?? null : prevMarket?.estimates ?? null, // a failed snapshot keeps the published estimates
     };
-    ({ files: historyFiles, history } = buildHistory(ticker, chart.days, config.historyPageSize));
+    ({ files: historyFiles, history } = buildHistory(ticker, unitDays, config.historyPageSize));
   } else {
     if (!prevMarket) throw new Error(`${ticker}: SKIP_YAHOO is set and no previous market data exists`);
     market = prevMarket;
@@ -1859,11 +1852,11 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // own 5-year history needs the full daily chart: without a fresh one (SKIP_YAHOO) the published values stay; a foreign issuer
   // has none of the P/E and P/FCF percentiles (price per ADR against shares and amounts of the ordinary shares)
   const history5y: JsonRecord = chart
-    ? historyMetrics(chart.days, numberOrNull(market.price), foreignLayer ? null : secLayer, chart.dividends, numberOrNull(market.dividends?.dividendYield))
+    ? historyMetrics(unitDays, numberOrNull(market.price), foreignLayer ? null : secLayer, chart.dividends, numberOrNull(market.dividends?.dividendYield))
     : Object.fromEntries(HISTORY_METRIC_KEYS.map((k) => [k, prevMeta?.metrics?.[k] ?? null]));
   // own 10-year history (plan compounder-tools): the same rule as history5y, no fresh chart -> the published values stay
   const history10y: JsonRecord = chart
-    ? ownHistoryMetrics(chart.days, numberOrNull(market.price), foreignLayer ? null : secLayer)
+    ? ownHistoryMetrics(unitDays, numberOrNull(market.price), foreignLayer ? null : secLayer)
     : Object.fromEntries(OWN_HISTORY_METRIC_KEYS.map((k) => [k, prevMeta?.metrics?.[k] ?? null]));
   const country: string | null = snapshot ? snapshot.country ?? null : prevMeta?.metrics?.country ?? null;
   const issuer: JsonRecord = {
@@ -1911,8 +1904,8 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   void previous;
   // a source that failed or was withheld: the row partly keeps its published state, so its changes are not signals (plan stage 8)
   const degraded = [secFailed ? 'sec' : '', withheld ? 'scale' : '', !config.skipYahoo && !snapshot ? 'summary' : '', yahooAnnualFailed ? 'fundamentals' : ''].filter(Boolean);
-  const ranges = chart ? priceRanges(chart.days) : null;
-  const candles = chart ? priceCandles(chart.days) : null;
+  const ranges = chart ? priceRanges(unitDays) : null;
+  const candles = chart ? priceCandles(unitDays) : null;
   return { row, changed, checks, ...(degraded.length ? { degraded } : {}), ...(dailyFrom ? { spliced: true as const } : {}), ranges, candles };
 }
 

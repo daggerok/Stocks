@@ -14,7 +14,7 @@ import {
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
   cliFlags, CLI_FLAGS_HELP, sameHistoryPage,
-  rowFromMeta, unitStart, withoutFalseZeroDividends,
+  rowFromMeta, withoutFalseZeroDividends,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -481,14 +481,13 @@ describe('metrics', () => {
     const iep = ['2026-03-09', '2026-05-18', '2026-08-17', '2026-11-16'].map((date) => ({ date, amount: 0.5 }));
     expect(dividendMetrics(iep, 2.6, '2026-12-24').metrics).toMatchObject({ dividendYield: 76.92, dividendRate: 2 });
     const day = (date: string, close: number, adjClose = close): ChartDay => ({ date, close, adjClose, volume: 1 });
-    // DHY: Yahoo restated 2026 only, the split it lists is of September 2026
+    // DHY as Yahoo sends it, before oneUnit (scripts/metrics/unit.ts): 2026 restated only, the split it lists is of September 2026
     const dhy = [day('2016-12-23', 2.59, 0.0004), day('2025-12-24', 2, 1.7948), day('2025-12-31', 2, 1.7948), day('2026-01-02', 20.1, 18.04), day('2026-12-23', 16.14), day('2026-12-24', 16.12)];
     const split = [{ date: '2026-09-30', ratio: 0.1 }];
     expect(priceReturns(dhy, split)).toMatchObject({ perf1d: -0.12, perf1y: null, perf10y: null, tr1y: null, ytd: null, tr10y: null, cagr10y: null, siAnn: null });
     // ZBAO +2909% in a day without a listed split; DRUG +1446% is a real day, its split was the year before
     expect(priceReturns([day('2026-10-09', 0.11), day('2026-10-12', 3.31)]).perf1d).toBeNull();
     const drug = [day('2024-10-14', 2.49), day('2024-10-15', 38.49)];
-    expect(unitStart(drug, [{ date: '2023-07-14', ratio: 0.2 }])).toBe(0);
     expect(priceReturns(drug).perf1d).toBe(1445.78);
   });
 
@@ -554,6 +553,8 @@ describe('pipeline', () => {
   let chartLength = 400;
   let chartSkip = 0; // candles missing at the start: a truncated Yahoo answer
   let retrySkip: number | null = null; // the same for a request with an explicit period1 (null: as trimmed as the max answer)
+  let oldUnitUntil = 0; // the candles before this one are in the share unit before a 1:30 reverse split
+  let splitListed = false; // and Yahoo lists that split
   let firstTradeDaysBefore: number | null = null; // meta.firstTradeDate this many days before the first candle (null: not sent)
   const chartUrls: string[] = [];
   let yahooRevenue = 0; // financialData.totalRevenue of the snapshot (0: not reported)
@@ -567,10 +568,11 @@ describe('pipeline', () => {
     const skip = retrySkip !== null && !/[?&]period1=0&/.test(url) ? retrySkip : chartSkip;
     const start = Date.parse('2020-01-02T00:00:00Z') / 1000;
     const timestamp = Array.from({ length: chartLength - skip }, (_, i) => start + (i + skip) * 86_400 * 3);
-    const close = timestamp.map((_, i) => 50 + (i + skip) * 0.05);
+    const old = (i: number) => i + skip < oldUnitUntil;
+    const close = timestamp.map((_, i) => (50 + (i + skip) * 0.05) / (old(i) ? 30 : 1));
     const meta: Record<string, unknown> = { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NasdaqGS' };
     if (firstTradeDaysBefore !== null) meta.firstTradeDate = timestamp[0] - firstTradeDaysBefore * 86_400;
-    return { chart: { result: [{ meta, timestamp, indicators: { quote: [{ close, volume: close.map(() => 10) }], adjclose: [{ adjclose: close }] }, events: { dividends: skip <= 300 ? { [String(timestamp[300 - skip])]: { amount: 0.5 } } : {} } }] } };
+    return { chart: { result: [{ meta, timestamp, indicators: { quote: [{ close, volume: close.map((_, i) => (old(i) ? 300 : 10)) }], adjclose: [{ adjclose: close }] }, events: { dividends: skip <= 300 ? { [String(timestamp[300 - skip])]: { amount: 0.5 } } : {}, ...(splitListed ? { splits: { [String(timestamp[oldUnitUntil - skip])]: { numerator: 1, denominator: 30 } } } : {}) } }] } };
   };
   const summary = (type: string) => ({ quoteSummary: { result: [{ price: { quoteType: type, longName: 'Mock Corp', currency: 'USD', marketCap: { raw: 2e9 } }, summaryDetail: { trailingPE: { raw: 15 }, fiftyTwoWeekHigh: { raw: 99 }, fiftyTwoWeekLow: { raw: 1 } }, defaultKeyStatistics: { forwardPE: { raw: 12 } }, financialData: { financialCurrency: 'USD', freeCashflow: { raw: 1e8 }, ebitda: { raw: 4e8 } }, earningsTrend: { trend: [{ period: '+1y', revenueEstimate: { avg: { raw: 1e9 } } }] }, assetProfile: { sector: 'Tech', industry: 'Software' } }] } });
 
@@ -626,6 +628,8 @@ describe('pipeline', () => {
     chartLength = 400;
     chartSkip = 0;
     retrySkip = null;
+    oldUnitUntil = 0;
+    splitListed = false;
     firstTradeDaysBefore = null;
     chartUrls.length = 0;
     yahooRevenue = 0;
@@ -1043,6 +1047,26 @@ describe('pipeline', () => {
     expect(red).toMatchObject({ updated: 0, failed: 2, health: { red: true, processed: 2, failed: 2 } });
     expect(await readText('companies/AAA/meta.json')).toBe(before.meta);
     expect((await readIndex()).companies[0]).toEqual(before.row);
+  });
+
+  test('closes before a reverse split Yahoo did not restate: rescaled when it lists the split, else left out everywhere', async () => {
+    const read = async () => {
+      const meta = JSON.parse(await readText('companies/AAA/meta.json'));
+      const history = JSON.parse(await readText('companies/AAA/history/001.json')).rows as Array<Record<string, string>>;
+      return { meta, history, ranges: JSON.parse(await readText('ranges.json')).ranges.AAA, candles: JSON.parse(await readText('candles.json')).candles.AAA };
+    };
+    await run(controls());
+    const right = await read(); // the same stock with every close in one unit
+    oldUnitUntil = 390;
+    await run(controls());
+    const cut = await read();
+    expect([cut.meta.market.week52Low, cut.meta.market.swing.athPrice, cut.meta.market.swing.athBasis]).toEqual([69.5, 69.95, 'daily closes since 2023-03-17']);
+    expect([cut.history[0].Date, cut.history[0].Close, cut.ranges.since, cut.ranges.low[4], cut.candles.since, cut.candles.Y[1]]).toEqual(['2023-03-17', '69.5', '2023-03-17', null, '2023-03-17', null]);
+    expect([cut.meta.metrics.perf1y, cut.meta.metrics.volatility1y, cut.meta.metrics.dividendYield]).toEqual([null, null, right.meta.metrics.dividendYield]);
+    splitListed = true;
+    await run(controls());
+    const scaled = await read();
+    expect([scaled.meta.market, scaled.history, scaled.ranges, scaled.candles]).toEqual([right.meta.market, right.history, right.ranges, right.candles]);
   });
 
   test('a trimmed Yahoo chart is asked again from the published start, then spliced onto the published rows and updated', async () => {
