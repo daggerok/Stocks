@@ -17,6 +17,7 @@
  * Share counts stay: the average of a quarter may be the one of the year, and after a split the later filing is the right one
  */
 import { withoutOtherQuarters } from './misdated-quarter';
+import { withoutDisprovenRevenue } from './proven-revenue';
 import { TAGS } from './tags';
 
 type Row = { start?: string; end?: string; val?: number; form?: string; filed?: string; accn?: string };
@@ -159,8 +160,9 @@ function withoutPartYears(facts: Json): Json {
   return out;
 }
 
-/** the companyfacts document without the years of a text and the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears), a part of the revenue is no year (withoutPartYears) */
-export function withoutMisdatedQuarters(facts: Json): Json {
+/** the companyfacts document without the years of a text and the quarters that are tagged as a year or as another quarter (misdated-quarter.ts, currency amounts only: a split moves per-share values, tax rates repeat); the same object when there are none. A year under the dates of its last quarter gets its own dates (withRedatedYears), a part of the revenue is no year (withoutPartYears), an amount beside a proven total revenue is none (withoutDisprovenRevenue, first: a wrong large amount is no witness for the other steps) */
+export function withoutMisdatedQuarters(reported: Json): Json {
+  const facts = withoutDisprovenRevenue(reported);
   let out = facts;
   Object.keys(facts?.facts ?? {}).forEach((taxonomy) => {
     const tags = facts.facts[taxonomy] ?? {};

@@ -38,6 +38,7 @@
  */
 import { withWholeRevenue } from './bank-revenue';
 import { withoutMisdatedQuarters } from './misdated';
+import { TOTAL_FLOOR } from './proven-revenue';
 import { DEBT_EVIDENCE_YEARS, DEBT_HELPER_KEYS, DEBT_PRESENCE_TAGS, FY_TTM_ONLY, HELPER_IFRS, HELPER_TAGS, kindUnit, revenueTagsOf, SEC_FIELDS, type FieldKind } from './tags';
 import { shareSplits } from './splits';
 
@@ -76,14 +77,6 @@ const QUARTER = { min: 70, max: 120 };
 const NINE_MONTHS_FLOOR = 0.01;
 /** per-share values are rounded to a cent each and divided by other share counts: nine months this small prove nothing */
 const PER_SHARE_NOISE = 0.05;
-/**
- * The `total` tag of a field (FieldDef) displaces a larger amount of another tag of the same filing only when it is at least this
- * share of that amount; a smaller one is a part or a scale error, and the largest amount wins as before (General Electric's 10-K
- * of 2017 tags 2.6B under Revenues beside 30.3B under SalesRevenueNet for one quarter; FinVolution's 20-F of 2026 tags Revenues
- * 1000 times too small). Measured on the fundamentals cache: wrong totals are at most 0.12 of the other tag, right ones at
- * least 0.39 (Vistra, first quarter of 2021)
- */
-const TOTAL_FLOOR = 0.25;
 /** A six or nine month year-to-date fact: it starts at the fiscal year start */
 const YEAR_TO_DATE = { min: 150, max: 300 };
 /** Lines that must share a year-to-date start before it is a fiscal year start of a registrant that has annual reports */
