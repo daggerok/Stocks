@@ -49,6 +49,35 @@ describe('a quarter tagged with the dates of the year', () => {
   });
 });
 
+describe('a year quoted in the text of a 10-Q', () => {
+  const fiscal = (y: number, val: number, form: string, filed: string) => row(`${y - 1}-07-01`, `${y}-06-30`, val, form, filed);
+  /** the net income of Mentari (MTRI), with the nine months before the year end */
+  const nine = row('2024-07-01', '2025-03-31', -6373822, '10-Q', '2025-05-12');
+  /** the statements of the 10-Q, in dollars unless told */
+  const statements = (...vals: number[]) => ({ Assets: vals.map((val, i) => row(`2026-0${i + 1}-01`, '2026-09-30', val, '10-Q', '2026-11-03')) });
+  const net = (val: number, ...more: Row[]) => ({ NetIncomeLoss: [nine, fiscal(2025, -8162133, '10-K', '2025-09-23'), fiscal(2025, -8162133, '10-K', '2026-09-09'), fiscal(2026, -12560850, '10-K', '2026-09-09'), fiscal(2025, val, '10-Q', '2026-11-03'), ...more] });
+  const mtri = (val: number, ...more: Row[]) => doc({ ...net(val, ...more), ...statements(3012345, 1204567) });
+
+  test('the year of the annual reports stays, and the fourth quarter with it', () => {
+    const sec = parseCompanyFacts(mtri(-1700000))!;
+    expect(sec.fy.netIncome).toEqual([-12560850, -8162133]);
+    expect(sec.quarters.netIncome[sec.quarters.end!.indexOf('2025-06-30')]).toBe(-8162133 + 6373822);
+    expect(buildAnnualRows(mtri(-1700000)).map((r) => r.netIncome)).toEqual([-12560850, -8162133]);
+  });
+  const kept: Array<[string, any]> = [
+    ['a year recast to the dollar', mtri(-7950421)],
+    ['one digit rounder is chance', mtri(-7950420)],
+    ['an 8-K repeats it', mtri(-1700000, fiscal(2025, -1700000, '8-K', '2026-11-20'))],
+    ['a year recast in millions, as in the annual report', doc({ Revenues: [year(2025, 1182e6), late(1190e6)] })],
+    ['a year recast in thousands after a 10-K in dollars', doc({ ...net(-7950000), ...statements(3012000, 1204000) })],
+    ['a round amount in a recast column of the year', doc({ ...net(-1700000), ...statements(3012345, 1204567), ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`Line${i}`, [fiscal(2025, 1000001 + i, '10-Q', '2026-11-03')]])) })],
+    ['no annual report of the year', doc({ Revenues: [year(2024, 8162133), late(1700000)] })],
+  ];
+  test.each(kept)('the amount of the 10-Q stays: %s', (_, facts) => {
+    expect(withoutMisdatedQuarters(facts)).toBe(facts);
+  });
+});
+
 describe('a year tagged with the dates of its fourth quarter', () => {
   const REVENUE = 'RevenueFromContractWithCustomerExcludingAssessedTax';
   const COST = 'CostOfGoodsAndServicesSold';
