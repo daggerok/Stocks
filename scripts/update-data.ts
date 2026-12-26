@@ -17,7 +17,7 @@ import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TA
 import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { changedGroups, type PublishedStock } from './metrics/changed';
-import { publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
+import { lostDivisor, publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
 import { minusDays, minusMonths, priceRanges, rangesDocument, rangesText, type PriceRanges } from './metrics/ranges';
 import { priceCandles, candlesDocument, candlesText, type PriceCandles } from './metrics/candles';
 import { runLogos, logosLine, pickLogos, type LogosIo, type LogosReport } from './logos/logos';
@@ -1597,10 +1597,11 @@ async function joinTruncatedChart(ticker: string, dir: URL, prevMeta: JsonRecord
     }
     if (again.days.length && again.days[0].date < best.days[0].date) best = again;
   } catch (error) { note(`[ chart     ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
-  const splice = spliceHistory(await publishedHistoryDays(dir, prevMeta), best.days);
+  const splice = spliceHistory(await publishedHistoryDays(dir, prevMeta), best.days, best.splits);
   if (!splice) throw new Error(`the Yahoo chart starts ${best.days[0].date}, the published history ${publishedStart} (${best.days.length} days, no ${SPLICE_MIN_COMMON} common days with one price ratio): kept as published`);
-  note(`[ chart     ] ${ticker}: the Yahoo chart starts ${best.days[0].date}: ${splice.kept} published rows from ${publishedStart} kept (${splice.common} common days, close x${round(splice.closeRatio, 6)}, adj close x${round(splice.adjRatio, 6)})`);
-  return { chart: { ...best, days: splice.days }, dailyFrom: best.days[0].date };
+  note(`[ chart     ] ${ticker}: the Yahoo chart starts ${best.days[0].date}: ${splice.kept} published rows from ${publishedStart} kept (${splice.common} common days, close x${round(splice.closeRatio, 6)}, adj close x${round(splice.adjRatio, 6)}${splice.lost.length ? `, splits missing in the chart: ${splice.lost.map((s) => `x${round(s.divisor, 4)} until ${s.until}`).join(', ')}` : ''})`);
+  const dividends = best.dividends.map((d) => ({ ...d, amount: d.amount / lostDivisor(splice.lost, d.date) }));
+  return { chart: { ...best, days: splice.days, dividends }, dailyFrom: best.days[0].date };
 }
 
 /** Swing metrics of a chart; a spliced one (dailyFrom set) takes the ATH from the whole series and the daily-window keys
