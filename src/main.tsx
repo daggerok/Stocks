@@ -1,24 +1,19 @@
 /// <reference types="bun" />
 import { getLocale, pick, setLocale, t } from './core/i18n';
 import { groupMetrics, isNumericMetric, MetricDef, REGISTRY } from './core/metrics';
-import {
-  createUniverse, normalizeTicker, stockRow, Universe, feedMineSet, businessType, isNotApplicable, notApplicableReason, cleanTickers, groupName, groupsOf, peersKey,
-  setGroup, COMPOUNDERS_ITEM, COMPOUNDERS_PARTS, CompoundersRows, compoundersRowsOf, mergeCompounders, presetReadsAny,
-} from './core/screener';
-import { expandIndex } from './core/screener/feed-index';
-import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
-import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, uiIcon } from './core/screener-ui';
+import { normalizeTicker, Universe, businessType, isNotApplicable, notApplicableReason, cleanTickers, groupName, groupsOf, setGroup } from './core/screener';
+import { iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
 import {
-  groupStates, hiddenForSet, isSetActive, MenuColumn, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup,
+  groupStates, hiddenForSet, isSetActive, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup,
   withoutOldDefault,
 } from './core/columns/sets';
 import { KEYS_ATTR, trackKeys } from './core/focus/keys';
 import { oldValuationDate } from './core/metrics/valuation-date';
 import { tipText } from './core/metrics/tips';
 import { focusOpener, holdTableScroll, setupPhoneMenu } from './core/phone-menu/phone-menu';
-import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
+import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
   cents, dcf, DCF_DOC_FULL_VERSION, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfEdit, DcfFeedInputs, DcfFields, dcfFieldsOf, DcfInput,
   dcfInputsFromMeta, DcfNumberField, dcfOwnNumbers, DcfResult, editDcfDoc, EPS_SOURCES, FCF_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN,
@@ -38,46 +33,54 @@ import { feedStatementsHtml, hasStatements, viewSwitchHtml } from './core/ticker
 import { createTvView } from './core/ticker-page/tv-view';
 import { closeZoom, restoreZoom, toggleZoom } from './core/ticker-page/zoom';
 import { tickersText } from './core/export/tickers';
-import {
-  archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText, totalScoreText,
-  validateScoringConfig, whyText, withScoreMetrics, AppliedScores, applyScoresSnapshot, parseScoresSnapshot, presetHash, SCORES_FILE, ScoresSnapshot,
-  snapshotPresetResult, stocksScoresKey,
-} from './core/scoring';
-import {
-  BUY_METRIC_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES, renameBuyIds,
-} from './core/scoring/buy-criteria';
-import {
-  blockFields, buyConfigOf, isCriterion, labelRules, parseRules, presetWithRules, ruleBlocks, RuleField, RuleValues, scoringConfigOf, withoutBlock, withRule,
-} from './core/scoring/buy-settings';
+import { SCORING_CONFIG_URL, validateScoringConfig } from './core/scoring';
+import { groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES } from './core/scoring/buy-criteria';
+import { blockFields, buyConfigOf, labelRules, parseRules, ruleBlocks, RuleField, RuleValues, scoringConfigOf, withoutBlock, withRule } from './core/scoring/buy-settings';
 import { readRule, settingsGuideHtml, settingsHtml, syncSettings } from './core/scoring/buy-settings-view';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
   anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, deepestFallAt, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE,
-  parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap,
-  quarterGapOf, Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
+  parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap, quarterGapOf,
+  Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
 } from './core/sectors';
 import {
-  ActiveTab, SortDirection, TabInfo, CellFormat, Col, DASH, EMBED, CHART_HOST, SCORE_SETTINGS_KEY, SELECTED_KEY, BLACKLIST_KEY, CLEAR_CHOICES_KEY, ACTIVE_KEY,
-  FILTERS_KEY, SORTS_KEY, SITE_STATE_KEY, VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SHOW_FILTERS_KEY, STICKY_RANK_KEY, SCREENER_STORAGE_PREFIX,
-  SCREENER_KEYS, SIMILAR_KEY, SECTORS_VIEW_KEY, SECTORS_COLORS_KEY, MEMBERS_FILTER_KEY, COLUMN_SETS_KEY, RESEARCH_KEY, TICKER_PAGE_KEY, DCF_KEY, FILTER_DEBOUNCE_MS,
-  SEARCH_DEBOUNCE_MS, FONT_WAIT_MS, RESTORE_WAIT_MS, LOCAL_BASE, REMOTE_BASE, INDEX_TIMEOUT_MS, FETCH_TIMEOUT_MS, CATALOG_WINDOW, CATALOG_MARGIN, CATALOG_STEP,
-  DEFAULT_STALE_DAYS, IDB_NAME, IDB_STORE, DAY_MS, DETAIL_TABS, NUMERIC_HISTORY_HEADERS, BUY_SIGNED_KEYS, VIEW_KEY,
+  ActiveTab, TabInfo, CellFormat, Col, DASH, EMBED, CHART_HOST, SCORE_SETTINGS_KEY, SELECTED_KEY, BLACKLIST_KEY, CLEAR_CHOICES_KEY, ACTIVE_KEY, FILTERS_KEY, SORTS_KEY,
+  SITE_STATE_KEY, VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SHOW_FILTERS_KEY, STICKY_RANK_KEY, SCREENER_KEYS, SIMILAR_KEY, SECTORS_VIEW_KEY,
+  SECTORS_COLORS_KEY, MEMBERS_FILTER_KEY, COLUMN_SETS_KEY, RESEARCH_KEY, TICKER_PAGE_KEY, DCF_KEY, FILTER_DEBOUNCE_MS, SEARCH_DEBOUNCE_MS, REMOTE_BASE, INDEX_TIMEOUT_MS,
+  FETCH_TIMEOUT_MS, CATALOG_WINDOW, CATALOG_MARGIN, CATALOG_STEP, DEFAULT_STALE_DAYS, DETAIL_TABS, NUMERIC_HISTORY_HEADERS, BUY_SIGNED_KEYS, VIEW_KEY,
 } from './app/constants';
 import {
-  ColType, ALL_COL_TYPES, COL_TYPE_LABELS, COL_TYPE_NAMES, COL_TYPE_CLASSES, COL_TYPE_PLACEHOLDERS, COL_TYPE_HELP, TYPE_SAMPLE_SIZE, isEmptyCell, parseCellValue,
-  detectColType, compileFilter,
+  ColType, ALL_COL_TYPES, COL_TYPE_LABELS, COL_TYPE_NAMES, COL_TYPE_CLASSES, COL_TYPE_PLACEHOLDERS, COL_TYPE_HELP, parseCellValue, detectColType, compileFilter,
 } from './filter-engine';
-import { COLS, NUMERIC_KEYS, DATE_COLUMN_VALUE, DATE_KEYS, TEXT_KEYS, textColumnValue, dateColumnText, STRING_SORT_KEYS, ASC_FIRST_KEYS, CatalogColumn } from './app/columns';
+import { COLS, dateColumnText, ASC_FIRST_KEYS, CatalogColumn } from './app/columns';
 import {
-  app, el, state, SearchField, Store, collator, metaCache, metaInFlight, metaFailures, sheetState, ActiveFilter, DropdownItem, Dropdown, ViewAnchor, SavedView,
-  settledViewTabs, restoringViewTabs, filterTimers, tickerPage, signalsView, sectorsView,
+  app, el, state, collator, metaCache, metaInFlight, sheetState, DropdownItem, Dropdown, ViewAnchor, SavedView, settledViewTabs, restoringViewTabs, filterTimers,
+  tickerPage, signalsView, sectorsView,
 } from './app/state';
 import { wire } from './app/late';
 import {
   lsGet, lsSet, lsRemove, lsGetJson, escapeHtml, numberCell, nanToNull, formatPercent, formatRatio, formatPoints, formatInteger, formatMoney, foreignCurrency,
-  formatPrice, sanitizeTicker, normalizeSearchText, parseDateTs, L, colLabel, columnTipText, gridTipText, scoreTipText, applyControlTips, copyText, downloadText,
-  exportFileName, setStatus, formatByFmt, fitTableHeight, secName,
+  formatPrice, sanitizeTicker, normalizeSearchText, L, colLabel, columnTipText, gridTipText, applyControlTips, copyText, downloadText, exportFileName, setStatus,
+  formatByFmt, fitTableHeight, secName,
 } from './app/helpers';
+import {
+  API_MODE, feedBase, fetchJson, BASIS_BADGES, SearchTerm, parseSearchTerms, loadCompounders, withBusy, renderBusy, loadCatalog, stockRaw, selectedKeys, loadMeta,
+  fetchPage, ensureHistory, loadNextHistoryPage, maybeLoadMoreRows, renderStaticLoadSentinel,
+} from './app/feed';
+import {
+  SCORING_TEXT_KEYS, GUIDE_SECTIONS, screener, scr, renderScreener, presetBadgesHtml, passedPresets, optionHtml, applyPeers, takenIds, persistOwn, effectivePreset,
+  rebuildStore, screenerUniverse, gridLabel, gridTipKey, scoringRowOf, scoringTexts, scoringText, scoringSortArray, scoreBadgeHtml, scoringCellsHtml, loadScoresSnapshot,
+  BUY_WORDS, BUY_DEF_NAME, BUY_DEF_ICON, buyLabel, buyResultOf, buyClass, buyInt,
+} from './app/screener';
+import {
+  StockRef, getActiveStock, isCatalogTab, catalogQuery, hiddenExchangesSig, hiddenSectorsSig, hiddenColsSig, isStaleId, nonBlacklistedIds, BASE_FILTER_COLUMNS,
+  SCORE_COLUMN_KEYS, MANDATORY_COLUMN, menuColumns, allCatalogColumns, catalogFilterColumns, detectedCatalogType, typeOverrideFor, filterExpressionFor,
+  catalogColumnType, catalogFilterSig, sortIds, catalogBaseline, catalogIds, catalogRowNumber, tabLabel, isDetailTab, detailTabKey, membersSig,
+} from './app/catalog';
+import {
+  persistSelection, persistBlacklist, persistViewFilters, persistColumnFilters, persistColumnTypes, persistSearches, persistSiteState, persistTabSorts, restoreTabSorts,
+  restoreSelectedStocks, renameSavedIds, restoreBlacklist, restoreViewFilters, restoreColumnFilters, restoreSiteState, restoreSearches,
+} from './app/persistence';
 
 /**
  * @file Stocks Application
@@ -100,7 +103,7 @@ import {
 // ---- the calls that go up between the modules (app/late.ts); first, before any of them can run ----
 
 wire({
-
+  applyRestoredTab, render, renderSubtitle, prefetchActiveMeta, renderScreener, rebuildStore, reportEmbed, renderTickerPage, syncScreenerToggle,
 });
 
 const THEME_KEY = 'stocks-theme';
@@ -250,859 +253,6 @@ function toCsv(rows: string[][]): string {
       return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
     }).join(','))
     .join('\r\n');
-}
-
-// =========================================================================
-// 4. Feed loading, IndexedDB cache & store build
-// =========================================================================
-
-/**
- * The app lives in the same repository as its data, so the feed is read from
- * ./api/stocks/ (local `bunx serve .` and GitHub Pages alike). ?api=remote
- * reads the published GitHub Pages feed, ?api=local never falls back. In the
- * default mode a missing local feed (for example after `bunx degit`) falls
- * back to GitHub Pages.
- */
-function resolveApiMode(): 'remote' | 'local' | 'auto' {
-  try {
-    const forced = new URLSearchParams(location.search).get('api');
-    if (forced === 'remote' || forced === 'local') return forced;
-  } catch {
-    /* fall through to auto */
-  }
-  return 'auto';
-}
-
-const API_MODE = resolveApiMode();
-
-function feedBase(): string {
-  return API_MODE === 'remote' || app.usingRemote ? REMOTE_BASE : LOCAL_BASE;
-}
-
-async function fetchJson(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<any> {
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  try {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-cache', signal: controller ? controller.signal : undefined });
-    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-    return await response.json();
-  } finally {
-    if (timer !== null) clearTimeout(timer);
-  }
-}
-
-let idbPromise: Promise<any> | null = null;
-
-function openDb(): Promise<any> {
-  if (idbPromise) return idbPromise;
-  idbPromise = new Promise(resolve => {
-    try {
-      if (typeof indexedDB === 'undefined') { resolve(null); return; }
-      const request = indexedDB.open(IDB_NAME, 1);
-      request.onupgradeneeded = () => {
-        try { request.result.createObjectStore(IDB_STORE); } catch { /* already exists */ }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-  return idbPromise;
-}
-
-function idbGet(key: string): Promise<any> {
-  return openDb().then(db => new Promise(resolve => {
-    if (!db) { resolve(null); return; }
-    try {
-      const request = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
-      request.onsuccess = () => resolve(request.result ?? null);
-      request.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  }));
-}
-
-function idbPut(key: string, value: any): Promise<void> {
-  return openDb().then(db => new Promise<void>(resolve => {
-    if (!db) { resolve(); return; }
-    try {
-      const request = db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).put(value, key);
-      request.onsuccess = () => resolve();
-      request.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  }));
-}
-
-/** Cache key: origin + api mode (local and remote data differ). */
-function cacheKey(): string {
-  return `${location.origin}|${API_MODE}`;
-}
-
-/** Fundamentals source class: 1 SEC, 2 SEC with Yahoo gap fill, 3 Yahoo only, NaN none. */
-function classifyBasis(text: unknown): number {
-  const t = String(text ?? '').trim().toLowerCase();
-  if (!t) return NaN;
-  if (t.startsWith('sec edgar xbrl annual 10-k facts with gaps')) return 2;
-  if (t.startsWith('sec edgar')) return 1;
-  if (t.startsWith('yahoo')) return 3;
-  return NaN;
-}
-
-const BASIS_BADGES: Record<string, { label: string; cls: string }> = {
-  '1': { label: 'SEC', cls: 'src-official' },
-  '2': { label: 'SEC+Y', cls: 'src-mixed' },
-  '3': { label: 'Yahoo', cls: 'src-estimate' },
-  none: { label: 'n/a', cls: 'src-none' },
-};
-
-function basisSearchWords(cls: number): string {
-  if (cls === 1) return 'sec edgar xbrl filings';
-  if (cls === 2) return 'sec edgar xbrl filings yahoo mixed';
-  if (cls === 3) return 'yahoo';
-  return '';
-}
-
-// ---- main search syntax: words are ANDed; field:value / field:"two words" restrict a word to one field ----
-
-type SearchTerm = { field: SearchField | ''; value: string; start: number; end: number };
-
-const SEARCH_FIELD_ALIASES: Record<string, SearchField> = {
-  ticker: 'ticker', symbol: 'ticker', name: 'name', company: 'name', exchange: 'exchange',
-  sector: 'sector', industry: 'industry', basis: 'basis', source: 'basis',
-};
-
-/** Splits the search text into terms; unknown prefixes stay part of a plain word, quotes keep spaces together. */
-function parseSearchTerms(text: string): SearchTerm[] {
-  const terms: SearchTerm[] = [];
-  const re = /(?:([A-Za-z]+):)?(?:"([^"]*)"?|(\S+))/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text))) {
-    const alias = match[1] ? SEARCH_FIELD_ALIASES[match[1].toLowerCase()] : undefined;
-    let field: SearchTerm['field'] = alias || '';
-    let value = match[2] !== undefined ? match[2] : (match[3] ?? '');
-    if (match[1] && !alias) { field = ''; value = `${match[1]}:${value}`; }
-    value = value.trim().toLowerCase();
-    if (value) terms.push({ field, value, start: match.index, end: match.index + match[0].length });
-  }
-  return terms;
-}
-
-function buildStore(rows: any[]): Store {
-  const items: any[] = [];
-  const seen = new Set<string>();
-  rows.forEach(row => {
-    if (!row || typeof row.ticker !== 'string' || !row.ticker || seen.has(row.ticker)) return;
-    seen.add(row.ticker);
-    items.push(row);
-  });
-  items.sort((x, y) => collator.compare(x.ticker, y.ticker));
-
-  const n = items.length;
-  const num: Record<string, Float64Array> = {};
-  const newArray = (): Float64Array => new Float64Array(n).fill(NaN);
-  [...NUMERIC_KEYS, 'marketCap', 'price', 'basisCls', ...DATE_KEYS].forEach(key => { num[key] = newArray(); });
-  const text: Record<string, string[]> = {};
-  TEXT_KEYS.forEach(key => { text[key] = new Array(n).fill(''); });
-  const exchangeDict = new Map<string, number>();
-  const sectorDict = new Map<string, number>();
-  const result: Store = {
-    version: ++app.storeVersion,
-    n,
-    raw: items,
-    exchangeId: new Uint8Array(n),
-    exchanges: [],
-    sectorId: new Uint16Array(n),
-    sectors: [],
-    num,
-    text,
-    ticker: new Array(n),
-    name: new Array(n),
-    exchangeText: new Array(n),
-    sectorText: new Array(n),
-    industryText: new Array(n),
-    search: new Array(n),
-    fields: { ticker: new Array(n), name: new Array(n), exchange: new Array(n), sector: new Array(n), industry: new Array(n), basis: new Array(n) },
-    keyIndex: new Map(),
-    rankCache: {},
-    engine: new Array(n),
-  };
-  const mine = feedMineSet(stockCompanies, mineTickers);
-
-  for (let i = 0; i < n; i++) {
-    const row = items[i];
-    const metrics = row.metrics && typeof row.metrics === 'object' ? row.metrics : {};
-    const exchange = String(row.exchange || '');
-    const sector = String(row.sector || '');
-    let eid = exchangeDict.get(exchange);
-    if (eid === undefined) { eid = result.exchanges.length; result.exchanges.push(exchange); exchangeDict.set(exchange, eid); }
-    let sid = sectorDict.get(sector);
-    if (sid === undefined) { sid = result.sectors.length; result.sectors.push(sector); sectorDict.set(sector, sid); }
-    result.exchangeId[i] = eid;
-    result.sectorId[i] = sid;
-    result.ticker[i] = row.ticker;
-    result.name[i] = String(row.name || '');
-    result.exchangeText[i] = exchange;
-    result.sectorText[i] = sector;
-    result.industryText[i] = String(row.industry || '');
-    NUMERIC_KEYS.concat(['marketCap', 'price']).forEach(key => {
-      const value = numberOrNull(metrics[key]);
-      if (value !== null) num[key][i] = value;
-    });
-    if (!Number.isFinite(num.price[i])) { const price = numberOrNull(row.price); if (price !== null) num.price[i] = price; }
-    DATE_KEYS.forEach(key => { num[key][i] = parseDateTs(DATE_COLUMN_VALUE[key](row, metrics)); });
-    TEXT_KEYS.forEach(key => { text[key][i] = textColumnValue(key, row, metrics); });
-    const engineRow = stockRow(row, mine, buyRules);
-    result.engine[i] = engineRow;
-    BUY_METRIC_IDS.forEach(key => {
-      const value = engineRow.metrics[key];
-      if (typeof value === 'boolean' && text[key]) text[key][i] = value ? 'Yes' : 'No';
-      else if (typeof value === 'string' && text[key]) text[key][i] = value;
-      else if (num[key]) { const n = numberOrNull(value); if (n !== null) num[key][i] = n; }
-    });
-    num.basisCls[i] = classifyBasis(row.fundamentalsBasis);
-    const basisWords = basisSearchWords(num.basisCls[i]);
-    result.fields.ticker[i] = String(row.ticker).toLowerCase();
-    result.fields.name[i] = result.name[i].toLowerCase();
-    result.fields.exchange[i] = exchange.toLowerCase();
-    result.fields.sector[i] = sector.toLowerCase();
-    result.fields.industry[i] = result.industryText[i].toLowerCase();
-    result.fields.basis[i] = `${BASIS_BADGES[Number.isFinite(num.basisCls[i]) ? String(num.basisCls[i]) : 'none'].label} ${basisWords}`.toLowerCase();
-    result.search[i] = [row.ticker, row.name, exchange, sector, row.industry, basisWords, row.cik].map(value => String(value ?? '').toLowerCase()).join(' ');
-    result.keyIndex.set(row.ticker, i);
-  }
-  mergeCompounderColumns(result);
-  return result;
-}
-
-/** The compounder measures and criteria of compounders-scores (S-C3) on every row: on the engine row for the presets, in the columns for the table */
-function mergeCompounderColumns(s: Store): void {
-  const rows = compounderRows;
-  if (!rows) return;
-  for (let i = 0; i < s.n; i++) {
-    const merged = mergeCompounders(s.engine[i].metrics, s.ticker[i], rows);
-    if (merged) rows.fields.forEach((key, k) => { const v = merged[k]; if (s.num[key]) s.num[key][i] = v === null ? NaN : v; });
-  }
-}
-
-/** `data`: index.json as served or cached, with or without its empty values (feed-index.ts) */
-function applyIndex(data: any): void {
-  app.generatedAt = data.generatedAt || '';
-  const companies = expandIndex(data).companies;
-  stockCompanies = Array.isArray(companies) ? companies : [];
-  mineTickers = Array.isArray(data.mineTickers) ? data.mineTickers.map(String) : null;
-  rebuildStore();
-}
-
-function onStoreChanged(): void {
-  if (!app.store) return;
-  const active = state.activeKey;
-  if (!active || !state.selected.has(active) || !app.store.keyIndex.has(active)) state.activeKey = selectedKeys()[0] || null;
-  el.searchInput.disabled = false;
-  [el.copyBtn, el.exportCsvBtn, el.exportTxtBtn, el.resetBtn].forEach(button => { button.disabled = false; });
-  applyRestoredTab();
-  render();
-  prefetchActiveMeta();
-  if (tickerPage.ticker) renderTickerPage(); // a #ticker= link opened before the feed arrived
-}
-
-/**
- * The compounder measures of every stock (plan compounder-tools S-C3) from the data repo compounders-scores, read with the loader
- * of the pinned core scores-core: the folder next to the page first (on Pages the same origin), then
- * https://daggerok.github.io/compounders-scores/api/; ?api=local or ?api=remote picks one, as for the feed. Not answering is
- * quiet: the columns stay empty and the compounder presets report the fields as unavailable. Merged into the store once it arrives
- */
-let compounderRows: CompoundersRows | null = null;
-async function loadCompounders(): Promise<void> {
-  try {
-    const here = /^https?:/.test(location.href) ? location.href : undefined;
-    const loaded = await loadDataset(dataBases(COMPOUNDERS_ITEM, apiMode(location.search)), COMPOUNDERS_ITEM, { parts: COMPOUNDERS_PARTS },
-      (url, init) => fetch(url, { ...init, cache: 'no-cache' }), INDEX_TIMEOUT_MS, here);
-    if (!loaded) { console.info('compounders-scores: not available, the compounder columns stay empty'); return; }
-    const asOfPrice = loaded.index.asOf ? loaded.index.asOf.price : null;
-    const price = typeof asOfPrice === 'string' ? asOfPrice : loaded.index.generatedAt;
-    const rows = compoundersRowsOf(joinParts(loaded, COMPOUNDERS_PARTS), field => !!REGISTRY.byId[field], price);
-    if (!rows) return;
-    compounderRows = rows;
-    console.info(`compounders-scores: ${rows.byTicker.size} stocks, ${rows.fields.length} fields, prices of ${price}`);
-    const s = app.store;
-    if (!s) return; // buildStore merges them when the feed arrives
-    // merged into the rows in place (no second stockRow and buy criteria pass over every stock), then a new store version
-    mergeCompounderColumns(s);
-    s.version = ++app.storeVersion;
-    screenUniverse = null;
-    app.viewCache = null;
-    app.baselineCache = null;
-    renderScreener();
-    render();
-  } catch (error) {
-    console.info(`compounders-scores: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-async function readIndex(base: string): Promise<any> {
-  const loaded = await fetchJson(`${base}index.json`, INDEX_TIMEOUT_MS);
-  if (!loaded || !Array.isArray(loaded.companies)) throw new Error('malformed index.json');
-  return loaded;
-}
-
-// ---- busy overlay: spinner over the table while data loads or more rows are mounted ----
-
-let busyCount = 0;
-
-function setBusy(on: boolean, label = '', instant = false): void {
-  busyCount = Math.max(0, busyCount + (on ? 1 : -1));
-  if (on && label) el.busyLabel.textContent = label;
-  if (on && busyCount === 1) el.busyOverlay.classList.toggle('is-instant', instant); // instant: no 150 ms grace period, for work that is known to be slow
-  el.busyOverlay.hidden = busyCount === 0;
-}
-
-/** Shows the spinner, lets it paint, then runs the (synchronous, blocking) work. */
-function withBusy(label: string, work: () => void, instant = false): void {
-  setBusy(true, label, instant);
-  requestAnimationFrame(() => setTimeout(() => {
-    try {
-      work();
-      void el.tableScroll.offsetHeight; // style + layout of the new rows happen now, under the spinner
-    } finally {
-      // hide only after a restored view (rows re-mounted, scrolled) is in place and the frame with the new rows has been produced
-      void Promise.race([viewRestoreDone, delay(RESTORE_WAIT_MS)]).then(() => {
-        void el.tableScroll.offsetHeight;
-        requestAnimationFrame(() => setTimeout(() => setBusy(false), 0));
-      });
-    }
-  }, 0));
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/** A user action that re-renders the whole table: the spinner shows while it runs (and only if it takes longer than a blink). */
-function renderBusy(keepRows = true, after?: () => void): void {
-  withBusy(L('Updating the table…'), () => {
-    render(keepRows);
-    if (after) after();
-  });
-}
-
-/**
- * Inter comes from Google Fonts one weight at a time, the first time text of that weight is laid out. Loaded after the table
- * is shown, each weight re-lays-out every cell ("Fonts changed", thousands of nodes), a pause in the first scroll. Requesting
- * all weights up front, while the spinner is up, moves that cost under the spinner (capped, so a slow font host cannot hold the page).
- */
-function loadFonts(): Promise<unknown> {
-  if (!document.fonts || typeof document.fonts.load !== 'function') return Promise.resolve();
-  const weights = ['300', '400', '500', '600', '700'];
-  const loading = Promise.all(weights.map(weight => document.fonts.load(`${weight} 14px Inter`))).catch(() => undefined);
-  return Promise.race([loading, new Promise(resolve => setTimeout(resolve, FONT_WAIT_MS))]);
-}
-
-/** The glyphs of the catalog outside Latin-1 (Greek, Cyrillic, Latin Extended...): each script is a separate Inter file the browser fetches only when such a glyph is first laid out. */
-function nonLatinText(): string {
-  const chars = new Set<string>();
-  // the column headers carry glyphs such as the Greek delta of the year-over-year columns
-  for (const col of COLS) for (const ch of `${col.group}${col.label}`) if (ch.charCodeAt(0) > 0xff) chars.add(ch);
-  if (app.store) {
-    for (let id = 0; id < app.store.n; id++) {
-      for (const ch of `${app.store.name[id]}${app.store.industryText[id]}${app.store.sectorText[id]}`) if (ch.charCodeAt(0) > 0xff) chars.add(ch);
-    }
-  }
-  return Array.from(chars).join('');
-}
-
-/** Loads the Inter subsets that cover the given text, for the weights the table uses, before the rows are laid out. */
-function loadFontsForText(text: string): Promise<unknown> {
-  if (!text || !document.fonts || typeof document.fonts.load !== 'function') return Promise.resolve();
-  const loading = Promise.all(['400', '500', '600', '700'].map(weight => document.fonts.load(`${weight} 14px Inter`, text))).catch(() => undefined);
-  return Promise.race([loading, new Promise(resolve => setTimeout(resolve, FONT_WAIT_MS))]);
-}
-
-/** Resolves once the browser has produced the next frame. */
-function nextPaint(): Promise<void> {
-  return new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-}
-
-/**
- * Startup: the cached index first (first paint), then the network copy is
- * revalidated; the table is rebuilt only when generatedAt moved.
- */
-async function loadCatalog(): Promise<void> {
-  setBusy(true, L('Loading the stock feed…'));
-  const fontsReady = loadFonts();
-  el.tableBody.innerHTML = `<tr><td colspan="10" class="py-12 text-center text-slate-400 dark:text-slate-500">${escapeHtml(L('Loading the stock catalog…'))}</td></tr>`;
-  const cached = await Promise.race([
-    idbGet(cacheKey()),
-    new Promise<any>(resolve => setTimeout(() => resolve(null), 1500)),
-  ]);
-  const hasCache = Boolean(cached && cached.data && Array.isArray(cached.data.companies));
-  if (hasCache) {
-    app.usingRemote = cached.remote === true;
-    applyIndex(cached.data);
-  }
-  renderLoadProgress();
-
-  try {
-    let data: any = null;
-    if (API_MODE === 'remote') {
-      data = await readIndex(REMOTE_BASE);
-    } else {
-      try {
-        data = await readIndex(LOCAL_BASE);
-        app.usingRemote = false;
-      } catch (localError) {
-        if (API_MODE === 'local') throw localError;
-        data = await readIndex(REMOTE_BASE);
-        app.usingRemote = true;
-      }
-    }
-    if (!(hasCache && cached.data.generatedAt && cached.data.generatedAt === data.generatedAt)) {
-      void idbPut(cacheKey(), { generatedAt: data.generatedAt || null, savedAt: Date.now(), remote: app.usingRemote, data });
-      applyIndex(data);
-    }
-    el.loadWarning.hidden = true;
-  } catch (error) {
-    const message = error instanceof Error ? (error.name === 'AbortError' ? 'timeout' : error.message) : String(error);
-    console.warn(`Stock feed unavailable: ${message}`);
-    el.loadWarning.hidden = false;
-    el.loadWarning.textContent = hasCache ? L('showing cached data') : L('feed unavailable');
-    el.loadWarning.title = message;
-    if (!hasCache) {
-      app.feedFailed = true;
-      state.loading = false;
-      el.tickerCount.textContent = L('Error');
-      el.tableBody.innerHTML = `<tr><td colspan="10" class="py-12 text-center text-rose-500 dark:text-rose-300">${escapeHtml(L('Unable to load the stock feed: {message}. Serve this folder (bunx serve . -p 1234) after running ./scripts/update-data.ts, or open the published site.', { message }))}</td></tr>`;
-    }
-  }
-  state.loading = false;
-  if (!app.store) onStoreChanged();
-  if (tickerPage.ticker && !el.tickerPageNone.hidden) renderTickerPage(); // not in the feed: the page says so once the feed is in
-  reportEmbed();
-  renderLoadProgress();
-  renderSubtitle();
-  await fontsReady; // the rows are laid out once, with the final font metrics
-  await loadFontsForText(nonLatinText());
-  render();
-  await Promise.race([viewRestoreDone, delay(RESTORE_WAIT_MS)]); // the saved scroll position is put back under the spinner, not after it
-  void el.tableScroll.offsetHeight; // layout of the final rows now, under the spinner
-  await nextPaint(); // and the frame that shows them, so the first scroll does not wait for it
-  setBusy(false);
-}
-
-function renderLoadProgress(): void {
-  if (state.loading) el.loadProgress.textContent = `${L('Loading the stock feed…')}${app.store ? ` ${L('{count} stocks from cache', { count: app.store.n.toLocaleString('en-US') })}` : ''}`;
-  else el.loadProgress.textContent = app.usingRemote ? L('remote (github.io)') : '';
-  el.loadProgress.hidden = !el.loadProgress.textContent;
-}
-
-// =========================================================================
-// 5. Lazy per-stock data (meta.json, paginated history)
-// =========================================================================
-
-function stockRaw(key: string): any {
-  if (!app.store) return null;
-  const id = app.store.keyIndex.get(key);
-  return id === undefined ? null : app.store.raw[id];
-}
-
-function selectedKeys(): string[] {
-  if (!app.store) return [];
-  const present = app.store.keyIndex;
-  return Array.from(state.selected).filter(key => present.has(key));
-}
-
-/** meta.json requests are deduplicated while in flight; failed fetches are not cached so they can retry. */
-async function loadMeta(key: string): Promise<any> {
-  if (metaCache.has(key)) return metaCache.get(key);
-  const inflight = metaInFlight.get(key);
-  if (inflight) return inflight;
-  const known = stockRaw(key);
-  if (!known) return null;
-  if (known.dataFile === null) { // no per-stock files published
-    metaCache.set(key, null);
-    return null;
-  }
-  const request = (async () => {
-    try {
-      const meta = await fetchJson(`${feedBase()}companies/${encodeURIComponent(key)}/meta.json`);
-      if (!meta || typeof meta !== 'object') throw new Error('malformed meta.json');
-      metaFailures.delete(key);
-      metaCache.set(key, meta);
-      return meta;
-    } catch (error) {
-      metaFailures.add(key);
-      console.warn(`Failed to load meta.json for ${key}:`, error);
-      return null;
-    }
-  })();
-  metaInFlight.set(key, request.finally(() => metaInFlight.delete(key)));
-  return metaInFlight.get(key);
-}
-
-async function fetchPage(key: string, pagePath: string): Promise<{ headers: string[]; rows: string[][] }> {
-  const path = String(pagePath).replace(/^\.?\//, '');
-  const page = await fetchJson(`${feedBase()}companies/${encodeURIComponent(key)}/${path}`);
-  if (!page || typeof page !== 'object') throw new Error('malformed page');
-  const headers: string[] = Array.isArray(page.headers) ? page.headers : [];
-  const rows: any[] = Array.isArray(page.rows) ? page.rows : [];
-  return { headers, rows: rows.map(row => headers.map(header => String(row[header] ?? ''))) };
-}
-
-/** Loads the first page of the history sheet and prepares lazy appending. */
-async function ensureHistory(key: string, manifest: any): Promise<void> {
-  if (sheetState.has(key) || !manifest || !Array.isArray(manifest.pages) || !manifest.pages.length) return;
-  sheetState.set(key, { headers: [], rows: [], nextPage: 0, manifest, loading: false });
-  await loadNextHistoryPage();
-}
-
-/** blocking: the spinner covers the table while the page loads (the reader is waiting at the end); a prefetch runs without it. */
-async function loadNextHistoryPage(blocking = true): Promise<void> {
-  const key = state.activeKey;
-  if (!key) return;
-  const entry = sheetState.get(key);
-  if (!entry || entry.loading || entry.nextPage >= entry.manifest.pages.length) return;
-  entry.loading = true;
-  renderStaticLoadSentinel();
-  if (blocking) setBusy(true, L('Loading more rows…'));
-  try {
-    const page = await fetchPage(key, entry.manifest.pages[entry.nextPage]);
-    if (!entry.headers.length && page.headers.length) entry.headers = page.headers;
-    for (let i = 0; i < page.rows.length; i++) entry.rows.push(page.rows[i]); // in place: no O(n) copy per page (gridView keys its cache on the row count too)
-    entry.nextPage += 1;
-    if (state.activeKey === key && state.activeTab === 'detail:history') render();
-  } catch (error) {
-    console.error(`Failed to load ${key} history page:`, error);
-  } finally {
-    entry.loading = false;
-    renderStaticLoadSentinel();
-    if (blocking) setBusy(false);
-  }
-}
-
-function maybeLoadMoreRows(): void {
-  if (state.activeTab === 'detail:history') void loadNextHistoryPage();
-}
-
-function renderStaticLoadSentinel(): void {
-  const entry = state.activeTab === 'detail:history' && state.activeKey ? sheetState.get(state.activeKey) : null;
-  if (!entry) {
-    el.staticLoadSentinel.classList.add('hidden');
-    return;
-  }
-  const more = entry.nextPage < entry.manifest.pages.length;
-  el.staticLoadSentinel.classList.toggle('hidden', !more);
-  el.staticLoadStatus.textContent = entry.loading ? L('Loading more rows…') : more ? L('Scroll or click to load more rows…') : '';
-}
-
-// =========================================================================
-// 6. Navigation tabs, filters & catalog view (filter + sort over typed arrays)
-// =========================================================================
-
-type StockRef = { key: string; id: number; ticker: string; name: string; raw: any };
-
-function stockRefById(id: number): StockRef | null {
-  if (!app.store) return null;
-  return { key: app.store.ticker[id], id, ticker: app.store.ticker[id], name: app.store.name[id], raw: app.store.raw[id] };
-}
-
-function getActiveStock(): StockRef | null {
-  const key = state.activeKey;
-  if (!key || !app.store || !state.selected.has(key)) return null;
-  const id = app.store.keyIndex.get(key);
-  return id === undefined ? null : stockRefById(id);
-}
-
-function isCatalogTab(tab: ActiveTab): boolean {
-  return tab === 'All' || tab === 'watchlist';
-}
-
-function catalogQuery(): string {
-  return state.queryByTab[state.activeTab] || '';
-}
-
-function hiddenExchangesSig(): string {
-  return Array.from(state.hiddenExchanges).sort().join(',');
-}
-
-function hiddenSectorsSig(): string {
-  return Array.from(state.hiddenSectors).sort().join(',');
-}
-
-function hiddenColsSig(): string {
-  return Array.from(state.hiddenCols).sort().join(',');
-}
-
-function isStaleId(id: number): boolean {
-  if (!app.store) return true;
-  const ts = app.store.num.perfTs[id];
-  return !(ts >= Date.now() - state.staleDays * DAY_MS); // NaN (unknown date) counts as stale
-}
-
-/** Exchange filter + blacklist only: the scope of the sector counts. */
-function baseIds(): number[] {
-  if (!app.store) return [];
-  const out: number[] = [];
-  for (let i = 0; i < app.store.n; i++) {
-    if (state.hiddenExchanges.has(app.store.exchangeText[i])) continue;
-    if (state.blacklist.has(app.store.ticker[i])) continue;
-    out.push(i);
-  }
-  return out;
-}
-
-function nonBlacklistedIds(): number[] {
-  if (!app.store) return [];
-  const out: number[] = [];
-  for (let i = 0; i < app.store.n; i++) if (!state.blacklist.has(app.store.ticker[i])) out.push(i);
-  return out;
-}
-
-const BASE_FILTER_COLUMNS: CatalogColumn[] = [
-  { key: 'ticker', label: 'Ticker', kind: 'text', fmt: 'text' },
-  { key: 'name', label: 'Company', kind: 'text', fmt: 'text' },
-  { key: 'exchange', label: 'Exchange', kind: 'text', fmt: 'text' },
-  { key: 'sector', label: 'Sector', kind: 'text', fmt: 'text' },
-  { key: 'industry', label: 'Industry', kind: 'text', fmt: 'text' },
-  { key: 'price', label: 'Price', kind: 'num', fmt: 'price' },
-  { key: 'marketCap', label: 'Market Cap', kind: 'num', fmt: 'money' },
-  { key: 'presets', label: 'Presets', kind: 'text', fmt: 'text' },
-  { key: 'archetype', label: 'Archetype', kind: 'text', fmt: 'text' },
-  { key: 'status', label: 'Status', kind: 'text', fmt: 'text' },
-  { key: 'why', label: 'Why', kind: 'text', fmt: 'text' },
-  { key: 'flags', label: 'Flags', kind: 'text', fmt: 'text' },
-];
-
-/** Text columns of the scoring (src/core/scoring): their texts follow the language switch */
-const SCORING_TEXT_KEYS = ['archetype', 'status', 'why', 'flags'];
-const SCORE_COLUMN_KEYS = ['statusScore', 'scoreCheap', 'scoreQuality', 'scoreSafety', 'scoreDividend', 'scoreEntry'];
-
-/** Ticker (and the # and Use cells in front of it) can never be hidden; every other column is optional. */
-const MANDATORY_COLUMN = 'ticker';
-
-/** One row of the Columns menu per column, first to last as in the table; Use and Ticker are listed but locked. */
-function menuColumns(): MenuColumn[] {
-  return [{ key: 'use', label: `${L('Stock')} - ${L('Use')}`, locked: true, group: 'Stock' }]
-    .concat(BASE_FILTER_COLUMNS.map(col => ({ key: col.key, label: `${L('Stock')} - ${baseColLabel(col)}`, locked: col.key === MANDATORY_COLUMN, group: 'Stock' })))
-    .concat(COLS.map(col => ({ key: col.key, label: `${L(col.group)} - ${colLabel(col)}`, locked: false, group: col.group })));
-}
-
-/** Header of a base column in the current language (screener and scoring columns keep their own keys) */
-function baseColLabel(col: CatalogColumn): string {
-  if (col.key === 'presets') return t('screener.badges');
-  if (SCORING_TEXT_KEYS.includes(col.key)) return t(`scoring.col.${col.key}`);
-  return L(col.label);
-}
-
-/** Every catalog column in display order, shown or not: the filters work on all of them. */
-function allCatalogColumns(): CatalogColumn[] {
-  return BASE_FILTER_COLUMNS.map(col => ({ ...col, label: baseColLabel(col) })).concat(COLS.map(col => ({ key: col.key, label: colLabel(col), kind: col.fmt === 'basis' ? 'basis' : col.fmt === 'date' ? 'date' : col.fmt === 'text' ? 'text' : 'num', fmt: col.fmt })));
-}
-
-/** The columns of the catalog table in display order: the fixed ones and the columns checked in the Columns menu. */
-function catalogFilterColumns(): CatalogColumn[] {
-  return allCatalogColumns().filter(col => !state.hiddenCols.has(col.key));
-}
-
-/** Lower-case text of a catalog cell, exactly what the table shows. */
-function catalogCellText(col: CatalogColumn, id: number): string {
-  const s = app.store;
-  if (!s) return '';
-  if (col.key === 'presets') return passedPresets(id).map(p => pick(p.title)).join(' ').toLowerCase();
-  if (SCORING_TEXT_KEYS.includes(col.key)) return scoringText(col.key, id).toLowerCase();
-  if (s.text[col.key]) return (s.text[col.key][id] ? L(s.text[col.key][id]) : '').toLowerCase();
-  if (col.kind === 'text') return col.key === 'ticker' ? s.fields.ticker[id] : col.key === 'name' ? s.fields.name[id] : col.key === 'exchange' ? s.fields.exchange[id] : col.key === 'sector' ? s.fields.sector[id] : s.fields.industry[id];
-  if (col.kind === 'basis') { const cls = s.num.basisCls[id]; return BASIS_BADGES[Number.isFinite(cls) ? String(cls) : 'none'].label.toLowerCase(); }
-  if (col.kind === 'date') return dateColumnText(col.key, s.raw[id]).toLowerCase();
-  const value = s.num[col.key][id];
-  return Number.isFinite(value) ? formatByFmt(col.fmt, value).toLowerCase() : '';
-}
-
-let catalogTypeCache: { version: number; types: Map<string, ColType> } | null = null;
-
-/** Type of a catalog column detected from the texts the table shows. */
-function detectedCatalogType(col: CatalogColumn): ColType {
-  const s = app.store;
-  if (!s) return 'string';
-  if (!catalogTypeCache || catalogTypeCache.version !== s.version) catalogTypeCache = { version: s.version, types: new Map() };
-  const cached = catalogTypeCache.types.get(col.key);
-  if (cached) return cached;
-  const samples: string[] = [];
-  for (let i = 0; i < s.n && samples.length < TYPE_SAMPLE_SIZE; i++) {
-    const text = catalogCellText(col, i);
-    if (!isEmptyCell(text)) samples.push(text);
-  }
-  const type = detectColType(samples);
-  catalogTypeCache.types.set(col.key, type);
-  return type;
-}
-
-function typeOverrideFor(scope: string, key: string): ColType | undefined {
-  const map = state.typeOverrides[scope];
-  return map ? map[key] : undefined;
-}
-
-function filterExpressionFor(scope: string, key: string): string {
-  const map = state.filters[scope];
-  return map && typeof map[key] === 'string' ? map[key] : '';
-}
-
-function catalogColumnType(col: CatalogColumn): ColType {
-  return typeOverrideFor('catalog', col.key) || detectedCatalogType(col);
-}
-
-let catalogFilterCache: { sig: string; list: ActiveFilter[] } | null = null;
-
-function catalogFilterSig(): string {
-  return [app.store ? app.store.version : 0, JSON.stringify(state.filters.catalog || {}), JSON.stringify(state.typeOverrides.catalog || {}), Math.floor(Date.now() / DAY_MS)].join('|');
-}
-
-/** Compiled filters of all catalog columns, also the hidden ones; an expression that does not parse is ignored (the input shows the error). */
-function activeCatalogFilters(): ActiveFilter[] {
-  const sig = catalogFilterSig();
-  if (catalogFilterCache && catalogFilterCache.sig === sig) return catalogFilterCache.list;
-  const list: ActiveFilter[] = [];
-  allCatalogColumns().forEach(col => {
-    const expression = filterExpressionFor('catalog', col.key);
-    if (!expression.trim()) return;
-    const type = catalogColumnType(col);
-    const compiled = compileFilter(expression, type);
-    if (!compiled || !compiled.ok) return;
-    // Settings, "A stock without data in a filter": passes unless the expression itself says what a dash does
-    const passEmpty = buyRules.noData === 'pass' && isCriterion(col.key) && expression.indexOf('?') < 0;
-    list.push({ col, type, test: passEmpty ? (num, text) => Number.isNaN(num) || compiled.test(num, text) : compiled.test });
-  });
-  catalogFilterCache = { sig, list };
-  return list;
-}
-
-/** Ids that pass the top panel (Watchlist, exchanges, sectors, blacklist, hide stale, search): the baseline of the sticky rank. */
-function filterCatalogIds(): number[] {
-  if (!app.store) return [];
-  const s = app.store;
-  const terms = parseSearchTerms(catalogQuery());
-  const watchlist = state.activeTab === 'watchlist';
-  const staleCut = Date.now() - state.staleDays * DAY_MS;
-  const mask = screenMask();
-  const members = membersSet;
-  const out: number[] = [];
-  for (let i = 0; i < s.n; i++) {
-    if (!passesScreener(i, mask)) continue; // security type and screener chips
-    if (watchlist && !state.selected.has(s.ticker[i])) continue;
-    if (state.hiddenExchanges.has(s.exchangeText[i])) continue;
-    if (state.blacklist.has(s.ticker[i])) continue;
-    if (state.hiddenSectors.has(s.sectorText[i])) continue;
-    if (members && !members.has(s.ticker[i])) continue;
-    if (state.hideStale && !(s.num.perfTs[i] >= staleCut)) continue; // unknown date is stale too
-    if (terms.length) {
-      let ok = true;
-      for (let t = 0; t < terms.length; t++) {
-        const term = terms[t];
-        const text = term.field ? s.fields[term.field][i] : s.search[i];
-        if (!text.includes(term.value)) { ok = false; break; }
-      }
-      if (!ok) continue;
-    }
-    out.push(i);
-  }
-  return out;
-}
-
-function passesCatalogFilters(id: number, columnFilters: ActiveFilter[]): boolean {
-  const s = app.store;
-  if (!s) return false;
-  for (let f = 0; f < columnFilters.length; f++) {
-    const filter = columnFilters[f];
-    const numeric = filter.type !== 'string' && filter.col.kind !== 'text' && filter.col.kind !== 'basis';
-    if (!filter.test(numeric ? s.num[filter.col.key][id] : NaN, filter.type === 'string' ? catalogCellText(filter.col, id) : '')) return false;
-  }
-  return true;
-}
-
-/** Sort key -> Float64Array (numeric columns directly, text columns via cached ranks); NaN sorts last. */
-function sortArrayFor(key: string): Float64Array | null {
-  if (!app.store) return null;
-  const s = app.store;
-  if (SCORE_COLUMN_KEYS.includes(key)) screenerUniverse(); // the score columns are filled by the scoring of the current store
-  if (s.num[key]) return s.num[key];
-  if (key === 'presets') return presetCountArray(); // number of presets passed, moves with every screener edit (never in rankCache)
-  if (SCORING_TEXT_KEYS.includes(key)) return scoringSortArray(key);
-  if (!STRING_SORT_KEYS.includes(key) && !s.text[key]) return null;
-  const cached = s.rankCache[key];
-  if (cached) return cached;
-  const texts = s.text[key] ? s.text[key] : key === 'ticker' ? s.ticker : key === 'name' ? s.name : key === 'exchange' ? s.exchangeText : key === 'sector' ? s.sectorText : s.industryText;
-  const order = Array.from({ length: s.n }, (_, i) => i).sort((a, b) => collator.compare(texts[a], texts[b]) || a - b);
-  const ranks = new Float64Array(s.n).fill(NaN);
-  let rank = -1;
-  let last: string | null = null;
-  for (let k = 0; k < order.length; k++) {
-    const id = order[k];
-    const text = texts[id];
-    if (!text) continue;
-    if (last === null || collator.compare(last, text) !== 0) { rank += 1; last = text; }
-    ranks[id] = rank;
-  }
-  s.rankCache[key] = ranks;
-  return ranks;
-}
-
-/** Null / unavailable values ALWAYS sort last, in both directions. */
-function sortIds(ids: number[], key: string, dir: SortDirection): number[] {
-  const array = key === 'rank' ? null : sortArrayFor(key);
-  if (!array) return ids;
-  const direction = dir === 'asc' ? 1 : -1;
-  return ids.slice().sort((a, b) => {
-    const x = array[a];
-    const y = array[b];
-    const xn = x !== x;
-    const yn = y !== y;
-    if (xn || yn) return xn && yn ? a - b : xn ? 1 : -1;
-    if (x === y) return a - b;
-    return (x < y ? -1 : 1) * direction;
-  });
-}
-
-/**
- * Sorted baseline of the sticky rank (top panel applied, column filters not), memoized as ONE entry:
- * rank[id] = 1-based position of the stock in it (0 = not in the baseline).
- */
-function catalogBaseline(): { ids: number[]; rank: Int32Array } {
-  const s = app.store;
-  if (!s) return { ids: [], rank: new Int32Array(0) };
-  const sig = [
-    s.version, state.activeTab, hiddenExchangesSig(), hiddenSectorsSig(), app.blacklistVersion, catalogQuery(),
-    state.hideStale ? state.staleDays : 'off', state.sortKey, state.sortDir,
-    state.activeTab === 'watchlist' ? Array.from(state.selected).sort().join(',') : '',
-    state.hideStale ? Math.floor(Date.now() / DAY_MS) : '',
-    screener.sig(), scr.type,
-    membersSig(),
-  ].join('|');
-  if (app.baselineCache && app.baselineCache.sig === sig) return app.baselineCache;
-  const ids = sortIds(filterCatalogIds(), state.sortKey, state.sortDir);
-  const rank = new Int32Array(s.n);
-  for (let i = 0; i < ids.length; i++) rank[ids[i]] = i + 1;
-  app.baselineCache = { sig, ids, rank };
-  return app.baselineCache;
-}
-
-/** Filtered + sorted catalog ids: the column filters only drop ids from the sorted baseline (order kept, no re-sort). */
-function catalogIds(): number[] {
-  if (!app.store) return [];
-  const base = catalogBaseline();
-  const sig = `${app.baselineCache ? app.baselineCache.sig : ''}|${catalogFilterSig()}`;
-  if (app.viewCache && app.viewCache.sig === sig) return app.viewCache.ids;
-  const columnFilters = activeCatalogFilters();
-  const ids = columnFilters.length ? base.ids.filter(id => passesCatalogFilters(id, columnFilters)) : base.ids;
-  app.viewCache = { sig, ids };
-  return ids;
-}
-
-/** Number shown in the # column: the sticky rank (of the baseline catalogIds() just used), or the row number of the shown rows. */
-function catalogRowNumber(id: number, index: number): number {
-  return state.stickyRank && app.baselineCache ? app.baselineCache.rank[id] : index + 1;
 }
 
 function getTabs(): TabInfo[] {
@@ -1262,24 +412,6 @@ function applySortForTab(tab: ActiveTab): void {
 function rememberSortForCurrentTab(): void {
   state.sortByTab[state.activeTab] = { key: state.sortKey, dir: state.sortDir };
   persistTabSorts();
-}
-
-function tabLabel(tab: ActiveTab): string {
-  const match = /^detail:(.+)$/.exec(tab);
-  if (match) {
-    const found = DETAIL_TABS.find(item => item.key === match[1]);
-    return found ? L(found.label) : tab;
-  }
-  return tab === 'watchlist' ? L('Watchlist') : L('All Stocks');
-}
-
-function isDetailTab(tab: ActiveTab): boolean {
-  return /^detail:(overview|fundamentals|dividends|history)$/.test(tab);
-}
-
-function detailTabKey(tab: ActiveTab): string {
-  const match = /^detail:(.+)$/.exec(tab);
-  return match ? match[1] : 'overview';
 }
 
 // ---- filters bar: exchange, sector and column multi-selects, hide stale prices --------
@@ -2101,12 +1233,6 @@ try {
   if (stored && typeof stored === 'object') savedViews = stored;
 } catch { /* unreadable storage: start from the top */ }
 let saveViewTimer: any = 0;
-
-/**
- * Resolves when the saved view of the tab being rendered has been put back (or at once when there is nothing to restore).
- * The loading spinner waits for it: the restore re-mounts rows and scrolls, and without the spinner that was a lag right after it.
- */
-let viewRestoreDone: Promise<void> = Promise.resolve();
 let finishViewRestore: () => void = () => {};
 
 function applySavedView(): void {
@@ -2118,7 +1244,7 @@ function applySavedView(): void {
   const saved = savedViews[tab];
   if (!saved || !Array.isArray(saved.rows)) { settledViewTabs.add(tab); return; }
   restoringViewTabs.add(tab);
-  viewRestoreDone = new Promise<void>(resolve => { finishViewRestore = resolve; });
+  app.viewRestoreDone = new Promise<void>(resolve => { finishViewRestore = resolve; });
   let lastHeight = -1;
   let stable = 0;
   let frames = 0;
@@ -2748,7 +1874,7 @@ function renderClearFilters(): void {
     columns: scope ? activeFilterCount(scope) : 0,
     search: currentQuery(),
     chips: Object.keys(scr.chips).length,
-    members: membersFilter !== null,
+    members: app.membersFilter !== null,
   });
   clearFiltersPill?.update(n, L('Clear Filters'), L('Clear all {n} filters', { n }));
 }
@@ -3360,7 +2486,7 @@ function applyClear(ids: Set<string>): void {
   app.viewCache = null;
   app.baselineCache = null;
   gridBaselineCache = null;
-  catalogFilterCache = null;
+  app.catalogFilterCache = null;
   app.catalogChunkSig = '';
   app.filtersSig = '';
   applySortForTab(state.activeTab);
@@ -3642,159 +2768,6 @@ function exportTxt(): void {
 }
 
 // =========================================================================
-// 12. State persistence (every storage access is wrapped in try/catch)
-// =========================================================================
-
-function persistSelection(): void {
-  lsSet(SELECTED_KEY, JSON.stringify(Array.from(state.selected)));
-  if (state.activeKey) lsSet(ACTIVE_KEY, state.activeKey);
-  else lsRemove(ACTIVE_KEY);
-}
-
-function persistBlacklist(): void {
-  lsSet(BLACKLIST_KEY, JSON.stringify(Array.from(state.blacklist)));
-}
-
-function persistViewFilters(): void {
-  lsSet(VIEW_FILTERS_KEY, JSON.stringify({
-    hiddenExchanges: Array.from(state.hiddenExchanges),
-    hiddenSectors: Array.from(state.hiddenSectors),
-    hiddenCols: Array.from(state.hiddenCols),
-    allShown: true, // saved after every column became shown by default, see restoreViewFilters
-    hideStale: state.hideStale,
-    staleDays: state.staleDays,
-  }));
-}
-
-function cleanFilterMap(source: Record<string, unknown>): Record<string, string> {
-  const clean: Record<string, string> = {};
-  for (const [tab, query] of Object.entries(source)) {
-    if (typeof query === 'string' && query.length > 0) clean[tab] = query;
-  }
-  return clean;
-}
-
-function persistColumnFilters(): void {
-  const clean: Record<string, Record<string, string>> = {};
-  Object.keys(state.filters).forEach(scope => {
-    const map = state.filters[scope] || {};
-    const keys = Object.keys(map).filter(key => typeof map[key] === 'string' && map[key].trim() !== '');
-    if (keys.length) clean[scope] = Object.fromEntries(keys.map(key => [key, map[key]]));
-  });
-  if (Object.keys(clean).length) lsSet(COLUMN_FILTERS_KEY, JSON.stringify(clean));
-  else lsRemove(COLUMN_FILTERS_KEY);
-}
-
-function persistColumnTypes(): void {
-  const clean: Record<string, Record<string, ColType>> = {};
-  Object.keys(state.typeOverrides).forEach(scope => { if (Object.keys(state.typeOverrides[scope] || {}).length) clean[scope] = state.typeOverrides[scope]; });
-  if (Object.keys(clean).length) lsSet(COLUMN_TYPES_KEY, JSON.stringify(clean));
-  else lsRemove(COLUMN_TYPES_KEY);
-}
-
-function persistSearches(): void {
-  const clean = cleanFilterMap(state.queryByTab);
-  if (Object.keys(clean).length > 0) lsSet(FILTERS_KEY, JSON.stringify(clean));
-  else lsRemove(FILTERS_KEY);
-}
-
-function persistSiteState(): void {
-  lsSet(SITE_STATE_KEY, JSON.stringify({ activeTab: state.activeTab }));
-}
-
-function persistTabSorts(): void {
-  lsSet(SORTS_KEY, JSON.stringify(state.sortByTab));
-}
-
-function restoreTabSorts(): void {
-  const saved = lsGetJson(SORTS_KEY, {});
-  const sorts: Record<string, { key: string; dir: SortDirection }> = {};
-  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-    Object.keys(saved).forEach(tab => {
-      const entry = saved[tab];
-      if (entry && typeof entry.key === 'string' && entry.key !== '' && (entry.dir === 'asc' || entry.dir === 'desc')) {
-        sorts[tab] = { key: entry.key, dir: entry.dir };
-      }
-    });
-  }
-  state.sortByTab = sorts;
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.length > 0) : [];
-}
-
-function restoreSelectedStocks(): void {
-  state.selected = new Set(stringList(lsGetJson(SELECTED_KEY, [])));
-  const savedActive = lsGet(ACTIVE_KEY) || '';
-  state.activeKey = savedActive && state.selected.has(savedActive) ? savedActive : (Array.from(state.selected)[0] || null);
-}
-
-/** The buy criteria renamed on 2026-12-27 with their window (10 -> 5 years) keep the user's filters, columns, sort, chips and own presets */
-function renameSavedIds(): void {
-  [VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SORTS_KEY, SIMILAR_KEY, COLUMN_SETS_KEY, SCREENER_KEYS.screener, SCREENER_KEYS.own].forEach(key => {
-    const saved = lsGet(key);
-    const renamed = saved === null ? null : renameBuyIds(saved);
-    if (renamed !== null && renamed !== saved) lsSet(key, renamed);
-  });
-}
-
-function restoreBlacklist(): void {
-  state.blacklist = new Set(stringList(lsGetJson(BLACKLIST_KEY, [])));
-}
-
-function restoreViewFilters(): void {
-  const saved = lsGetJson(VIEW_FILTERS_KEY, {});
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return;
-  if (Array.isArray(saved.hiddenExchanges)) state.hiddenExchanges = new Set(saved.hiddenExchanges.filter((name: unknown) => typeof name === 'string'));
-  if (Array.isArray(saved.hiddenSectors)) state.hiddenSectors = new Set(saved.hiddenSectors.filter((name: unknown) => typeof name === 'string'));
-  if (Array.isArray(saved.hiddenCols)) state.hiddenCols = new Set(saved.hiddenCols.filter((key: unknown) => typeof key === 'string' && menuColumns().some(col => col.key === key && !col.locked)));
-  if (saved.allShown !== true) state.hiddenCols = new Set(withoutOldDefault(Array.from(state.hiddenCols)));
-  state.hideStale = saved.hideStale === true;
-  const days = Number(saved.staleDays);
-  if (Number.isFinite(days) && days >= 1 && days <= 3650) state.staleDays = Math.floor(days);
-}
-
-function restoreColumnFilters(): void {
-  const saved = lsGetJson(COLUMN_FILTERS_KEY, {});
-  const filters: Record<string, Record<string, string>> = {};
-  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-    Object.keys(saved).forEach(scope => {
-      const map = saved[scope];
-      if (!map || typeof map !== 'object' || Array.isArray(map)) return;
-      const clean: Record<string, string> = {};
-      Object.keys(map).forEach(key => { if (typeof map[key] === 'string' && map[key].trim() !== '') clean[key] = map[key]; });
-      if (Object.keys(clean).length) filters[scope] = clean;
-    });
-  }
-  state.filters = filters;
-  const savedTypes = lsGetJson(COLUMN_TYPES_KEY, {});
-  const overrides: Record<string, Record<string, ColType>> = {};
-  if (savedTypes && typeof savedTypes === 'object' && !Array.isArray(savedTypes)) {
-    Object.keys(savedTypes).forEach(scope => {
-      const map = savedTypes[scope];
-      if (!map || typeof map !== 'object' || Array.isArray(map)) return;
-      const clean: Record<string, ColType> = {};
-      Object.keys(map).forEach(key => { if (ALL_COL_TYPES.includes(map[key])) clean[key] = map[key]; });
-      if (Object.keys(clean).length) overrides[scope] = clean;
-    });
-  }
-  state.typeOverrides = overrides;
-  state.showFilters = lsGet(SHOW_FILTERS_KEY) !== 'false';
-  state.stickyRank = lsGet(STICKY_RANK_KEY) === 'true'; // off unless chosen: anything else stored reads as off
-}
-
-function restoreSiteState(): string | null {
-  const saved = lsGetJson(SITE_STATE_KEY, null);
-  return saved && typeof saved === 'object' && typeof saved.activeTab === 'string' && saved.activeTab ? saved.activeTab : null;
-}
-
-function restoreSearches(): void {
-  const saved = lsGetJson(FILTERS_KEY, {});
-  state.queryByTab = saved && typeof saved === 'object' && !Array.isArray(saved) ? cleanFilterMap(saved) : {};
-}
-
-// =========================================================================
 // 13. Bootstrap lifecycle
 // =========================================================================
 
@@ -3972,260 +2945,20 @@ function bindEvents(): void {
   }
 }
 
-// =========================================================================
-// 14. Screener, language switch and guide (plan stages 2 and 4; engine, presets and texts live in src/core)
-// Stocks screens stocks only: ETFs are screened in the ETFs hub over its own brand feeds (owner 2026-11-16, hub plan H4)
-// =========================================================================
-
-const GUIDE_SECTIONS = ['search', 'columns', 'tips', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'company', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
-
-let stockCompanies: any[] = []; // rows of api/stocks/index.json
-let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
-let screenUniverse: { version: number; universe: Universe } | null = null;
-let baseScoringConfig: ScoringConfig | null = null; // src/core/scoring/config.json as dist/scoring.json, null until loaded or when invalid
-let ruleValues: RuleValues = {}; // the user's rules, only what differs from the defaults
-let buyRules = buyConfigOf(ruleValues); // the rules of the buy criteria the rows, the ticker page and the presets use
-let settingsOpen = false;
-let similarConfig: SimilarConfig | null = null; // src/core/similar/config.json as dist/similar.json (owner answer N33), null until loaded or when invalid
-let scoringResult: ScoringResult | null = null; // one entry per store row, rebuilt with the universe
-let scoresSnapshot: ScoresSnapshot | null = null; // api/stocks/scores.json (perf plan stage 2), null when missing or unreadable
-let scoresApplied: { version: number; applied: AppliedScores } | null = null; // the snapshot used for this store version: base preset bits
-let scoresKeyCache: { config: ScoringConfig | null; peers: string; feed: string; key: string } | null = null;
-let scoringRows: any[] = []; // the engine rows the result was computed on (the Why and Flags texts read their metrics)
-let scoringTextCache: { sig: string; texts: Record<string, string[]>; tips: Record<string, string[]>; sorts: Record<string, Float64Array> } | null = null;
-let guideOpen = false;
-
-/**
- * The screener panel (src/core/screener-ui) over the stock rows: no type switch (an old stored ETFs or All choice falls back to
- * stocks), only the base presets that can match a stock, the stocks-screener-* keys, scores.json as the scores provider
- */
-const screener = createScreenerUi({
-  storagePrefix: SCREENER_STORAGE_PREFIX,
-  panelId: 'screener-panel',
-  types: ['stock'],
-  presetFilter: p => p.appliesTo.indexOf('stock') >= 0,
-  presetsUrl: './presets/',
-  ownPresetsUrl: './user-data/presets/',
-  peersUrl: './user-data/peers.json',
-  t, pick, getLocale, escapeHtml, copyText, downloadText,
-  storageGetJson: lsGetJson,
-  storageSet: lsSet,
-  fetchJson: url => fetchJson(url),
-  universe: () => screenerUniverse(),
-  rowsVersion: () => (app.store ? app.store.version : 0),
-  rowCount: () => (app.store ? app.store.n : 0),
-  presetRules: p => presetWithRules(p, buyRules),
-  snapshotResult: (universe, p) => {
-    if (Object.keys(ruleValues).some(id => id.indexOf('s.') !== 0)) return null; // its bits were computed with the default buy rules
-    const s = app.store;
-    const used = scoresApplied && s && scoresApplied.version === s.version ? scoresApplied.applied : null;
-    const pass = used ? used.pass[p.id] : undefined;
-    if (compounderRows && presetReadsAny(p, compounderRows.fields)) return null; // scores.json bits were computed without compounders-scores
-    return pass && used && used.hashes[p.id] === presetHash(p) ? snapshotPresetResult(universe, p, pass) : null;
-  },
-  knownTickers: () => knownStockTickers(),
-  rerender: () => render(),
-  typeChosen: () => { /* one type, no switch */ },
-  statusParts: () => screenerStatusParts(),
-  peersChanging: () => { screenUniverse = null; similarCache = null; },
-  peersChanged: () => { if (tickerPage.ticker) renderTickerPage(); },
-  onHide: () => syncScreenerToggle(),
-});
-const scr = screener.scr;
-const renderScreener = screener.render;
-const {
-  screenMask, passedPresets, presetCountArray, presetBadgesHtml, effectivePreset, takenIds, persistOwn, applyPeers, optionHtml,
-} = screener;
-
-/** Stock tickers of the loaded feed (an unknown peer ticker is kept with a warning) */
-function knownStockTickers(): string[] {
-  const s = app.store;
-  if (!s) return [];
-  return s.ticker.slice();
-}
-
-function rebuildStore(): void {
-  app.store = buildStore(stockCompanies);
-  app.viewCache = null;
-  app.baselineCache = null;
-  renderScreener(); // chip counts and the funnel read the new rows (before the table, whose Presets column needs the results)
-  onStoreChanged();
-}
-
-/** The engine's universe over the store rows (same order, so a result index is a store id); rebuilt when the store changes */
-function screenerUniverse(): Universe | null {
-  const s = app.store;
-  if (!s) return null;
-  if (screenUniverse && screenUniverse.version === s.version) return screenUniverse.universe;
-  // Mine: the feed's isMine flags and mineTickers once the updater publishes them; before that the stock feed IS the owner's list
-  const rows = s.engine; // built with the store, with the buy criteria
-  let universe: Universe | null = null;
-  scoringResult = null;
-  scoresApplied = null;
-  scoringRows = rows;
-  const config = app.scoringConfig;
-  if (config) {
-    try {
-      // scores, archetype, status and flags of every row (from scores.json when its key matches, else computed here), then a
-      // universe whose rows carry them as metrics (presets can filter on them)
-      const applied = scoresFromSnapshot(rows, config);
-      const result = applied ? applied.result : computeScoring(createUniverse(rows, { peers: scr.peers }), config);
-      if (applied) scoresApplied = { version: s.version, applied };
-      universe = createUniverse(withScoreMetrics(rows, result), { peers: scr.peers });
-      scoringResult = result;
-      SCORE_IDS.forEach(id => { const column = s.num[SCORE_METRICS[id]]; result.rows.forEach((r, i) => { const v = r.scores[id]; column[i] = v === null ? NaN : v; }); });
-      result.rows.forEach((r, i) => { s.num.statusScore[i] = r.statusScore === null ? NaN : r.statusScore; });
-    } catch (error) {
-      console.warn('Scoring failed:', error instanceof Error ? error.message : error);
-    }
-  }
-  if (!universe) universe = createUniverse(rows, { peers: scr.peers });
-  scoringTextCache = null;
-  screenUniverse = { version: s.version, universe };
-  return screenUniverse.universe;
-}
-
-/** The key of the stock part of scores.json for what the page loaded: config, effective peer groups, index generatedAt and size */
-function stocksKeyNow(config: ScoringConfig): string {
-  const peers = peersKey(scr.peers);
-  const feed = `${app.generatedAt}|${stockCompanies.length}`;
-  const c = scoresKeyCache;
-  if (c && c.config === config && c.peers === peers && c.feed === feed) return c.key;
-  const key = stocksScoresKey(config, scr.peers, { generatedAt: app.generatedAt, companies: stockCompanies.length });
-  scoresKeyCache = { config, peers, feed, key };
-  return key;
-}
-
-/** The scoring of the store rows from scores.json, or null when the file is missing or its key differs (then the page computes it) */
-function scoresFromSnapshot(rows: any[], config: ScoringConfig): AppliedScores | null {
-  const snapshot = scoresSnapshot;
-  if (!snapshot) return null;
-  const stocksKey = stocksKeyNow(config);
-  return applyScoresSnapshot(snapshot, rows, config, stocksKey);
-}
-
-/** The screener chips keep this store id */
-/** The status line of the panel next to SCREENER: how many stocks pass the chosen chips (before the exchange, sector, search and column filters), as in the ETFs hub */
-function screenerStatusParts(): string[] {
-  if (!app.store || !Object.keys(scr.chips).length) return [];
-  const mask = screenMask();
-  if (!mask) return [];
-  let passed = 0;
-  for (let i = 0; i < app.store.n; i++) passed += mask[i] === 1 ? 1 : 0;
-  return [L('{passed} of {total} stocks pass', { passed: passed.toLocaleString('en-US'), total: app.store.n.toLocaleString('en-US') })];
-}
-
-function passesScreener(id: number, mask: Uint8Array | null): boolean {
-  return !!app.store && (!mask || mask[id] === 1);
-}
-
-/** A sheet header (fundamentals, dividends, history) in the current language; "Revenue (EUR)" keeps the currency */
-function gridLabel(label: string): string {
-  const match = /^(.*) \(([A-Z]{3})\)$/.exec(label);
-  return match ? `${L(match[1])} (${match[2]})` : L(label);
-}
-const gridTipKey = (label: string): string => label.replace(/ \([A-Z]{3}\)$/, '');
-
-// ---- scoring columns: five scores, archetype, status, Why and flags (plan stage 5; logic and texts in src/core/scoring) ----
-
-function scoringRowOf(id: number): RowScoring | null {
-  screenerUniverse(); // computes the scoring of the current store
-  return scoringResult && scoringResult.rows[id] ? scoringResult.rows[id] : null;
-}
-
-/** Texts, tooltips and sort keys of the scoring text columns for every row, cached per store and language */
-function scoringTexts(): { texts: Record<string, string[]>; tips: Record<string, string[]>; sorts: Record<string, Float64Array> } {
-  screenerUniverse();
-  const s = app.store;
-  const config = app.scoringConfig;
-  const result = scoringResult;
-  const locale = getLocale();
-  const sig = `${s ? s.version : 0}|${locale}|${result ? 1 : 0}`;
-  if (scoringTextCache && scoringTextCache.sig === sig) return scoringTextCache;
-  const n = s ? s.n : 0;
-  const texts: Record<string, string[]> = { archetype: [], status: [], why: [], flags: [] };
-  const tips: Record<string, string[]> = { why: [], flags: [], statusScore: [] };
-  const sorts: Record<string, Float64Array> = {};
-  SCORING_TEXT_KEYS.forEach(key => { sorts[key] = new Float64Array(n).fill(NaN); });
-  const archetypes = config ? Object.keys(config.archetypes) : [];
-  for (let i = 0; i < n; i++) {
-    const r = result ? result.rows[i] : null;
-    const row = scoringRows[i];
-    if (!config || !r || !row) { SCORING_TEXT_KEYS.forEach(key => { texts[key][i] = ''; }); tips.why[i] = ''; tips.flags[i] = ''; tips.statusScore[i] = ''; continue; }
-    texts.archetype[i] = archetypeText(config, r.archetype, locale);
-    texts.status[i] = statusText(r.status, locale);
-    texts.why[i] = whyText(config, r, row, locale);
-    const flags = flagTexts(config, r, row, locale);
-    texts.flags[i] = flags.map(f => f.title).join(', ');
-    tips.why[i] = texts.why[i].split('; ').join('\n');
-    tips.flags[i] = flags.map(f => f.detail).join('\n');
-    tips.statusScore[i] = totalScoreText(config, r, row, locale); // the sum behind the Total score cell
-    sorts.archetype[i] = archetypes.indexOf(r.archetype);
-    sorts.status[i] = r.status === 'buy' ? 0 : r.status === 'watch' ? 1 : r.status === 'rejected' ? 2 : NaN;
-    sorts.why[i] = r.statusScore === null ? NaN : r.statusScore;
-    sorts.flags[i] = row.type === 'stock' ? r.flags.length : NaN;
-  }
-  scoringTextCache = { sig, texts, tips, sorts };
-  return scoringTextCache;
-}
-
-function scoringText(key: string, id: number): string {
-  const list = scoringTexts().texts[key];
-  return list && list[id] ? list[id] : '';
-}
-
-function scoringSortArray(key: string): Float64Array {
-  return scoringTexts().sorts[key];
-}
-
-/** A score 0-100 colored by the thresholds of the config: green from colors.good, red below colors.bad */
-function scoreBadgeHtml(key: string, id: number): string {
-  const value = app.store && app.store.num[key] ? app.store.num[key][id] : NaN;
-  if (!Number.isFinite(value)) return DASH;
-  const tip = scoreTipText(key, value, key === 'statusScore' ? scoringTexts().tips.statusScore[id] || '' : '');
-  const colors = app.scoringConfig ? app.scoringConfig.colors : { good: 70, bad: 40 };
-  const cls = value >= colors.good ? 'is-good' : value < colors.bad ? 'is-bad' : 'is-mid';
-  return `<span class="scr-score ${cls}" title="${escapeHtml(tip)}">${formatInteger(value)}</span>`;
-}
-
-function scoringCellsHtml(id: number): string {
-  const r = scoringRowOf(id);
-  const cache = scoringTexts();
-  const cell = (key: string, inner: string, cls: string, tip: string) => (state.hiddenCols.has(key) ? '' : `<td class="py-2.5 px-4 ${cls}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${inner || DASH}</td>`);
-  const status = r && r.status ? `<span class="scr-status is-${r.status}">${escapeHtml(cache.texts.status[id])}</span>` : '';
-  return cell('archetype', escapeHtml(cache.texts.archetype[id] || ''), 'text-slate-600 dark:text-slate-300', '')
-    + cell('status', status, 'whitespace-nowrap', '')
-    + cell('why', escapeHtml(cache.texts.why[id] || ''), 'scr-why text-slate-600 dark:text-slate-300', cache.tips.why[id] || '')
-    + cell('flags', escapeHtml(cache.texts.flags[id] || ''), 'scr-flags text-rose-600 dark:text-rose-400', cache.tips.flags[id] || '');
-}
-
-// ---- loading: base presets, own presets and peers are static files next to the page ----
-
-/** scores.json next to index.json (perf plan stage 2); missing, unreadable or stale it is simply not used */
-async function loadScoresSnapshot(): Promise<void> {
-  const read = async (base: string) => parseScoresSnapshot(await fetchJson(`${base}${SCORES_FILE}`, INDEX_TIMEOUT_MS));
-  try {
-    scoresSnapshot = await read(API_MODE === 'remote' ? REMOTE_BASE : LOCAL_BASE);
-  } catch {
-    if (API_MODE !== 'auto') return;
-    try { scoresSnapshot = await read(REMOTE_BASE); } catch { /* the page computes the scores */ }
-  }
-}
-
 /** The scoring config next to the page; an invalid or missing one leaves the scoring columns empty with a warning. `before` (scores.json, peers) is awaited first */
 async function loadScoringConfig(before: Promise<unknown> = Promise.resolve()): Promise<void> {
   try {
     const [config] = await Promise.all([fetchJson(SCORING_CONFIG_URL), before]);
     const problems = validateScoringConfig(config);
     if (problems.length) throw new Error(problems.slice(0, 5).join('; '));
-    baseScoringConfig = config;
-    ruleValues = parseRules(ruleValues, baseScoringConfig);
-    app.scoringConfig = scoringConfigOf(config, ruleValues);
+    app.baseScoringConfig = config;
+    app.ruleValues = parseRules(app.ruleValues, app.baseScoringConfig);
+    app.scoringConfig = scoringConfigOf(config, app.ruleValues);
     renderSettings();
   } catch (error) {
     console.warn(`Scoring config unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }
-  screenUniverse = null;
+  app.screenUniverse = null;
   if (app.store) rebuildStore(); // new store version: the score columns are filled and their types detected again
 }
 
@@ -4235,7 +2968,7 @@ async function loadSimilarConfig(): Promise<void> {
     const config = await fetchJson(SIMILAR_CONFIG_URL);
     const problems = validateSimilarConfig(config);
     if (problems.length) throw new Error(problems.slice(0, 5).join('; '));
-    similarConfig = config;
+    app.similarConfig = config;
   } catch (error) {
     console.warn(`Similar config unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -4245,7 +2978,7 @@ async function loadSimilarConfig(): Promise<void> {
 async function loadScreenerData(): Promise<void> {
   await Promise.all([loadScoringConfig(Promise.all([loadScoresSnapshot(), screener.loadRepoPeers()])), loadSimilarConfig()]);
   await screener.loadPresets();
-  screenUniverse = null;
+  app.screenUniverse = null;
   const message = screener.applyHashPreset();
   screener.changed(message);
   renderSignals(); // preset and flag names of the signals
@@ -4281,7 +3014,6 @@ const tickerLoads = new Set<string>(); // `${ticker} ${kind}` research files in 
 // kept in view (also when the frame above it grows) until the reader scrolls
 const tickerSpy: { tops: Partial<Record<StatementTab, number>>; jump: string; queued: boolean; relayout: boolean } = { tops: {}, jump: '', queued: false, relayout: false };
 const metaTried = new Set<string>(); // tickers whose meta.json the page already asked for (a failed load is not retried in a loop)
-let similarCache: { universe: Universe; ctx: SimilarContext } | null = null;
 let lastSimilar: { ticker: string; metrics: string[]; result: SimilarResult } | null = null;
 
 function restoreSimilar(): void {
@@ -4298,19 +3030,19 @@ function persistSimilar(): void {
 function similarContext(): { universe: Universe; ctx: SimilarContext } | null {
   const universe = screenerUniverse();
   if (!universe) return null;
-  if (!similarCache || similarCache.universe !== universe) similarCache = { universe, ctx: createSimilarContext(universe.rows) };
-  return similarCache;
+  if (!app.similarCache || app.similarCache.universe !== universe) app.similarCache = { universe, ctx: createSimilarContext(universe.rows) };
+  return app.similarCache;
 }
 
 function similarMetrics(): string[] {
   if (tickerPage.group === 'custom') return tickerPage.custom;
-  if (!similarConfig) return [];
-  const group = similarConfig.groups.filter(g => g.id === tickerPage.group)[0] || similarConfig.groups[0];
+  if (!app.similarConfig) return [];
+  const group = app.similarConfig.groups.filter(g => g.id === tickerPage.group)[0] || app.similarConfig.groups[0];
   return group.metrics;
 }
 
 function similarGroupTitle(): { en: string; ru: string } {
-  const group = similarConfig ? similarConfig.groups.filter(g => g.id === tickerPage.group)[0] : undefined;
+  const group = app.similarConfig ? app.similarConfig.groups.filter(g => g.id === tickerPage.group)[0] : undefined;
   return group ? group.title : { en: 'Own set', ru: 'Свой набор' };
 }
 
@@ -4758,7 +3490,7 @@ function closeTickerPage(): void {
 function similarTabHtml(ticker: string, index: number): string {
   const ctx = similarContext();
   if (!ctx) return '';
-  const config = similarConfig;
+  const config = app.similarConfig;
   if (!config) return `<section class="tp-section" data-tp-section="similar"><h3>${escapeHtml(t('similar.title', { ticker }))}</h3><p class="scr-muted">${escapeHtml(t('similar.noConfig'))}</p></section>`;
   if (tickerPage.group !== 'custom' && !config.groups.some(g => g.id === tickerPage.group)) tickerPage.group = config.groups[0].id;
   const metrics = similarMetrics();
@@ -4980,8 +3712,8 @@ function makeFilterFromTicker(): string {
   const universe = screenerUniverse();
   const index = ticker && s ? s.keyIndex.get(ticker) : undefined;
   if (!ticker || !universe || index === undefined) return '';
-  if (!similarConfig) return '';
-  const preset = filterFromX(universe.rows[index], similarMetrics(), { group: tickerPage.group, tolerance: similarConfig.tolerance, groupTitle: similarGroupTitle(), taken: takenIds() });
+  if (!app.similarConfig) return '';
+  const preset = filterFromX(universe.rows[index], similarMetrics(), { group: tickerPage.group, tolerance: app.similarConfig.tolerance, groupTitle: similarGroupTitle(), taken: takenIds() });
   if (!preset) return '';
   scr.browserOwn = scr.browserOwn.concat([preset]);
   persistOwn();
@@ -5130,7 +3862,7 @@ function bindTickerPageEvents(): void {
     const tag = event.target && event.target.tagName;
     if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].indexOf(event.key) >= 0 && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') own();
   });
-  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && tickerPage.ticker && !guideOpen && !closeZoom()) closeTickerPage(); });
+  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && tickerPage.ticker && !app.guideOpen && !closeZoom()) closeTickerPage(); });
 }
 
 // ---- ticker page sections of plan stage 7: overview, statements, long-run charts, peers, DCF ----
@@ -5276,20 +4008,6 @@ const OVERVIEW_KEYS: Array<{ key: string; fmt: CellFormat }> = [
   { key: 'ps', fmt: 'x' }, { key: 'dividendYield', fmt: 'pct' }, { key: 'roic', fmt: 'pct' }, { key: 'grossMargin', fmt: 'pct' }, { key: 'netMargin', fmt: 'pct' },
   { key: 'fcfMargin', fmt: 'pct' }, { key: 'revenueGrowth3y', fmt: 'pct' }, { key: 'epsGrowth3y', fmt: 'pct' }, { key: 'debtToEquity', fmt: 'x' }, { key: 'pctFromAth', fmt: 'pct' },
 ];
-
-/** The words of an integer or a group average, as the ticker page and the registry say them */
-const BUY_WORDS: Record<string, string> = { great: 'Great', good: 'Good', 'so-so': 'So-so', weak: 'Weak', bad: 'Bad' };
-const BUY_DEF_NAME: Record<string, { en: string; ru: string }> = Object.fromEntries(STOCK_DEFS.map(d => [d.id, d.name]));
-const BUY_DEF_ICON: Record<string, string> = Object.fromEntries(STOCK_DEFS.map(d => [d.id, d.icon ?? '']));
-/** "icon name" of a criterion in the chosen language */
-const buyLabel = (id: string): string => `${BUY_DEF_ICON[id]} ${pick(BUY_DEF_NAME[id])}`;
-/** The scoring of one raw feed row (a ticker page, a red flags cell) */
-function buyResultOf(raw: any) {
-  const metrics = raw.metrics && typeof raw.metrics === 'object' ? raw.metrics : {};
-  return scoreStockRow(normalizeTicker(raw.ticker), typeof raw.sector === 'string' ? raw.sector : null, typeof raw.industry === 'string' ? raw.industry : null, metrics, buyRules);
-}
-const buyClass = (v: number): string => (v > 0 ? 'tp-good' : v < 0 ? 'tp-bad' : '');
-const buyInt = (v: number): string => (v > 0 ? `+${v}` : String(v));
 
 /** The card "Buy criteria" under Scores: stops on top in red, then the groups with their sums and every criterion as an integer, a color and a why line */
 function buyCriteriaHtml(raw: any): string {
@@ -5618,11 +4336,9 @@ function bindSignalsEvents(): void {
     renderSignals();
   });
   // registered before the ticker page's handler: Esc closes the ticker page first, then the Signals view
-  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && signalsView.open && !tickerPage.ticker && !guideOpen) setSignalsOpen(false); });
+  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && signalsView.open && !tickerPage.ticker && !app.guideOpen) setSignalsOpen(false); });
 }
 const SECTORS_LOOKBACKS_PLACEHOLDER = ['1Q', '1Y', '2Y', '3Y', '5Y', '10Y']; // chips shown before the document is loaded; afterwards doc.config.lookbacks
-let membersFilter: MembersFilter | null = null; // { group, colsBefore }: the group the table is narrowed to and the hidden columns from before it
-let membersSet: Set<string> | null = null;      // tickers of that group once sectors.json is loaded; null = the filter does not narrow anything
 
 // number formats of the page
 function secPe(v: number | null | undefined): string { return v == null ? DASH : v.toFixed(1); }
@@ -6222,37 +4938,32 @@ ${h.hidden > 0 ? `<p class="scr-muted" id="sec-zoom-hidden">${escapeHtml(t('sect
 ${annual ? `<p class="scr-muted" id="sec-zoom-annual">${escapeHtml(t('sectors.zoom.annual'))}</p>` : ''}`;
 }
 
-// members filter of the table
-function membersSig(): string {
-  return membersFilter && membersSet ? membersFilter.group + ':' + Array.from(membersSet).sort().join(',') : '';
-}
-
 function membersPreset(): string[] {
   return presetHidden(menuColumns().map(col => col.key), menuColumns().filter(col => col.locked).map(col => col.key));
 }
 
 function restoreMembersFilter(): void {
-  membersFilter = parseMembersFilter(lsGetJson(MEMBERS_FILTER_KEY, null));
-  if (membersFilter && (lsGetJson(VIEW_FILTERS_KEY, {}) || {}).allShown !== true) membersFilter = { ...membersFilter, colsBefore: withoutOldDefault(membersFilter.colsBefore) };
+  app.membersFilter = parseMembersFilter(lsGetJson(MEMBERS_FILTER_KEY, null));
+  if (app.membersFilter && (lsGetJson(VIEW_FILTERS_KEY, {}) || {}).allShown !== true) app.membersFilter = { ...app.membersFilter, colsBefore: withoutOldDefault(app.membersFilter.colsBefore) };
   renderMembersChip();
 }
 
 function renderMembersChip(): void {
-  el.membersChip.hidden = !membersFilter;
-  if (!membersFilter) return;
+  el.membersChip.hidden = !app.membersFilter;
+  if (!app.membersFilter) return;
   const doc = sectorsView.doc;
-  const name = doc && (doc.sectors[membersFilter.group] || doc.indexes[membersFilter.group]) ? secName(doc, membersFilter.group) : membersFilter.group;
+  const name = doc && (doc.sectors[app.membersFilter.group] || doc.indexes[app.membersFilter.group]) ? secName(doc, app.membersFilter.group) : app.membersFilter.group;
   el.membersChipName.textContent = name;
-  el.membersChip.classList.toggle('is-off', !membersSet && ['missing', 'failed', 'unknown', 'ready'].indexOf(sectorsView.status) >= 0);
-  const tip = membersSet ? t('members.tip', { name, count: membersSet.size }) : t('members.off.tip');
+  el.membersChip.classList.toggle('is-off', !app.membersSet && ['missing', 'failed', 'unknown', 'ready'].indexOf(sectorsView.status) >= 0);
+  const tip = app.membersSet ? t('members.tip', { name, count: app.membersSet.size }) : t('members.off.tip');
   el.membersChip.title = tip;
   el.membersChip.setAttribute('aria-label', tip);
 }
 
 function syncMembersFilter(): void {
   const before = membersSig();
-  const tickers = membersFilter ? membersTickers(sectorsView.doc, membersFilter.group) : null;
-  membersSet = tickers ? new Set(tickers) : null;
+  const tickers = app.membersFilter ? membersTickers(sectorsView.doc, app.membersFilter.group) : null;
+  app.membersSet = tickers ? new Set(tickers) : null;
   renderMembersChip();
   if (membersSig() !== before) renderBusy();
 }
@@ -6260,9 +4971,9 @@ function syncMembersFilter(): void {
 function openMembersInTable(id: string): void {
   const tickers = membersTickers(sectorsView.doc, id);
   if (!tickers) return;
-  const before = membersFilter ? membersFilter.colsBefore : Array.from(state.hiddenCols);
-  membersFilter = { group: id, colsBefore: before };
-  lsSet(MEMBERS_FILTER_KEY, JSON.stringify(membersFilter));
+  const before = app.membersFilter ? app.membersFilter.colsBefore : Array.from(state.hiddenCols);
+  app.membersFilter = { group: id, colsBefore: before };
+  lsSet(MEMBERS_FILTER_KEY, JSON.stringify(app.membersFilter));
   state.hiddenCols = new Set(membersPreset());
   persistViewFilters();
   if (state.activeTab !== 'All') { saveActiveTabQuery(); state.activeTab = 'All'; applySortForTab('All'); persistSiteState(); }
@@ -6273,18 +4984,18 @@ function openMembersInTable(id: string): void {
 }
 
 function clearMembersFilter(): void {
-  if (!membersFilter) return;
+  if (!app.membersFilter) return;
   dropMembersFilter();
   renderBusy();
 }
 
 /** Takes the Members filter out without a render */
 function dropMembersFilter(): void {
-  if (!membersFilter) return;
+  if (!app.membersFilter) return;
   const valid = new Set(menuColumns().filter(col => !col.locked).map(col => col.key));
-  state.hiddenCols = new Set(columnsAfterClose(Array.from(state.hiddenCols), membersPreset(), membersFilter.colsBefore).filter(key => valid.has(key)));
-  membersFilter = null;
-  membersSet = null;
+  state.hiddenCols = new Set(columnsAfterClose(Array.from(state.hiddenCols), membersPreset(), app.membersFilter.colsBefore).filter(key => valid.has(key)));
+  app.membersFilter = null;
+  app.membersSet = null;
   lsRemove(MEMBERS_FILTER_KEY);
   persistViewFilters();
   renderMembersChip();
@@ -6351,7 +5062,7 @@ function bindSectorsEvents(): void {
   el.sectorsZoom.addEventListener('click', onSectorsClick);
   // registered before the ticker page's handler: Esc closes the ticker page first, then the chart, then the page
   document.addEventListener('keydown', (event: any) => {
-    if (event.key !== 'Escape' || guideOpen || tickerPage.ticker) return;
+    if (event.key !== 'Escape' || app.guideOpen || tickerPage.ticker) return;
     if (sectorsView.colorPop) setSectorsColorPop(null);
     else if (sectorsView.zoom) setSectorsZoom(null);
     else if (sectorsView.open) setSectorsOpen(false);
@@ -6394,7 +5105,7 @@ function applyLanguage(): void {
 function switchLanguage(locale: string): void {
   setLocale(locale);
   screener.languageChanged();
-  catalogTypeCache = null; // the shown texts of the text columns changed
+  app.catalogTypeCache = null; // the shown texts of the text columns changed
   applyLanguage();
   renderScreener();
   syncScreenerToggle();
@@ -6429,34 +5140,34 @@ const ruleTools = { pick, L, escapeHtml };
 
 /** Reads the saved rules; the scores part is checked again once its config is loaded */
 function restoreRules(): void {
-  ruleValues = parseRules(lsGetJson(SCORE_SETTINGS_KEY, {}), null);
-  buyRules = buyConfigOf(ruleValues);
-  labelRules(buyRules);
+  app.ruleValues = parseRules(lsGetJson(SCORE_SETTINGS_KEY, {}), null);
+  app.buyRules = buyConfigOf(app.ruleValues);
+  labelRules(app.buyRules);
 }
 
 /** New rules: saved, then every row, score, preset, count and the open ticker page are computed again; the table and the window keep their place */
 function setRules(next: RuleValues): void {
-  if (JSON.stringify(next) === JSON.stringify(ruleValues)) return;
-  ruleValues = next;
+  if (JSON.stringify(next) === JSON.stringify(app.ruleValues)) return;
+  app.ruleValues = next;
   if (Object.keys(next).length) lsSet(SCORE_SETTINGS_KEY, JSON.stringify(next));
   else lsRemove(SCORE_SETTINGS_KEY);
-  buyRules = buyConfigOf(next);
-  labelRules(buyRules);
-  if (baseScoringConfig) app.scoringConfig = scoringConfigOf(baseScoringConfig, next);
-  if (settingsOpen) syncSettings(el.settingsBody, ruleBlocks(baseScoringConfig), ruleValues);
+  app.buyRules = buyConfigOf(next);
+  labelRules(app.buyRules);
+  if (app.baseScoringConfig) app.scoringConfig = scoringConfigOf(app.baseScoringConfig, next);
+  if (app.settingsOpen) syncSettings(el.settingsBody, ruleBlocks(app.baseScoringConfig), app.ruleValues);
   screener.rulesChanged();
-  screenUniverse = null;
+  app.screenUniverse = null;
   if (app.store) rebuildStore();
   renderGuide();
 }
 
 function renderSettings(): void {
-  el.settingsPanel.hidden = !settingsOpen;
-  if (settingsOpen) el.settingsBody.innerHTML = settingsHtml(ruleBlocks(baseScoringConfig), ruleValues, ruleTools);
+  el.settingsPanel.hidden = !app.settingsOpen;
+  if (app.settingsOpen) el.settingsBody.innerHTML = settingsHtml(ruleBlocks(app.baseScoringConfig), app.ruleValues, ruleTools);
 }
 
 function setSettingsOpen(open: boolean): void {
-  settingsOpen = open;
+  app.settingsOpen = open;
   el.settingsBtn.setAttribute('aria-expanded', String(open));
   renderSettings();
   if (open) el.settingsClose.focus({ preventScroll: true });
@@ -6464,33 +5175,33 @@ function setSettingsOpen(open: boolean): void {
 }
 
 function bindSettingsEvents(): void {
-  el.settingsBtn.addEventListener('click', () => setSettingsOpen(!settingsOpen));
+  el.settingsBtn.addEventListener('click', () => setSettingsOpen(!app.settingsOpen));
   el.settingsClose.addEventListener('click', () => setSettingsOpen(false));
   el.settingsPanel.addEventListener('click', (event: any) => { if (event.target === el.settingsPanel) setSettingsOpen(false); });
-  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && settingsOpen) setSettingsOpen(false); });
+  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && app.settingsOpen) setSettingsOpen(false); });
   el.settingsBody.addEventListener('change', (event: any) => {
-    const blocks = ruleBlocks(baseScoringConfig);
+    const blocks = ruleBlocks(app.baseScoringConfig);
     const id = event.target.dataset ? event.target.dataset.rule : undefined;
     const field = blocks.reduce((all: RuleField[], b) => all.concat(blockFields(b)), []).filter(f => f.id === id)[0];
     if (!field) return;
-    const next = withRule(ruleValues, baseScoringConfig, field.id, readRule(field, event.target));
+    const next = withRule(app.ruleValues, app.baseScoringConfig, field.id, readRule(field, event.target));
     syncSettings(el.settingsBody, blocks, next); // an unreadable number goes back to the saved one
     setTimeout(() => setRules(next), 0); // the window shows the change before the rows are computed again
   });
   el.settingsBody.addEventListener('click', (event: any) => {
     const button = event.target && typeof event.target.closest === 'function' ? event.target.closest('[data-rule-reset]') : null;
-    const block = button ? ruleBlocks(baseScoringConfig).filter(b => b.id === button.dataset.ruleReset)[0] : undefined;
-    if (block) setRules(withoutBlock(ruleValues, block));
+    const block = button ? ruleBlocks(app.baseScoringConfig).filter(b => b.id === button.dataset.ruleReset)[0] : undefined;
+    if (block) setRules(withoutBlock(app.ruleValues, block));
   });
 }
 
 function renderGuide(): void {
-  el.guidePanel.hidden = !guideOpen;
-  if (!guideOpen) return;
+  el.guidePanel.hidden = !app.guideOpen;
+  if (!app.guideOpen) return;
   const query = String(el.guideSearch.value || '').trim().toLowerCase();
   const hit = (text: string) => !query || text.toLowerCase().includes(query);
   const sections = GUIDE_SECTIONS.filter(key => hit(`${t(`guide.s.${key}.title`)} ${t(`guide.s.${key}.body`)}`))
-    .map(key => `<section class="guide-section" data-section="${key}"><h3>${escapeHtml(t(`guide.s.${key}.title`))}</h3>${paragraphs(t(`guide.s.${key}.body`))}</section>`).join('') + settingsGuideHtml(ruleBlocks(baseScoringConfig), ruleTools, hit);
+    .map(key => `<section class="guide-section" data-section="${key}"><h3>${escapeHtml(t(`guide.s.${key}.title`))}</h3>${paragraphs(t(`guide.s.${key}.body`))}</section>`).join('') + settingsGuideHtml(ruleBlocks(app.baseScoringConfig), ruleTools, hit);
   const groups = groupMetrics(REGISTRY.metrics.filter(m => m.appliesTo.indexOf('stock') >= 0)).map(group => { // stock metrics only: ETFs are in the hub
     const metrics = group.metrics.filter(m => hit([m.id, m.name.en, m.name.ru, pick(m.short), pick(m.guide), m.formula].join(' ')));
     return metrics.length ? `<section class="guide-group" data-group="${group.id}"><h3>${escapeHtml(pick(group.title))} <span class="scr-muted">${metrics.length}</span></h3>${metrics.map(guideMetricHtml).join('')}</section>` : '';
@@ -6501,7 +5212,7 @@ function renderGuide(): void {
 }
 
 function setGuideOpen(open: boolean): void {
-  guideOpen = open;
+  app.guideOpen = open;
   el.guideBtn.setAttribute('aria-expanded', String(open));
   renderGuide();
   if (open) el.guideSearch.focus();
@@ -6514,11 +5225,11 @@ function bindScreenerEvents(): void {
     const button = event.target && typeof event.target.closest === 'function' ? event.target.closest('[data-lang]') : null;
     if (button) switchLanguage(button.dataset.lang);
   });
-  el.guideBtn.addEventListener('click', () => setGuideOpen(!guideOpen));
+  el.guideBtn.addEventListener('click', () => setGuideOpen(!app.guideOpen));
   el.guideClose.addEventListener('click', () => setGuideOpen(false));
   el.guidePanel.addEventListener('click', (event: any) => { if (event.target === el.guidePanel) setGuideOpen(false); });
   el.guideSearch.addEventListener('input', () => renderGuide());
-  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && guideOpen) setGuideOpen(false); });
+  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && app.guideOpen) setGuideOpen(false); });
   window.addEventListener('hashchange', onHashChange);
   bindSettingsEvents();
   bindSignalsEvents();
@@ -6563,12 +5274,12 @@ function init(): void {
   void loadScreenerData();
   void loadCompounders();
   applyHashView();
-  void loadCatalog().then(() => { if (membersFilter) void loadSectors(); }).catch(error => {
+  void loadCatalog().then(() => { if (app.membersFilter) void loadSectors(); }).catch(error => {
     const message = error instanceof Error ? error.message : String(error);
     state.loading = false;
     app.feedFailed = !app.store;
     reportEmbed();
-    busyCount = 0;
+    app.busyCount = 0;
     el.busyOverlay.hidden = true;
     el.tickerCount.textContent = 'Error';
     el.tableBody.innerHTML = `<tr><td colspan="10" class="py-12 text-center text-rose-500 dark:text-rose-300">${escapeHtml(`Unable to load the stock feed: ${message}`)}</td></tr>`;
@@ -7180,8 +5891,8 @@ Object.assign(window, { scoringText, scoringSortArray, sortIds });
 Object.assign(window, { signalsView, setSignalsOpen, renderSignals });
 // sectors page hooks (sector P/E plan step 4, stocks-sectors-uitest.ts)
 Object.assign(window, { sectorsView, setSectorsOpen, setSectorsZoom, renderSectors, openMembersInTable, clearMembersFilter });
-Object.defineProperty(window, 'membersFilter', { get: () => membersFilter });
-Object.defineProperty(window, 'membersSet', { get: () => membersSet });
+Object.defineProperty(window, 'membersFilter', { get: () => app.membersFilter });
+Object.defineProperty(window, 'membersSet', { get: () => app.membersSet });
 Object.defineProperty(window, 'scoringConfig', { get: () => app.scoringConfig });
-Object.defineProperty(window, 'scoringResult', { get: () => scoringResult });
-Object.defineProperty(window, 'scoresApplied', { get: () => scoresApplied }); // scores.json used for this store version (perf plan stage 2)
+Object.defineProperty(window, 'scoringResult', { get: () => app.scoringResult });
+Object.defineProperty(window, 'scoresApplied', { get: () => app.scoresApplied }); // scores.json used for this store version (perf plan stage 2)

@@ -9,7 +9,15 @@
  * Everything else is a plain import
  */
 type Late = {
-
+  applyRestoredTab: () => void;
+  render: (keepRows?: boolean) => void;
+  renderSubtitle: (text?: string) => void;
+  prefetchActiveMeta: () => void;
+  renderScreener: () => void;
+  rebuildStore: () => void;
+  reportEmbed: () => void;
+  renderTickerPage: () => void;
+  syncScreenerToggle: () => void;
 };
 export const late = {} as Late;
 
