@@ -5,8 +5,9 @@
 import { ScreenerRow, Universe, CompoundersRows } from '../core/screener';
 import { ClearFiltersPill } from '../core/clear-filters/pill';
 import { OwnSet } from '../core/columns/sets';
-import { SimilarConfig, SimilarContext } from '../core/similar';
+import { SimilarConfig, SimilarContext, SimilarResult } from '../core/similar';
 import { PricePeriod, StatementsView, TvInterval } from '../core/ticker';
+import { createTvView } from '../core/ticker-page/tv-view';
 import { ScoringConfig, ScoringResult, AppliedScores } from '../core/scoring';
 import { buyConfigOf, RuleValues } from '../core/scoring/buy-settings';
 import { SignalsDoc } from '../core/signals';
@@ -347,7 +348,13 @@ export const app = {
   scoringResult: null as ScoringResult | null, // one entry per store row, rebuilt with the universe
   scoresApplied: null as { version: number; applied: AppliedScores } | null, // the snapshot used for this store version: base preset bits
   guideOpen: false,
+  tvView: null as ReturnType<typeof createTvView> | null,
+  payoutsNear: null as IntersectionObserver | null,
   similarCache: null as { universe: Universe; ctx: SimilarContext } | null,
+  lastSimilar: null as { ticker: string; metrics: string[]; result: SimilarResult } | null,
+
+  /** set by bindEdgePull: the wheel and the touch over the SEC charts frame (its messages) feed the same pull as the page's own */
+  framePull: null as { wheel: (deltaY: number, at: number) => void; touch: (phase: 'start' | 'move' | 'end' | 'cancel', y: number) => void } | null,
   membersFilter: null as MembersFilter | null, // { group, colsBefore }: the group the table is narrowed to and the hidden columns from before it
   membersSet: null as Set<string> | null,      // tickers of that group once sectors.json is loaded; null = the filter does not narrow anything
 };
