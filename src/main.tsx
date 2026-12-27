@@ -2417,13 +2417,14 @@ function applySectorSelection(selected: Set<string>): void {
   renderBusy();
 }
 
-function hideColumns(hidden: string[]): void {
+/** Other columns are shown: one column keeps the place of the table, a set or a group starts it at its first column */
+function hideColumns(hidden: string[], fromStart = true): void {
   state.hiddenCols = new Set(hidden);
   persistViewFilters();
-  renderBusy();
+  renderBusy(true, fromStart ? () => { el.tableScroll.scrollLeft = 0; } : undefined);
 }
 
-const applyColumnSelection = (selected: Set<string>): void => hideColumns(hiddenForSet(menuColumns(), Array.from(selected)));
+const applyColumnSelection = (selected: Set<string>): void => hideColumns(hiddenForSet(menuColumns(), Array.from(selected)), false);
 
 // ---- Columns menu: ready and own sets, switches of whole groups (rules in src/core/columns/sets.ts) ----
 
