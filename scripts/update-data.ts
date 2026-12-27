@@ -270,6 +270,24 @@ export function parseRanges(env: Record<string, string | undefined>, prefix: 'PE
 /** The only valid exchanges, as the SEC table names them. Everything else (OTC, TXSE, foreign) is neither read nor published */
 const VALID_EXCHANGES = ['NASDAQ', 'NYSE', 'CBOE'];
 
+/**
+ * Stocks that no longer trade on these exchanges although the SEC table and Yahoo still say so: never read, never published.
+ * An entry needs a proof (SEC filing and, for OTC, a live OTC quote); delete it if the stock is listed again under this ticker
+ */
+export const REMOVED_STOCKS: Record<string, { why: 'OTC' | 'merged'; now: string; since: string; source: string }> = {
+  BEPC: { why: 'merged', now: 'BEP', since: '2026-12-22', source: 'https://www.sec.gov/Archives/edgar/data/1533232/000110465926140590/tm2632436d1_ex99-17.htm' },
+  BIPC: { why: 'merged', now: 'BIP', since: '2026-11-19', source: 'https://www.sec.gov/Archives/edgar/data/1788348/000117184326007581/exh_991.htm' },
+  // the OTC quotes were read on 2026-12-27
+  CABO: { why: 'OTC', now: 'OTC:CABO', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1632127/000095015726001383/form8-k.htm' },
+  CRIS: { why: 'OTC', now: 'OTC:CRIS', since: '2026-12-22', source: 'https://www.sec.gov/Archives/edgar/data/1108205/000110465926139431/tm2632432d1_8k.htm' },
+  CSTE: { why: 'OTC', now: 'OTC:CSTEQ', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1504379/000117891326005774/exhibit_99-1.htm' },
+  DRMA: { why: 'OTC', now: 'OTC:DRMAQ', since: '2026-12-15', source: 'https://www.sec.gov/Archives/edgar/data/1853816/000149315226055965/form8-k.htm' },
+  INV: { why: 'OTC', now: 'OTC:INVVQ', since: '2026-12-11', source: 'https://www.sec.gov/Archives/edgar/data/2001557/000200155726000214/innv-20261217.htm' },
+  LVWR: { why: 'OTC', now: 'OTC:LVWRQ', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1898795/000087666126001032/xslF25X02/primary_doc.xml' },
+  TRIB: { why: 'OTC', now: 'OTC:TRIBY', since: '2026-12-18', source: 'https://www.sec.gov/Archives/edgar/data/888721/000155485526002498/ex991_1.htm' },
+};
+const isRemovedStock = (ticker: string): boolean => Object.prototype.hasOwnProperty.call(REMOVED_STOCKS, ticker);
+
 export function readConfig(env: Record<string, string | undefined> = process.env): UpdaterConfig {
   const int = (key: string, fallback: number, min: number) => {
     const v = env[key];
@@ -435,6 +453,17 @@ export function parseSecTickers(payload: JsonRecord): Map<string, Listing> {
     if (!result.has(ticker)) result.set(ticker, { ticker, cik: Number(row[iCik]), name: String(row[iName] ?? ticker), exchange: String(row[iExchange]) });
   }
   return result;
+}
+
+/** The companies (CIK) the SEC table has over the counter only: at least one ticker and every one on OTC (a blank exchange is not OTC) */
+export function overTheCounterCiks(payload: JsonRecord): Set<number> {
+  const fields: string[] = payload?.fields ?? [];
+  const [iCik, iExchange] = [fields.indexOf('cik'), fields.indexOf('exchange')];
+  const listed = new Set<number>();
+  const out = new Set<number>();
+  for (const row of payload?.data ?? []) (String(row[iExchange] ?? '').toUpperCase() === 'OTC' ? out : listed).add(Number(row[iCik]));
+  listed.forEach((cik) => out.delete(cik));
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1978,16 +2007,21 @@ async function withoutFrozenTtm(row: JsonRecord): Promise<JsonRecord> {
 const maxOffExchange = (published: number): number => Math.max(10, Math.floor(published * 0.05));
 
 /**
- * The frozen rows (published, not in the SEC table, so no run refreshes them) that Yahoo has over the counter. Most of a run's
- * SEC table missing would make every row a frozen one: then nothing is asked. No answer keeps the row
+ * The frozen rows: published, not in the SEC table, so no run refreshes them. Most of a run's SEC table missing would make every
+ * row a frozen one: then none is returned
  */
-async function overTheCounterFrozen(previous: Map<string, JsonRecord>, table: Map<string, Listing>, config: UpdaterConfig): Promise<string[]> {
-  if (config.tickers || config.skipYahoo) return [];
+function frozenRows(previous: Map<string, JsonRecord>, table: Map<string, Listing>): string[] {
   const frozen = Array.from(previous.keys()).filter((ticker) => !table.has(ticker)).sort();
   if (frozen.length > maxOffExchange(previous.size)) {
     console.warn(`[ exchange  ] WARNING ${frozen.length} of ${previous.size} published stocks are not in the SEC table: it looks truncated, none is checked`);
     return [];
   }
+  return frozen;
+}
+
+/** The frozen rows that Yahoo has over the counter. No answer keeps the row */
+async function overTheCounterFrozen(frozen: string[], config: UpdaterConfig): Promise<string[]> {
+  if (config.skipYahoo) return [];
   const out: string[] = [];
   const queue = frozen.slice();
   const worker = async (): Promise<void> => {
@@ -2765,7 +2799,8 @@ export async function run(controls: Record<string, string | undefined>, options:
   instanceReads = newInstanceReads();
   capexReads = newCapexReads();
 
-  const table = parseSecTickers(await fetchJson(SEC_TICKERS_URL, '[ universe  ] SEC ticker table', config));
+  const secTickers = await fetchJson(SEC_TICKERS_URL, '[ universe  ] SEC ticker table', config);
+  const table = parseSecTickers(secTickers);
   const previous = await readPreviousRows(table);
   const previousIndex = options.signals ? await readJson(indexFile()) : null; // the snapshot the signals compare with
   // scripts/All.txt or All.csv (plan 1.1): the owner's list only sets isMine and mineTickers, it no longer narrows the feed
@@ -2785,6 +2820,7 @@ export async function run(controls: Record<string, string | undefined>, options:
     const listing = table.get(ticker);
     if (!listing) { if (config.tickers && !held.has(ticker)) { failed += 1; failedRows.push(`${ticker} (not in the SEC exchange table)`); console.warn(`[ universe  ] ${ticker}: not found in the SEC exchange table`); } continue; }
     if (!config.exchanges.has(listing.exchange.toUpperCase())) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, listed on ${listing.exchange}`); continue; }
+    if (isRemovedStock(ticker)) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, ${REMOVED_STOCKS[ticker].why} since ${REMOVED_STOCKS[ticker].since} (${REMOVED_STOCKS[ticker].now})`); continue; }
     // an explicit TICKERS list and the owner's watchlist always win over the preferred, warrant, right and unit filter
     if (!config.tickers && !(allowed && allowed.has(ticker)) && !isOperatingTicker(ticker)) continue;
     if (held.has(ticker)) { heldStocks += 1; continue; }
@@ -2825,7 +2861,14 @@ export async function run(controls: Record<string, string | undefined>, options:
 
   // off the valid exchanges -> why; a full run drops these rows below
   const offExchange = new Map<string, string>();
-  for (const ticker of await overTheCounterFrozen(previous, table, config)) offExchange.set(ticker, 'Yahoo OTC');
+  if (!config.tickers) {
+    // the ticker is gone from the SEC table and its company is there over the counter only (often under a new ticker, KPTI -> KPTIQ)
+    const otcCiks = overTheCounterCiks(secTickers);
+    const frozen = frozenRows(previous, table);
+    const byCik = frozen.filter((ticker) => otcCiks.has(Number(previous.get(ticker)?.cik)));
+    for (const ticker of byCik) offExchange.set(ticker, 'SEC OTC by CIK');
+    for (const ticker of await overTheCounterFrozen(frozen.filter((ticker) => byCik.indexOf(ticker) < 0), config)) offExchange.set(ticker, 'Yahoo OTC');
+  }
   for (const ticker of Array.from(previous.keys())) {
     const listing = table.get(ticker);
     if (listing && VALID_EXCHANGES.indexOf(listing.exchange.toUpperCase()) < 0) offExchange.set(ticker, `SEC ${listing.exchange}`);
@@ -2883,6 +2926,11 @@ export async function run(controls: Record<string, string | undefined>, options:
   if (dropped.length > maxOffExchange(previous.size)) {
     console.warn(`[ exchange  ] WARNING ${dropped.length} of ${previous.size} published stocks look off the valid exchanges: a broken source, none is dropped`);
     dropped = [];
+  }
+  // the proven list needs no guard: it does not come from a source that can break
+  if (!config.tickers) {
+    for (const ticker of Object.keys(REMOVED_STOCKS)) if (byTicker.has(ticker)) offExchange.set(ticker, `list: ${REMOVED_STOCKS[ticker].why}`);
+    dropped = dropped.concat(Object.keys(REMOVED_STOCKS).filter((ticker) => byTicker.has(ticker) && dropped.indexOf(ticker) < 0)).sort();
   }
   for (const ticker of dropped) byTicker.delete(ticker);
   const refreshed = new Set(results.map((r) => String(r.ticker)));
@@ -3031,7 +3079,8 @@ run; it never narrows the feed. A run without TICKERS covers every stock on
 EXCHANGES, resuming after the saved rotation cursor.
 
 A full-universe run (no TICKERS) drops a delisted stock from the index: gone from
-the SEC exchange table and no price for 60 days. Its folder stays until
+the SEC exchange table and no price for 60 days. A stock off EXCHANGES (OTC, TXSE)
+or in REMOVED_STOCKS of this script leaves at once. A delisted folder stays until
   ./scripts/update-data.ts --prune
 removes the folders of such stocks (run it by hand about once a quarter).
 
