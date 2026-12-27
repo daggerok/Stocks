@@ -4,6 +4,7 @@
 // ETF brand `funds`) and lists the `metrics` keys that have no registry entry; exit 1 when one is missing. Not a test: it reads live feeds
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { expandIndex } from '../screener/feed-index';
 import { REGISTRY } from '.';
 
 function indexFiles(dir: string): string[] {
@@ -24,7 +25,7 @@ function main(): void {
     if (!found.length) console.log(`[ warn  ] no index.json under ${dir}`);
     found.forEach((file) => {
       files += 1;
-      const doc = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+      const doc = expandIndex(JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>);
       const list = (Array.isArray(doc.companies) ? doc.companies : Array.isArray(doc.funds) ? doc.funds : []) as Array<Record<string, unknown>>;
       list.forEach((row) => {
         rows += 1;

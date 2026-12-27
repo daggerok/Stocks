@@ -42,6 +42,7 @@ import { buildScoresSnapshot, SCORES_FILE, scoresText, type ScoresSnapshot } fro
 import { loadScoringConfig } from '../src/core/scoring/load-config';
 import { buildSectorsDoc, mergeMembership, nyDateTime, parseFundCloses, type Close, type GroupDef, type HoldingRow, type SectorsDoc } from '../src/core/sectors';
 import { loadCompanies, loadMembership, loadSectorsConfig, PROVIDER_FEEDS, siblingClosesSource, siblingHoldingsSource, type ClosesSource, type HoldingsSource } from '../src/core/sectors/load';
+import { expandIndex, slimIndex } from '../src/core/screener/feed-index';
 import { BASE_PRESET_DIR, loadPresets } from '../src/core/screener/load-presets';
 import { mergePeers, parsePeersText } from '../src/core/screener/peers';
 import { feedMineSet, storeRows } from '../src/core/screener/rows';
@@ -1230,6 +1231,9 @@ export function sameHistoryPage(previous: string, value: unknown): boolean {
   } catch { return false; }
 }
 
+/** The text of index.json: slimIndex() of the full rows (no null, no constant value), one company per line. */
+export const slimIndexText = (doc: JsonRecord): string => compactIndexText(slimIndex(doc));
+
 /** One top-level entry per line: the index stays diff-friendly in git without the indentation that is 30% of its bytes. */
 export function compactIndexText(value: unknown): string {
   const doc = value as Record<string, unknown>;
@@ -1301,8 +1305,8 @@ export function takeHeld(dir: string, ref: string, cwd: string = fileURLToPath(n
   const ours = (file: string) => { try { return parse(readFileSync(join(dir, file), 'utf8')); } catch { return null; } };
   const stamps = theirs(HOLD_FILE);
   const held = youngStamps(stamps, now).filter((ticker) => RESTORE_TICKER.test(ticker)).sort();
-  const index = ours('index.json');
-  const published: JsonRecord[] = theirs('index.json')?.companies ?? [];
+  const index = fullIndex(ours('index.json'));
+  const published: JsonRecord[] = fullIndex(theirs('index.json'))?.companies ?? [];
   if (!held.length || !index || !Array.isArray(index.companies)) return [];
   const rows = new Map<string, JsonRecord>(index.companies.map((row: JsonRecord) => [String(row.ticker), row]));
   const taken: string[] = [];
@@ -1325,7 +1329,7 @@ export function takeHeld(dir: string, ref: string, cwd: string = fileURLToPath(n
   } finally { rmSync(tmp, { recursive: true, force: true }); }
   if (!taken.length) return [];
   index.companies = Array.from(rows.values()).sort((a, b) => String(a.ticker).localeCompare(String(b.ticker)));
-  writeFileSync(join(dir, 'index.json'), compactIndexText(index));
+  writeFileSync(join(dir, 'index.json'), slimIndexText(index));
   for (const [file, key, text] of [[RANGES_FILE, 'ranges', rangesText], [CANDLES_FILE, 'candles', candlesText]] as const) {
     const doc = ours(file);
     const entries = theirs(file)?.[key];
@@ -1341,6 +1345,10 @@ export function takeHeld(dir: string, ref: string, cwd: string = fileURLToPath(n
 async function readJson(file: URL): Promise<JsonRecord | null> {
   try { return JSON.parse(await readFile(file, 'utf8')) as JsonRecord; } catch { return null; }
 }
+
+/** index.json with the full rows (expandIndex), whichever form the file has; null when there is none */
+const fullIndex = (doc: JsonRecord | null): JsonRecord | null => (doc ? expandIndex(doc) as JsonRecord : null);
+const readIndexFile = async (): Promise<JsonRecord | null> => fullIndex(await readJson(indexFile()));
 
 /** Version of the feed layout in index.json and every meta.json; the feed only ever gains fields (plan 0, 1.8) */
 export const FEED_SCHEMA_VERSION = 1;
@@ -2111,7 +2119,7 @@ export async function withDividendCuts(row: JsonRecord, readMeta: (ticker: strin
 
 async function readPreviousRows(table: Map<string, Listing>): Promise<Map<string, JsonRecord>> {
   const out = new Map<string, JsonRecord>();
-  for (const row of (await readJson(indexFile()))?.companies ?? []) out.set(String(row.ticker), row);
+  for (const row of (await readIndexFile())?.companies ?? []) out.set(String(row.ticker), row);
   // the index must list every company that has a meta.json, even when an earlier run shrank it, except a delisted one
   const staleBefore = delistedBefore();
   try {
@@ -2712,7 +2720,7 @@ export async function refreshLogos(all: boolean, fresh = false): Promise<LogosRe
  * scores its funds itself, hub plan H4). Every update run and --publish write it; zero diff when nothing moved
  */
 export async function writeScores(options: { also?: URL } = {}): Promise<ScoresSnapshot> {
-  const index = await readJson(indexFile());
+  const index = await readIndexFile();
   if (!index || !Array.isArray(index.companies)) throw new Error(`${fileURLToPath(indexFile())} is missing or has no companies`);
   const root = fileURLToPath(new URL('../', SCRIPTS_DIR));
   // a feed published before the dividend cut fields: filled here too, so the deploy of the new code needs no data run
@@ -2723,7 +2731,7 @@ export async function writeScores(options: { also?: URL } = {}): Promise<ScoresS
     filled ||= index.companies[i] !== row;
   }
   if (filled) {
-    await writeFeedFile(indexFile(), compactIndexText(index));
+    await writeFeedFile(indexFile(), slimIndexText(index));
     if (options.also) await writeFeedFile(new URL('index.json', options.also), await readFile(indexFile(), 'utf8'));
   }
   const presets = loadPresets(BASE_PRESET_DIR).filter((p) => !validatePreset(p).length);
@@ -2968,7 +2976,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   const secTickers = await fetchJson(SEC_TICKERS_URL, '[ universe  ] SEC ticker table', config);
   const table = withMovedTickers(parseSecTickers(secTickers));
   const previous = await readPreviousRows(table);
-  const previousIndex = options.signals ? await readJson(indexFile()) : null; // the snapshot the signals compare with
+  const previousIndex = options.signals ? await readIndexFile() : null; // the snapshot the signals compare with
   // scripts/All.txt or All.csv (plan 1.1): the owner's list only sets isMine and mineTickers, it no longer narrows the feed
   const watchlist = await readWatchlist();
   const allowed = watchlist ? resolveWatchlist(watchlist.tickers, Array.from(table.keys()).concat(Array.from(previous.keys()))) : null;
@@ -3127,7 +3135,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   // every row gets range52w from its own price and 52-week low and high, also the rows this run did not refresh
   const companies = Array.from(byTicker.values()).sort((a, b) => String(a.ticker).localeCompare(String(b.ticker))).map(withMetricKeys).map(withRange52w).map((row) => withIsMine(row, allowed));
   const indexDoc = indexDocument(companies, allowed ? Array.from(allowed).sort() : undefined);
-  await writeIfChanged(indexFile(), indexDoc, compactIndexText);
+  await writeIfChanged(indexFile(), slimIndex(indexDoc), compactIndexText);
   if (dropped.length) await removeStockFiles(dropped);
   // price ranges of nine windows (pattern price-ranges-feed): fresh entries of this run, the published ones of every other stock
   // in the index; a stock that left the index leaves the file
