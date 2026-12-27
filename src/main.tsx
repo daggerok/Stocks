@@ -5,13 +5,8 @@ import { normalizeTicker, Universe, businessType, isNotApplicable, notApplicable
 import { iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
-import {
-  groupStates, hiddenForSet, isSetActive, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup,
-  withoutOldDefault,
-} from './core/columns/sets';
-import { KEYS_ATTR, trackKeys } from './core/focus/keys';
+import { trackKeys } from './core/focus/keys';
 import { oldValuationDate } from './core/metrics/valuation-date';
-import { tipText } from './core/metrics/tips';
 import { focusOpener, holdTableScroll, setupPhoneMenu } from './core/phone-menu/phone-menu';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
@@ -39,33 +34,33 @@ import { blockFields, buyConfigOf, labelRules, parseRules, ruleBlocks, RuleField
 import { readRule, settingsGuideHtml, settingsHtml, syncSettings } from './core/scoring/buy-settings-view';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
-  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, deepestFallAt, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE,
-  parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap, quarterGapOf,
-  Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
+  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, deepestFallAt, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors,
+  historySeries, HistoryPoint, ladderOf, membersTickers, pageModel, PageModel, parseChoices, QuarterGap, quarterGapOf, Row, SECTORS_FILE, SectorsDoc, Split,
+  toggleLookback,
 } from './core/sectors';
 import {
-  ActiveTab, TabInfo, CellFormat, Col, DASH, EMBED, CHART_HOST, SCORE_SETTINGS_KEY, SELECTED_KEY, BLACKLIST_KEY, CLEAR_CHOICES_KEY, ACTIVE_KEY, FILTERS_KEY, SORTS_KEY,
+  TabInfo, CellFormat, Col, DASH, EMBED, CHART_HOST, SCORE_SETTINGS_KEY, SELECTED_KEY, BLACKLIST_KEY, CLEAR_CHOICES_KEY, ACTIVE_KEY, FILTERS_KEY, SORTS_KEY,
   SITE_STATE_KEY, VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SHOW_FILTERS_KEY, STICKY_RANK_KEY, SCREENER_KEYS, SIMILAR_KEY, SECTORS_VIEW_KEY,
   SECTORS_COLORS_KEY, MEMBERS_FILTER_KEY, COLUMN_SETS_KEY, RESEARCH_KEY, TICKER_PAGE_KEY, DCF_KEY, FILTER_DEBOUNCE_MS, SEARCH_DEBOUNCE_MS, REMOTE_BASE, INDEX_TIMEOUT_MS,
-  FETCH_TIMEOUT_MS, CATALOG_WINDOW, CATALOG_MARGIN, CATALOG_STEP, DEFAULT_STALE_DAYS, DETAIL_TABS, NUMERIC_HISTORY_HEADERS, BUY_SIGNED_KEYS, VIEW_KEY,
+  FETCH_TIMEOUT_MS, CATALOG_WINDOW, CATALOG_MARGIN, CATALOG_STEP, DEFAULT_STALE_DAYS, NUMERIC_HISTORY_HEADERS, BUY_SIGNED_KEYS, VIEW_KEY,
 } from './app/constants';
 import {
   ColType, ALL_COL_TYPES, COL_TYPE_LABELS, COL_TYPE_NAMES, COL_TYPE_CLASSES, COL_TYPE_PLACEHOLDERS, COL_TYPE_HELP, parseCellValue, detectColType, compileFilter,
 } from './filter-engine';
 import { COLS, dateColumnText, ASC_FIRST_KEYS, CatalogColumn } from './app/columns';
 import {
-  app, el, state, collator, metaCache, metaInFlight, sheetState, DropdownItem, Dropdown, ViewAnchor, SavedView, settledViewTabs, restoringViewTabs, filterTimers,
-  tickerPage, signalsView, sectorsView,
+  app, el, state, collator, metaCache, metaInFlight, sheetState, ViewAnchor, SavedView, settledViewTabs, restoringViewTabs, filterTimers, tickerPage, signalsView,
+  sectorsView,
 } from './app/state';
 import { wire } from './app/late';
 import {
   lsGet, lsSet, lsRemove, lsGetJson, escapeHtml, numberCell, nanToNull, formatPercent, formatRatio, formatPoints, formatInteger, formatMoney, foreignCurrency,
-  formatPrice, sanitizeTicker, normalizeSearchText, L, colLabel, columnTipText, gridTipText, applyControlTips, copyText, downloadText, exportFileName, setStatus,
-  formatByFmt, fitTableHeight, secName,
+  formatPrice, sanitizeTicker, L, colLabel, columnTipText, gridTipText, applyControlTips, copyText, downloadText, exportFileName, setStatus, formatByFmt, fitTableHeight,
+  secName,
 } from './app/helpers';
 import {
-  API_MODE, feedBase, fetchJson, BASIS_BADGES, SearchTerm, parseSearchTerms, loadCompounders, withBusy, renderBusy, loadCatalog, stockRaw, selectedKeys, loadMeta,
-  fetchPage, ensureHistory, loadNextHistoryPage, maybeLoadMoreRows, renderStaticLoadSentinel,
+  API_MODE, feedBase, fetchJson, BASIS_BADGES, loadCompounders, withBusy, renderBusy, loadCatalog, stockRaw, selectedKeys, loadMeta, fetchPage, ensureHistory,
+  loadNextHistoryPage, maybeLoadMoreRows, renderStaticLoadSentinel,
 } from './app/feed';
 import {
   SCORING_TEXT_KEYS, GUIDE_SECTIONS, screener, scr, renderScreener, presetBadgesHtml, passedPresets, optionHtml, applyPeers, takenIds, persistOwn, effectivePreset,
@@ -75,12 +70,18 @@ import {
 import {
   StockRef, getActiveStock, isCatalogTab, catalogQuery, hiddenExchangesSig, hiddenSectorsSig, hiddenColsSig, isStaleId, nonBlacklistedIds, BASE_FILTER_COLUMNS,
   SCORE_COLUMN_KEYS, MANDATORY_COLUMN, menuColumns, allCatalogColumns, catalogFilterColumns, detectedCatalogType, typeOverrideFor, filterExpressionFor,
-  catalogColumnType, catalogFilterSig, sortIds, catalogBaseline, catalogIds, catalogRowNumber, tabLabel, isDetailTab, detailTabKey, membersSig,
+  catalogColumnType, catalogFilterSig, sortIds, catalogBaseline, catalogIds, catalogRowNumber, tabLabel, isDetailTab, detailTabKey,
 } from './app/catalog';
 import {
-  persistSelection, persistBlacklist, persistViewFilters, persistColumnFilters, persistColumnTypes, persistSearches, persistSiteState, persistTabSorts, restoreTabSorts,
+  persistSelection, persistBlacklist, persistViewFilters, persistColumnFilters, persistColumnTypes, persistSearches, persistSiteState, restoreTabSorts,
   restoreSelectedStocks, renameSavedIds, restoreBlacklist, restoreViewFilters, restoreColumnFilters, restoreSiteState, restoreSearches,
 } from './app/persistence';
+import { currentQuery, setCurrentQuery, saveActiveTabQuery, updateSearchClearBtn, syncSearchInput, filterRows, sortRows, sortHeader, dividendRows } from './app/rows';
+import { ensureValidTab, applyRestoredTab, renderTabs, applySortForTab, rememberSortForCurrentTab } from './app/tabs';
+import { restoreMembersFilter, renderMembersChip, syncMembersFilter, openMembersInTable, clearMembersFilter, dropMembersFilter } from './app/members';
+import { createDropdown } from './app/dropdown';
+import { applyExchangeSelection, applySectorSelection, applyColumnSelection, restoreColumnSets, columnSetsHtml, bindColumnSets, columnItems, renderFilters } from './app/filters';
+import { initTooltips, initSearchSuggest } from './app/tooltips';
 
 /**
  * @file Stocks Application
@@ -103,7 +104,8 @@ import {
 // ---- the calls that go up between the modules (app/late.ts); first, before any of them can run ----
 
 wire({
-  applyRestoredTab, render, renderSubtitle, prefetchActiveMeta, renderScreener, rebuildStore, reportEmbed, renderTickerPage, syncScreenerToggle,
+  applyRestoredTab, renderTabButtons, render, renderSubtitle, prefetchActiveMeta, renderScreener, rebuildStore, reportEmbed, renderTickerPage,
+  setSectorsOpen, setSectorsZoom, syncScreenerToggle, syncSearchPlaceholder, sizeSearchPanel,
 });
 
 const THEME_KEY = 'stocks-theme';
@@ -255,64 +257,6 @@ function toCsv(rows: string[][]): string {
     .join('\r\n');
 }
 
-function getTabs(): TabInfo[] {
-  return [{ id: 'All', label: L('All Stocks'), count: nonBlacklistedIds().length }];
-}
-
-function getSelectedTabs(): TabInfo[] {
-  const tabs: TabInfo[] = [];
-  const activeStock = getActiveStock();
-  if (activeStock) {
-    const hasFiles = activeStock.raw.dataFile !== null; // dataFile null: no per-stock meta.json, only the overview
-    DETAIL_TABS.filter(tab => hasFiles || tab.key === 'overview').forEach(tab => {
-      tabs.push({
-        id: `detail:${tab.key}`,
-        label: tab.key === 'overview' ? `${activeStock.ticker} ${L(tab.label)}` : L(tab.label),
-        count: getDetailCount(tab.key),
-      });
-    });
-  }
-  // The second panel is always shown (no layout jump on the first or last selection): without an active stock its tabs are disabled placeholders.
-  if (!activeStock) DETAIL_TABS.forEach(tab => tabs.push({ id: `detail:${tab.key}`, label: L(tab.label), count: 0, disabled: true }));
-  const picked = selectedKeys().length;
-  tabs.push({ id: 'watchlist', label: L('Watchlist'), count: picked, disabled: picked === 0 });
-  return tabs;
-}
-
-function getAllTabIds(): ActiveTab[] {
-  return [...getTabs(), ...getSelectedTabs()].filter(tab => !tab.disabled).map(tab => tab.id);
-}
-
-function getDetailCount(key: string): number {
-  const activeStock = getActiveStock();
-  if (!activeStock) return 0;
-  const meta = metaCache.get(activeStock.key);
-  if (key === 'fundamentals') return meta && meta.fundamentals && Array.isArray(meta.fundamentals.annual) ? meta.fundamentals.annual.length : 0;
-  if (key === 'dividends') return meta && meta.market ? dividendRows(meta).length : 0;
-  if (key === 'history') return meta && meta.history ? Number(meta.history.totalRows) || 0 : 0;
-  return 0;
-}
-
-function ensureValidTab(): void {
-  if (state.loading && state.selected.size > 0) return; // restored tab waits for the feed
-  if (!getAllTabIds().includes(state.activeTab)) {
-    state.activeTab = 'All';
-    applySortForTab(state.activeTab);
-  }
-}
-
-function applyRestoredTab(): void {
-  if (state.loading && state.selected.size > 0) { syncSearchInput(); return; }
-  if (!getAllTabIds().includes(state.activeTab)) state.activeTab = 'All';
-  applySortForTab(state.activeTab);
-  syncSearchInput();
-}
-
-function renderTabs(): void {
-  renderTabButtons(el.tabsBar, getTabs(), true);
-  renderTabButtons(el.selectedTabsBar, getSelectedTabs(), false);
-}
-
 // ---- ui-std switch: start (ui-std switch-block.tsx, ported by switch.ts) ----
 // Pattern switch-toggle (.claude/docs/patterns/switch-toggle): the All pill holds a switch (input role="switch" class="ui-switch").
 // Some but not all selected -> mixed: the native indeterminate property puts the knob in the middle; a click turns it on (selects all).
@@ -382,750 +326,6 @@ function renderTabButtons(container: any, tabs: TabInfo[], alwaysShow: boolean):
     });
     selectAllToggle.addEventListener('click', (event: any) => event.stopPropagation());
   }
-}
-
-function applyDefaultSortForTab(tab: ActiveTab): void {
-  if (isCatalogTab(tab)) {
-    state.sortKey = 'statusScore'; // the total score, highest first, empty last (owner 2026-11-15; was market cap)
-    state.sortDir = 'desc';
-  } else if (tab === 'detail:overview') {
-    state.sortKey = 'rank';
-    state.sortDir = 'asc';
-  } else {
-    // Fundamentals, Dividends and History show the newest period first.
-    state.sortKey = 'c0';
-    state.sortDir = 'desc';
-  }
-}
-
-function applySortForTab(tab: ActiveTab): void {
-  const remembered = state.sortByTab[tab];
-  // a stored catalog sort on a column that no longer exists falls back to the default
-  if (remembered && (!isCatalogTab(tab) || allCatalogColumns().some(col => col.key === remembered.key))) {
-    state.sortKey = remembered.key;
-    state.sortDir = remembered.dir;
-    return;
-  }
-  applyDefaultSortForTab(tab);
-}
-
-function rememberSortForCurrentTab(): void {
-  state.sortByTab[state.activeTab] = { key: state.sortKey, dir: state.sortDir };
-  persistTabSorts();
-}
-
-// ---- filters bar: exchange, sector and column multi-selects, hide stale prices --------
-
-let exchangeDd: Dropdown | null = null;
-let sectorDd: Dropdown | null = null;
-let columnsDd: Dropdown | null = null;
-let exchangeItems: DropdownItem[] = [];
-let sectorItems: DropdownItem[] = [];
-
-function applyExchangeSelection(selected: Set<string>): void {
-  const known = exchangeItems.map(item => item.id);
-  state.hiddenExchanges = new Set(known.filter(name => !selected.has(name)));
-  persistViewFilters();
-  renderBusy();
-}
-
-function applySectorSelection(selected: Set<string>): void {
-  state.hiddenSectors = new Set(sectorItems.map(item => item.id).filter(name => !selected.has(name)));
-  persistViewFilters();
-  renderBusy();
-}
-
-/** Other columns are shown: one column keeps the place of the table, a set or a group starts it at its first column */
-function hideColumns(hidden: string[], fromStart = true): void {
-  state.hiddenCols = new Set(hidden);
-  persistViewFilters();
-  renderBusy(true, fromStart ? () => { el.tableScroll.scrollLeft = 0; } : undefined);
-}
-
-const applyColumnSelection = (selected: Set<string>): void => hideColumns(hiddenForSet(menuColumns(), Array.from(selected)), false);
-
-// ---- Columns menu: ready and own sets, switches of whole groups (rules in src/core/columns/sets.ts) ----
-
-let ownColumnSets: OwnSet[] = [];
-let setNameDraft: string | null = null; // the typed name while the "save the current one" field is open
-
-const restoreColumnSets = (): void => { ownColumnSets = parseOwnSets(lsGetJson(COLUMN_SETS_KEY, null)); };
-
-function keepColumnSets(sets: OwnSet[]): void {
-  ownColumnSets = sets;
-  if (sets.length) lsSet(COLUMN_SETS_KEY, JSON.stringify(ownSetsFile(sets)));
-  else lsRemove(COLUMN_SETS_KEY);
-}
-
-/** The part of the Columns menu above (phone) or beside (desktop) the list; data-k names a control, so the focus survives a redraw */
-function columnSetsHtml(): string {
-  const columns = menuColumns(), hidden = Array.from(state.hiddenCols);
-  const names = (shown: string[]): string => columns.filter(c => !c.locked && shown.indexOf(c.key) >= 0).map(c => c.label.slice(c.label.indexOf(' - ') + 3)).join(', ');
-  const chip = (k: string, name: string, shown: string[], tip: string, inner = '', cls = ''): string => {
-    const on = isSetActive(columns, hidden, shown);
-    const button = `<button type="button"${inner ? '' : ` class="ui-chip${cls}"`} data-k="${escapeHtml(k)}" aria-pressed="${on}" title="${escapeHtml(tip)}">${escapeHtml(name)}</button>`;
-    return inner ? `<span class="ui-chip${on ? ' is-on' : ''}">${button}${inner}</span>` : button;
-  };
-  const everything = shownColumns(columns, []);
-  const sets = [chip('all', L('All columns'), everything, tipText(L('All columns'), [L('Shows every column again')]))]
-    .concat(READY_SETS.map(s => chip(`ready:${s.id}`, L(s.name), s.shown, tipText(L(s.name), [L('Shows only these columns: {names}', { names: names(s.shown) })]))))
-    .concat(ownColumnSets.map(s => chip(`own:${s.id}`, s.name, s.shown, tipText(s.name, [L('Your set. Shows only these columns: {names}', { names: names(s.shown) || DASH })]),
-      `<button type="button" class="ui-x" data-k="del:${escapeHtml(s.id)}" aria-label="${escapeHtml(L('Remove the set {name}', { name: s.name }))}">${uiIcon('close', true)}</button>`)));
-  const save = setNameDraft === null
-    ? `<button type="button" class="ui-chip is-dashed" data-k="save" title="${escapeHtml(tipText(L('Save current'), [L('Keeps the columns you see now under your own name'), `${L('Example')}: ${L('hide what you do not need and save it as My income')}`]))}">+ ${escapeHtml(L('Save current'))}</button>`
-    : `<span class="dd-set-form"><input type="text" class="ui-input ui-sm" data-k="name" maxlength="${SET_NAME_MAX}" autocomplete="off" spellcheck="false" value="${escapeHtml(setNameDraft)}" placeholder="${escapeHtml(L('Name of the set'))}" aria-label="${escapeHtml(L('Name of the set'))}" /><button type="button" class="dd-act" data-k="keep">${escapeHtml(L('Save'))}</button><button type="button" class="dd-act" data-k="cancel">${escapeHtml(L('Cancel'))}</button></span>`;
-  const groups = groupStates(columns, hidden).map(g => `<label class="dd-group" title="${escapeHtml(tipText(L(g.group), [L('Shows or hides the whole group, the other columns stay as they are'), L('The knob in the middle: only a part of the group is shown')]))}">
-      <input type="checkbox" role="switch" class="ui-switch" data-k="group:${escapeHtml(g.group)}" data-state="${g.state}"${g.state === 'on' ? ' checked' : ''} aria-label="${escapeHtml(L('{name}, {selected} of {total} shown', { name: L(g.group), selected: g.shown, total: g.total }))}" />
-      <span class="dd-group-name">${escapeHtml(L(g.group))}</span><span class="dd-num">${g.shown}/${g.total}</span></label>`).join('');
-  return `<div class="dd-side-title">${escapeHtml(L('Sets'))}</div><div class="dd-sets" role="group" aria-label="${escapeHtml(L('Sets'))}">${sets.join('')}${save}</div>
-    <div class="dd-side-title">${escapeHtml(L('Groups'))}</div><div class="dd-groups themed-scroll" role="group" aria-label="${escapeHtml(L('Groups'))}">${groups}</div>`;
-}
-
-/** Events of that part; redraw(focus) draws the whole menu again and puts the focus on the control named focus */
-function bindColumnSets(side: any, redraw: (focus?: string) => void): void {
-  const keep = (): void => {
-    const next = saveOwnSet(ownColumnSets, setNameDraft || '', shownColumns(menuColumns(), Array.from(state.hiddenCols)), `s${Date.now().toString(36)}`);
-    if (next === ownColumnSets) { redraw('name'); return; }
-    keepColumnSets(next);
-    setNameDraft = null;
-    redraw('save');
-  };
-  const cancel = (): void => { setNameDraft = null; redraw('save'); };
-  side.addEventListener('input', (event: any) => { if (event.target.dataset.k === 'name') setNameDraft = event.target.value; });
-  side.addEventListener('keydown', (event: any) => {
-    if (event.target.dataset.k !== 'name' || (event.key !== 'Enter' && event.key !== 'Escape')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === 'Enter') keep(); else cancel();
-  });
-  side.addEventListener('change', (event: any) => {
-    const [kind, group] = String(event.target.dataset.k || '').split(':');
-    if (kind !== 'group') return;
-    hideColumns(toggleGroup(menuColumns(), Array.from(state.hiddenCols), group));
-    redraw();
-  });
-  side.addEventListener('click', (event: any) => {
-    const button = event.target.closest('button[data-k]');
-    if (!button) return;
-    const [kind, id] = String(button.dataset.k).split(':');
-    const set = kind === 'ready' ? READY_SETS.filter(s => s.id === id)[0] : kind === 'own' ? ownColumnSets.filter(s => s.id === id)[0] : undefined;
-    if (kind === 'all') hideColumns([]);
-    else if (set) hideColumns(hiddenForSet(menuColumns(), set.shown));
-    else if (kind === 'del') { keepColumnSets(removeOwnSet(ownColumnSets, id)); redraw('save'); return; }
-    else if (kind === 'save') { setNameDraft = ''; redraw('name'); return; }
-    else if (kind === 'keep') { keep(); return; }
-    else if (kind === 'cancel') { cancel(); return; }
-    redraw();
-  });
-}
-
-function filterSummary(selected: number, total: number): string {
-  return selected === total ? L('{selected} of {total}', { selected, total }) : L('{selected} selected', { selected });
-}
-
-function columnItems(): DropdownItem[] {
-  // One row per column, first to last as in the table; the number is the position and the group name is searchable
-  return menuColumns().map((col, index) => ({ id: col.key, label: col.label, count: index + 1, selected: col.locked || !state.hiddenCols.has(col.key), locked: col.locked, tip: columnTipText(col.key) }));
-}
-
-function renderFilters(): void {
-  if (document.activeElement !== el.staleDays) el.staleDays.value = String(state.staleDays);
-  el.staleToggle.checked = state.hideStale;
-
-  const colsTotal = menuColumns().length;
-  const colsShown = colsTotal - state.hiddenCols.size;
-  el.columnsSummary.textContent = filterSummary(colsShown, colsTotal);
-  el.columnsBadge.hidden = colsShown === colsTotal;
-  el.columnsBadge.textContent = `${colsShown}/${colsTotal}`;
-  el.columnsBtn.classList.toggle('is-filtered', colsShown < colsTotal);
-
-  const sig = [app.store ? app.store.version : 0, hiddenExchangesSig(), app.blacklistVersion, hiddenSectorsSig()].join('|');
-  if (sig === app.filtersSig) return;
-  app.filtersSig = sig;
-  const exchangeCounts = new Map<string, number>();
-  const sectorCounts = new Map<string, number>();
-  if (app.store) {
-    for (let i = 0; i < app.store.n; i++) {
-      if (state.blacklist.has(app.store.ticker[i])) continue;
-      exchangeCounts.set(app.store.exchangeText[i], (exchangeCounts.get(app.store.exchangeText[i]) || 0) + 1);
-      if (!state.hiddenExchanges.has(app.store.exchangeText[i])) sectorCounts.set(app.store.sectorText[i], (sectorCounts.get(app.store.sectorText[i]) || 0) + 1);
-    }
-  }
-  exchangeItems = app.store ? app.store.exchanges.map(name => ({ id: name, label: name || L('(no exchange)'), count: exchangeCounts.get(name) || 0, selected: !state.hiddenExchanges.has(name) })) : [];
-  exchangeItems.sort((a, b) => collator.compare(a.id || '~', b.id || '~'));
-  sectorItems = app.store ? app.store.sectors.map(name => ({ id: name, label: name || L('(no sector)'), count: sectorCounts.get(name) || 0, selected: !state.hiddenSectors.has(name) })) : [];
-  sectorItems.sort((a, b) => collator.compare(a.id || '~', b.id || '~'));
-  const paint = (items: DropdownItem[], button: any, badge: any, summary: any): void => {
-    const selected = items.filter(item => item.selected);
-    const filtered = selected.length < items.length;
-    button.classList.toggle('is-filtered', filtered);
-    badge.hidden = !filtered;
-    badge.textContent = `${selected.length}/${items.length}`;
-    summary.textContent = items.length ? (selected.length === 1 ? selected[0].label : filterSummary(selected.length, items.length)) : '...';
-  };
-  paint(exchangeItems, el.exchangeBtn, el.exchangeBadge, el.exchangeSummary);
-  paint(sectorItems, el.sectorBtn, el.sectorBadge, el.sectorSummary);
-  exchangeDd?.refresh();
-  sectorDd?.refresh();
-}
-
-type DropdownConfig = {
-  trigger: any;
-  panel: any;
-  title(): string; // "Exchanges" in the current language
-  noun(): string; // "exchanges", used in the search placeholder and the empty state
-  unit(): string; // what the row number counts: "stocks" or "columns"
-  getItems(): DropdownItem[];
-  /** Receives the complete new selection; the owner persists it and re-renders. */
-  onChange(selected: Set<string>): void;
-  /** Extra part of the panel (the sets and group switches of the Columns menu): drawn again with the list, bound once */
-  side?: { html(): string; bind(node: any, redraw: (focus?: string) => void): void; closed(): void };
-};
-
-const DD_TICK = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>';
-
-/**
- * Accessible multi-select popover. Layout, top to bottom: search field (first
- * line, autofocused), bulk actions (All / Clear / Toggle / Reset),
- * counts + "Selected only", the scrollable option list. The selection lives in
- * the owner's state and is independent of the search text: the search only
- * decides which rows are visible, bulk actions touch only the visible rows and
- * merge with the rest, Reset restores "everything selected".
- * Keyboard (focus stays in the search input; combobox + aria-activedescendant):
- * Up/Down/PageUp/PageDown move, Enter toggles the active row (Shift+Enter =
- * Only), Space toggles while the search is empty, Ctrl/Cmd+A selects all visible,
- * Esc clears the search, then closes and refocuses the trigger. Typing on the
- * closed trigger opens the list with that text as the query. Under 640px the
- * panel is a bottom sheet with a backdrop (see .dd-panel in index.html).
- */
-function createDropdown(cfg: DropdownConfig): Dropdown {
-  const { trigger, panel } = cfg;
-  const uid = panel.id;
-  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  panel.setAttribute('role', 'dialog');
-  panel.innerHTML = `
-    <div class="dd-search">
-      <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 3.5 3.5"/></svg>
-      <input type="text" class="dd-input" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="${uid}-list" autocomplete="off" autocapitalize="off" spellcheck="false" />
-      <button type="button" class="dd-qclear" hidden tabindex="-1">${uiIcon('close', true)}</button>
-      <button type="button" class="dd-close">${uiIcon('close')}</button>
-    </div>
-    ${cfg.side ? '<div class="dd-side"></div>' : ''}
-    <div class="dd-actions" role="group">
-      <button type="button" class="dd-act" data-act="all"></button>
-      <button type="button" class="dd-act" data-act="none"></button>
-      <button type="button" class="dd-act" data-act="toggle"></button>
-      <button type="button" class="dd-act" data-act="reset"></button>
-    </div>
-    <div class="dd-meta">
-      <span class="dd-count" aria-live="polite"></span>
-      <button type="button" class="dd-seltoggle" aria-pressed="false"></button>
-    </div>
-    <div class="dd-list themed-scroll" id="${uid}-list" tabindex="-1" role="listbox" aria-multiselectable="true"></div>`;
-  /** The fixed texts of the panel in the current language (called again by the language switch) */
-  function relabel(): void {
-    const set = (selector: string, text: string | null, attrs: Record<string, string> = {}) => {
-      const node: any = panel.querySelector(selector);
-      if (!node) return;
-      if (text !== null) node.textContent = text;
-      Object.keys(attrs).forEach(name => node.setAttribute(name, attrs[name]));
-    };
-    panel.setAttribute('aria-label', cfg.title());
-    set('.dd-input', null, { placeholder: L('Search {noun}...', { noun: cfg.noun() }), 'aria-label': L('Search {noun}', { noun: cfg.noun() }) });
-    set('.dd-qclear', null, { 'aria-label': L('Clear search') });
-    set('.dd-close', null, { 'aria-label': L('Close {title}', { title: cfg.title() }) });
-    set('.dd-actions', null, { 'aria-label': L('Bulk actions for the shown {noun}', { noun: cfg.noun() }) });
-    set('[data-act="all"]', L('All'), { title: L('Select every shown row (Ctrl/Cmd+A)') });
-    set('[data-act="none"]', L('Clear'), { title: L('Deselect every shown row') });
-    set('[data-act="toggle"]', L('Toggle'), { title: L('Invert the selection of the shown rows') });
-    set('[data-act="reset"]', L('Reset'), { title: L('Back to the default: everything selected, whatever the search') });
-    set('.dd-seltoggle', L('Selected only'), { title: L('Show only the rows selected so far') });
-    set('.dd-list', null, { 'aria-label': cfg.title() });
-  }
-  relabel();
-  const backdrop = document.createElement('div');
-  backdrop.className = 'dd-backdrop';
-  // Portal both to <body>: no ancestor stacking context or overflow can cover or clip the popover.
-  document.body.appendChild(backdrop);
-  document.body.appendChild(panel);
-  const input: any = panel.querySelector('.dd-input');
-  const list: any = panel.querySelector('.dd-list');
-  const count: any = panel.querySelector('.dd-count');
-  const qClear: any = panel.querySelector('.dd-qclear');
-  const selToggle: any = panel.querySelector('.dd-seltoggle');
-
-  let isOpen = false;
-  let query = '';
-  let selectedOnly = false;
-  let activeId: string | null = null;
-  let shown: DropdownItem[] = [];
-  let closeTimer: any = 0;
-
-  const optionId = (index: number) => `${uid}-o${index}`;
-  const inRoot = (node: any) => Boolean(node && (panel.contains(node) || trigger.contains(node) || backdrop.contains(node)));
-
-  function matches(item: DropdownItem): boolean {
-    if (selectedOnly && !item.selected) return false;
-    const tokens = normalizeSearchText(query).split(/\s+/).filter(Boolean);
-    if (!tokens.length) return true;
-    const text = normalizeSearchText(item.label);
-    return tokens.every(token => text.includes(token));
-  }
-
-  function paintActive(scroll: boolean): void {
-    const rows: any[] = Array.from(list.querySelectorAll('.dd-opt'));
-    let activeEl: any = null;
-    rows.forEach(row => {
-      const on = row.dataset.id === activeId;
-      row.classList.toggle('is-active', on);
-      if (on) activeEl = row;
-    });
-    if (activeEl) input.setAttribute('aria-activedescendant', activeEl.id);
-    else input.removeAttribute('aria-activedescendant');
-    if (scroll && activeEl) {
-      const top = activeEl.offsetTop - list.offsetTop;
-      if (top < list.scrollTop) list.scrollTop = top - 6;
-      else if (top + activeEl.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + activeEl.offsetHeight - list.clientHeight + 6;
-    }
-  }
-
-  const side: any = panel.querySelector('.dd-side');
-  /** Draws the extra part again; the focus and the scroll of its parts stay */
-  function drawSide(focus = ''): void {
-    if (!cfg.side || !side) return;
-    const key = focus || (side.contains(document.activeElement) ? (document.activeElement as any).dataset.k : '');
-    const parts = ['.dd-sets', '.dd-groups'];
-    const scrolls = parts.map(p => { const node = side.querySelector(p); return node ? [node.scrollLeft, node.scrollTop] : [0, 0]; });
-    side.innerHTML = cfg.side.html();
-    parts.forEach((p, i) => { const node = side.querySelector(p); if (node) { node.scrollLeft = scrolls[i][0]; node.scrollTop = scrolls[i][1]; } });
-    side.querySelectorAll('[data-state="mixed"]').forEach((input: any) => { input.indeterminate = true; });
-    if (key) (Array.from(side.querySelectorAll('[data-k]')) as any[]).filter(node => node.dataset.k === key).forEach(node => node.focus({ preventScroll: !focus }));
-  }
-  if (cfg.side && side) {
-    panel.classList.add('has-side');
-    cfg.side.bind(side, (focus = '') => { refresh(); if (focus) drawSide(focus); });
-  }
-
-  function refresh(): void {
-    drawSide();
-    const all = cfg.getItems();
-    shown = all.filter(matches);
-    if (!shown.some(item => item.id === activeId)) activeId = shown.length ? shown[0].id : null;
-    const keepScroll = list.scrollTop;
-    list.innerHTML = shown.length
-      ? shown.map((item, i) => `
-        <div class="dd-opt${item.count === 0 ? ' dd-zero' : ''}${item.locked ? ' dd-locked' : ''}" role="option" id="${optionId(i)}" data-id="${escapeHtml(item.id)}" aria-selected="${item.selected}"${item.locked ? ` aria-disabled="true" title="${escapeHtml(L('Always shown'))}"` : ''}>
-          <span class="dd-check">${DD_TICK}</span>
-          <span class="dd-name" title="${escapeHtml(item.tip || item.label)}">${escapeHtml(item.label)}</span>
-          ${item.badges || ''}
-          <span class="dd-num" title="${escapeHtml(cfg.unit())}">${item.count}</span>
-          ${item.locked ? `<span class="dd-only dd-only-ghost" aria-hidden="true">${escapeHtml(L('Only'))}</span>` : `<button type="button" class="dd-only" data-only tabindex="-1" aria-label="${escapeHtml(L('Only {name}', { name: item.label }))}">${escapeHtml(L('Only'))}</button>`}
-        </div>`).join('')
-      : `<div class="dd-empty">${escapeHtml(selectedOnly && !query.trim() ? L('Nothing selected') : L('No {noun} match “{query}”', { noun: cfg.noun(), query: query.trim() }))}</div>`;
-    list.scrollTop = keepScroll;
-    const selectedTotal = all.filter(item => item.selected).length;
-    const narrowed = Boolean(query.trim()) || selectedOnly;
-    count.textContent = `${L('{selected} of {total} selected', { selected: selectedTotal, total: all.length })}${narrowed ? ` · ${L('{selected} of {total} shown', { selected: shown.filter(item => item.selected).length, total: shown.length })}` : ''}`;
-    qClear.hidden = !query;
-    selToggle.setAttribute('aria-pressed', String(selectedOnly));
-    selToggle.classList.toggle('is-on', selectedOnly);
-    paintActive(false);
-  }
-
-  function apply(op: 'all' | 'none' | 'toggle' | 'reset' | 'flip' | 'only', id = ''): void {
-    const all = cfg.getItems();
-    let next = new Set(all.filter(item => item.selected).map(item => item.id));
-    const visible = shown.map(item => item.id);
-    if (op === 'all') visible.forEach(v => next.add(v));
-    else if (op === 'none') visible.forEach(v => next.delete(v));
-    else if (op === 'toggle') visible.forEach(v => { if (next.has(v)) next.delete(v); else next.add(v); });
-    else if (op === 'reset') next = new Set(all.map(item => item.id));
-    else if (op === 'flip') { if (next.has(id)) next.delete(id); else next.add(id); }
-    else if (op === 'only') next = new Set([id]);
-    all.forEach(item => { if (item.locked) next.add(item.id); }); // locked rows stay selected whatever the operation
-    cfg.onChange(next);
-    refresh();
-  }
-
-  function place(): void {
-    panel.style.left = '';
-    panel.style.top = '';
-    panel.style.bottom = '';
-    panel.style.maxHeight = '';
-    if (window.matchMedia('(max-width: 639px)').matches) return; // bottom sheet, positioned by CSS
-    const rect = trigger.getBoundingClientRect();
-    const width = panel.offsetWidth;
-    const natural = panel.offsetHeight;
-    const below = window.innerHeight - rect.bottom - 16;
-    const above = rect.top - 16;
-    const flip = below < Math.min(natural, 360) && above > below;
-    panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
-    panel.style.maxHeight = `${Math.max(180, flip ? above : below) - 8}px`;
-    if (flip) {
-      panel.style.top = 'auto';
-      panel.style.bottom = `${window.innerHeight - rect.top + 8}px`;
-      panel.style.transformOrigin = 'bottom left';
-    } else {
-      panel.style.top = `${rect.bottom + 8}px`;
-      panel.style.transformOrigin = 'top left';
-    }
-  }
-
-  function open(initialQuery = ''): void {
-    if (isOpen) return;
-    isOpen = true;
-    clearTimeout(closeTimer);
-    query = initialQuery;
-    selectedOnly = false;
-    input.value = initialQuery;
-    const firstSelected = cfg.getItems().find(item => item.selected && matches(item));
-    activeId = firstSelected ? firstSelected.id : null;
-    refresh();
-    panel.hidden = false;
-    place();
-    void panel.offsetWidth; // reflow so the transition starts from the closed state
-    panel.classList.add('is-open');
-    backdrop.classList.add('is-open');
-    trigger.setAttribute('aria-expanded', 'true');
-    input.focus({ preventScroll: true });
-    input.setSelectionRange(input.value.length, input.value.length);
-    const row: any = Array.from(list.querySelectorAll('.dd-opt')).find((r: any) => r.dataset.id === activeId);
-    if (row) list.scrollTop = Math.max(0, row.offsetTop - list.offsetTop - list.clientHeight / 3);
-    paintActive(false);
-  }
-
-  function close(restoreFocus = false): void {
-    if (!isOpen) return;
-    isOpen = false;
-    panel.classList.remove('is-open');
-    backdrop.classList.remove('is-open');
-    trigger.setAttribute('aria-expanded', 'false');
-    cfg.side?.closed();
-    if (restoreFocus) trigger.focus({ preventScroll: true });
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => { if (!isOpen) panel.hidden = true; }, reduceMotion() ? 0 : 200);
-  }
-
-  function move(delta: number): void {
-    if (!shown.length) return;
-    const index = shown.findIndex(item => item.id === activeId);
-    const next = index < 0 ? (delta > 0 ? 0 : shown.length - 1) : (index + delta + shown.length) % shown.length;
-    activeId = shown[next].id;
-    paintActive(true);
-  }
-
-  function setQuery(value: string): void {
-    query = value;
-    list.scrollTop = 0;
-    refresh();
-  }
-
-  trigger.addEventListener('click', () => { if (isOpen) close(); else open(); });
-  trigger.addEventListener('keydown', (event: any) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); open(); }
-    else if (event.key.length === 1 && event.key !== ' ') { event.preventDefault(); open(event.key); }
-  });
-  input.addEventListener('input', () => setQuery(input.value));
-  input.addEventListener('keydown', (event: any) => {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') {
-      event.preventDefault();
-      apply('all');
-      return;
-    }
-    switch (event.key) {
-      case 'ArrowDown': event.preventDefault(); move(1); break;
-      case 'ArrowUp': event.preventDefault(); move(-1); break;
-      case 'PageDown': event.preventDefault(); move(8); break;
-      case 'PageUp': event.preventDefault(); move(-8); break;
-      case 'Enter':
-        event.preventDefault();
-        if (activeId !== null && shown.some(item => item.id === activeId)) apply(event.shiftKey ? 'only' : 'flip', activeId);
-        break;
-      case ' ':
-        if (!input.value && activeId !== null) { event.preventDefault(); apply('flip', activeId); }
-        break;
-      case 'Escape':
-        event.preventDefault();
-        event.stopPropagation();
-        if (input.value) { input.value = ''; setQuery(''); } else close(true);
-        break;
-      default:
-    }
-  });
-  panel.addEventListener('keydown', (event: any) => {
-    if (event.key === 'Escape' && event.target !== input) { event.preventDefault(); event.stopPropagation(); close(true); }
-  });
-  list.addEventListener('mousedown', (event: any) => event.preventDefault()); // keep focus in the search field
-  list.addEventListener('pointermove', (event: any) => {
-    const row = event.target.closest && event.target.closest('.dd-opt');
-    if (row && row.dataset.id !== activeId) { activeId = row.dataset.id; paintActive(false); }
-  });
-  list.addEventListener('click', (event: any) => {
-    const row = event.target.closest && event.target.closest('.dd-opt');
-    if (!row) return;
-    apply(event.target.closest('[data-only]') ? 'only' : 'flip', row.dataset.id);
-  });
-  qClear.addEventListener('mousedown', (event: any) => event.preventDefault());
-  qClear.addEventListener('click', () => { input.value = ''; setQuery(''); input.focus(); });
-  panel.querySelector('.dd-close').addEventListener('click', () => close(true));
-  backdrop.addEventListener('click', () => close());
-  selToggle.addEventListener('click', () => { selectedOnly = !selectedOnly; list.scrollTop = 0; refresh(); input.focus({ preventScroll: true }); });
-  panel.querySelectorAll('[data-act]').forEach((button: any) => {
-    button.addEventListener('click', () => apply(button.dataset.act));
-  });
-  panel.addEventListener('focusout', (event: any) => {
-    if (isOpen && event.relatedTarget && !inRoot(event.relatedTarget)) close();
-  });
-  document.addEventListener('pointerdown', (event: any) => {
-    if (isOpen && !inRoot(event.target)) close();
-  });
-  window.addEventListener('resize', () => { if (isOpen) place(); });
-  window.addEventListener('scroll', () => { if (isOpen) place(); }, { passive: true, capture: true });
-  // The panel lives at the end of <body>, so Tab at its edges hands focus back to the page order around the trigger.
-  panel.addEventListener('keydown', (event: any) => {
-    if (event.key !== 'Tab') return;
-    const focusable = Array.from(panel.querySelectorAll('input, button')).filter((node: any) => node.tabIndex >= 0 && node.offsetParent !== null);
-    if (!focusable.length) return;
-    const edge = event.shiftKey ? focusable[0] : focusable[focusable.length - 1];
-    if (event.target !== edge) return;
-    event.preventDefault();
-    close();
-    if (event.shiftKey) { trigger.focus({ preventScroll: true }); return; }
-    const page = Array.from(document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'))
-      .filter((node: any) => !panel.contains(node) && node.tabIndex >= 0 && !node.disabled && (node.offsetParent !== null || node === trigger));
-    const next: any = page[page.indexOf(trigger) + 1];
-    if (next) next.focus();
-  });
-
-  return { refresh, open, close, isOpen: () => isOpen, relabel: () => { relabel(); if (isOpen) refresh(); } };
-}
-
-// ---- one custom tooltip for the whole app (top layer) -------------------------
-
-/**
- * Replaces native `title` tooltips (which the layout can neither style nor keep
- * above popovers) with a single fixed element appended to <body> and sitting at
- * the highest z-index. Works by delegation, so rows and headers that re-render
- * need no wiring: on first hover or keyboard focus a `title` moves to `data-tip`
- * (and becomes the aria-label of an icon-only control). Shown after a short
- * hover delay, on a press and hold on a touch screen (a normal tap is never
- * held back) or immediately on keyboard focus, flipped above the element when
- * there is no room below, clamped to the viewport, hidden on Esc, scroll or press.
- */
-function initTooltips(): void {
-  const tip = document.createElement('div');
-  tip.id = 'hub-tooltip';
-  tip.className = 'hub-tip';
-  tip.setAttribute('role', 'tooltip');
-  document.body.appendChild(tip);
-  let current: any = null;
-  let timer: any = 0;
-  let pointerX = 0;
-  let byHold = false; // shown by a press and hold: stays when the finger is lifted, until the next tap or a scroll
-
-  const textOf = (node: any): string => {
-    const title = node.getAttribute('title');
-    if (title) {
-      node.setAttribute('data-tip', title);
-      node.removeAttribute('title');
-      if (!node.hasAttribute('aria-label') && !(node.textContent || '').trim()) node.setAttribute('aria-label', title);
-    }
-    return node.getAttribute('data-tip') || '';
-  };
-  const targetOf = (node: any): any => (node && typeof node.closest === 'function' ? node.closest('[title], [data-tip]') : null);
-
-  function hide(): void {
-    clearTimeout(timer);
-    if (current) current.removeAttribute('aria-describedby');
-    current = null;
-    byHold = false;
-    tip.classList.remove('is-open');
-  }
-
-  function show(node: any): void {
-    const text = textOf(node);
-    if (!text || !document.contains(node)) { hide(); return; }
-    current = node;
-    node.setAttribute('aria-describedby', 'hub-tooltip');
-    // "head, empty line, lines": the head is bold (tipText); any other text is shown as it is
-    const cut = text.indexOf('\n\n');
-    tip.textContent = cut > 0 ? text.slice(cut + 1) : text;
-    if (cut > 0) { const head = document.createElement('strong'); head.textContent = text.slice(0, cut); tip.prepend(head); }
-    tip.style.left = '0px';
-    tip.style.top = '0px';
-    const rect = node.getBoundingClientRect();
-    const width = tip.offsetWidth;
-    const height = tip.offsetHeight;
-    const anchor = rect.width > 240 && pointerX >= rect.left && pointerX <= rect.right ? pointerX : rect.left + rect.width / 2;
-    const left = Math.max(8, Math.min(anchor - width / 2, window.innerWidth - width - 8));
-    let top = rect.bottom + 8;
-    if (top + height > window.innerHeight - 8) top = rect.top - height - 8;
-    tip.style.left = `${left}px`;
-    tip.style.top = `${Math.max(8, top)}px`;
-    tip.classList.add('is-open');
-  }
-
-  document.addEventListener('pointerover', (event: any) => {
-    if (event.pointerType === 'touch') return;
-    pointerX = event.clientX;
-    const node = targetOf(event.target);
-    if (node === current && tip.classList.contains('is-open')) return;
-    hide();
-    if (node) { textOf(node); timer = setTimeout(() => show(node), 350); }
-  });
-  document.addEventListener('pointerout', (event: any) => {
-    if (byHold) return;
-    if (current && !current.contains(event.relatedTarget)) hide();
-    else if (!current) clearTimeout(timer);
-  });
-  document.addEventListener('focusin', (event: any) => {
-    const node = targetOf(event.target);
-    if (node && document.documentElement.hasAttribute(KEYS_ATTR)) { hide(); show(node); } // the focus a click leaves behind shows nothing
-  });
-  document.addEventListener('focusout', () => { if (!byHold) hide(); });
-  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape') hide(); });
-  // Touch: press and hold shows the tooltip, a tap works at once as before; only the click that ends a hold is swallowed
-  let holdX = 0;
-  let holdY = 0;
-  let held = false;
-  document.addEventListener('pointerdown', (event: any) => {
-    hide();
-    held = false;
-    if (event.pointerType !== 'touch' || !event.isPrimary) return;
-    const node = targetOf(event.target);
-    if (!node || (event.target.matches && event.target.matches('input:not([type=checkbox]), textarea, select'))) return; // a hold on a field selects its text
-    holdX = pointerX = event.clientX;
-    holdY = event.clientY;
-    timer = setTimeout(() => { held = true; show(node); byHold = true; }, 500);
-  });
-  document.addEventListener('pointermove', (event: any) => {
-    if (event.pointerType === 'touch' && !held && Math.hypot(event.clientX - holdX, event.clientY - holdY) > 10) clearTimeout(timer);
-  }, { passive: true });
-  ['pointerup', 'pointercancel'].forEach(type => document.addEventListener(type, (event: any) => { if (event.pointerType === 'touch') clearTimeout(timer); }));
-  document.addEventListener('contextmenu', event => { if (held) event.preventDefault(); });
-  document.addEventListener('click', event => {
-    if (!held) return;
-    held = false;
-    event.preventDefault();
-    event.stopPropagation();
-  }, true);
-  // A scroll hides an open tooltip but must not cancel one still waiting for its hover delay (layout code scrolls on its own).
-  window.addEventListener('scroll', () => { if (tip.classList.contains('is-open')) hide(); }, { passive: true, capture: true });
-  window.addEventListener('resize', hide);
-}
-
-// ---- facet suggestions under the main search input ---------------------------
-
-type Suggestion = { kind: 'exchange' | 'sector'; id: string; label: string; count: number; selected: boolean };
-
-/**
- * While the user types a word in the catalog search, offers the matching
- * exchange and sector values (with stock counts). Picking one adds it to the
- * same selection the checkbox dropdowns edit (or selects only it while nothing
- * is filtered yet; Shift+Enter or the "Only" button always means only it) and
- * removes the typed word. Down/Up move (nothing is active until then, so plain
- * typing and Enter are untouched), Enter picks, Esc closes.
- */
-function initSearchSuggest(): void {
-  const input = el.searchInput;
-  const panel = el.searchSuggest;
-  let items: Suggestion[] = [];
-  let term: SearchTerm | null = null;
-  let active = -1;
-
-  input.setAttribute('role', 'combobox');
-  input.setAttribute('aria-autocomplete', 'list');
-  input.setAttribute('aria-controls', 'search-suggest');
-  input.setAttribute('aria-expanded', 'false');
-
-  const isOpen = () => !panel.hidden;
-  function close(): void {
-    items = [];
-    active = -1;
-    panel.hidden = true;
-    panel.classList.remove('is-open');
-    input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
-  }
-
-  function paint(): void {
-    panel.innerHTML = items.map((item, i) => `
-      <div class="dd-opt${i === active ? ' is-active' : ''}" role="option" id="sg-o${i}" data-i="${i}" aria-selected="${item.selected}">
-        <span class="sg-kind sg-${item.kind}">${escapeHtml(item.kind === 'exchange' ? L('Exchange') : L('Sector'))}</span>
-        <span class="dd-name" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>
-        <span class="dd-num" title="${escapeHtml(L('stocks'))}">${item.count}</span>
-        <button type="button" class="dd-only" data-only tabindex="-1" aria-label="${escapeHtml(L('Only {name}', { name: item.label }))}">${escapeHtml(L('Only'))}</button>
-      </div>`).join('') + `<div class="sg-hint">${escapeHtml(L('Enter adds to the selection, Shift+Enter shows only this'))}</div>`;
-    if (active >= 0) input.setAttribute('aria-activedescendant', `sg-o${active}`);
-    else input.removeAttribute('aria-activedescendant');
-  }
-
-  function update(): void {
-    close();
-    if (!isCatalogTab(state.activeTab) || !app.store || document.activeElement !== input) return;
-    const terms = parseSearchTerms(input.value);
-    const last = terms[terms.length - 1];
-    if (!last || last.end !== input.value.trimEnd().length) return; // only the word being typed
-    if (last.field && last.field !== 'exchange' && last.field !== 'sector') return;
-    const needle = last.value;
-    const rank = (label: string) => (label.toLowerCase().startsWith(needle) ? 0 : 1);
-    const pool: Suggestion[] = [];
-    if (!last.field || last.field === 'exchange') exchangeItems.filter(item => item.id).forEach(item => pool.push({ kind: 'exchange', id: item.id, label: item.label, count: item.count, selected: item.selected }));
-    if (!last.field || last.field === 'sector') sectorItems.filter(item => item.id).forEach(item => pool.push({ kind: 'sector', id: item.id, label: item.label, count: item.count, selected: item.selected }));
-    const matched = pool.filter(item => item.label.toLowerCase().includes(needle));
-    const pick = (kind: string) => matched.filter(item => item.kind === kind).sort((a, b) => rank(a.label) - rank(b.label) || b.count - a.count || collator.compare(a.label, b.label)).slice(0, 5);
-    items = [...pick('exchange'), ...pick('sector')];
-    if (!items.length) return;
-    term = last;
-    paint();
-    sizeSearchPanel(panel);
-    panel.hidden = false;
-    void panel.offsetWidth;
-    panel.classList.add('is-open');
-    input.setAttribute('aria-expanded', 'true');
-  }
-
-  function choose(index: number, only: boolean): void {
-    const item = items[index];
-    if (!item || !term) return;
-    const kindItems = item.kind === 'exchange' ? exchangeItems : sectorItems;
-    const current = new Set(kindItems.filter(entry => entry.selected).map(entry => entry.id));
-    const everything = current.size === kindItems.length;
-    const next = only || everything ? new Set([item.id]) : new Set(Array.from(current).concat(item.id));
-    const value = input.value;
-    input.value = `${value.slice(0, term.start)}${value.slice(term.end)}`.replace(/\s{2,}/g, ' ').trimStart();
-    setCurrentQuery(input.value.trim());
-    updateSearchClearBtn();
-    close();
-    if (item.kind === 'exchange') applyExchangeSelection(next);
-    else applySectorSelection(next);
-    exchangeDd?.refresh();
-    sectorDd?.refresh();
-    input.focus();
-  }
-
-  input.addEventListener('input', update);
-  input.addEventListener('focus', update);
-  input.addEventListener('blur', () => close());
-  input.addEventListener('keydown', (event: any) => {
-    if (!isOpen()) return;
-    if (event.key === 'ArrowDown') { event.preventDefault(); active = (active + 1) % items.length; paint(); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); active = active <= 0 ? items.length - 1 : active - 1; paint(); }
-    else if (event.key === 'Enter' && active >= 0) { event.preventDefault(); choose(active, event.shiftKey); }
-    else if (event.key === 'Escape') { event.preventDefault(); close(); }
-    else if (event.key === 'Tab') close();
-  });
-  panel.addEventListener('mousedown', (event: any) => event.preventDefault()); // keep focus in the input
-  panel.addEventListener('pointermove', (event: any) => {
-    const row = event.target.closest && event.target.closest('.dd-opt');
-    if (row && Number(row.dataset.i) !== active) { active = Number(row.dataset.i); paint(); }
-  });
-  panel.addEventListener('click', (event: any) => {
-    const row = event.target.closest && event.target.closest('.dd-opt');
-    if (row) choose(Number(row.dataset.i), Boolean(event.target.closest('[data-only]')));
-  });
-  el.searchClearBtn.addEventListener('click', close);
 }
 
 // =========================================================================
@@ -1274,80 +474,6 @@ function saveView(): void {
 
 el.tableScroll.addEventListener('scroll', () => { clearTimeout(saveViewTimer); saveViewTimer = setTimeout(saveView, 250); }, { passive: true });
 window.addEventListener('pagehide', saveView);
-
-function currentQuery(): string {
-  return state.queryByTab[state.activeTab] || '';
-}
-
-function setCurrentQuery(value: string): void {
-  if (value) state.queryByTab[state.activeTab] = value;
-  else delete state.queryByTab[state.activeTab];
-  persistSearches();
-}
-
-function saveActiveTabQuery(): void {
-  const query = (el.searchInput.value || '').trim();
-  if (query) state.queryByTab[state.activeTab] = query;
-  else delete state.queryByTab[state.activeTab];
-  persistSearches();
-}
-
-function updateSearchClearBtn(): void {
-  el.searchClearBtn.classList.toggle('hidden', !el.searchInput.value);
-}
-
-function syncSearchInput(): void {
-  const query = currentQuery();
-  if (document.activeElement !== el.searchInput && el.searchInput.value !== query) {
-    el.searchInput.value = query;
-  }
-  syncSearchPlaceholder(isCatalogTab(state.activeTab) ? '' : tabLabel(state.activeTab));
-  updateSearchClearBtn();
-}
-
-function filterRows(rows: any[]): any[] {
-  const tokens = normalizeSearchText(currentQuery()).split(/\s+/).filter(Boolean);
-  if (!tokens.length) return rows;
-  return rows.filter(row => {
-    const text = String(row.searchIndex || '');
-    return tokens.every(token => text.includes(token));
-  });
-}
-
-function isEmptyValue(value: unknown): boolean {
-  return value === null || value === undefined || value === '' || value === DASH || value === '—' || value === '-' || (typeof value === 'number' && Number.isNaN(value));
-}
-
-function compareValues(a: unknown, b: unknown): number {
-  if (typeof a === 'number' && typeof b === 'number') return a - b;
-  const an = numberOrNull(a);
-  const bn = numberOrNull(b);
-  if (an !== null && bn !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(a))) return an - bn;
-  return String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true });
-}
-
-/** Generic sort for the small tabs (detail sheets); empty values always sort last. */
-function sortRows(rows: any[]): any[] {
-  if (state.sortKey === 'rank') return rows;
-  const direction = state.sortDir === 'asc' ? 1 : -1;
-  const key = state.sortKey;
-  return [...rows].sort((a, b) => {
-    const av = a[key];
-    const bv = b[key];
-    const ae = isEmptyValue(av);
-    const be = isEmptyValue(bv);
-    if (ae || be) return ae && be ? 0 : ae ? 1 : -1;
-    return compareValues(av, bv) * direction;
-  });
-}
-
-function sortHeader(label: string, key: string, numeric = false, extraClass = '', badge = '', tip = ''): string {
-  const active = state.sortKey === key;
-  const arrow = active ? (state.sortDir === 'asc' ? ' ↑' : ' ↓') : '';
-  const align = numeric ? ' text-right' : '';
-  const tooltip = tip || gridTipText(label);
-  return `<th class="py-3.5 px-4${align}${extraClass ? ' ' + extraClass : ''}" title="${escapeHtml(tooltip)}"><div class="flex items-center gap-1.5${numeric ? ' justify-end' : ''}"><button data-sort="${escapeHtml(key)}" title="${escapeHtml(tooltip)}" class="uppercase tracking-wider hover:text-blue-600 dark:hover:text-blue-400 focus:outline-hidden focus-visible:text-blue-600 dark:focus-visible:text-blue-400">${escapeHtml(label)}${arrow}</button>${badge}</div></th>`;
-}
 
 /** Header badge with the column type (auto-detected or set by the user); click cycles the type, Shift+click returns to auto-detection. */
 function typeBadgeHtml(scope: string, key: string, type: ColType, detected: ColType): string {
@@ -2134,19 +1260,6 @@ function renderFundamentalsTable(stock: StockRef, meta: any): void {
   renderSubtitle(`${L('{ticker} fundamentals · one row per fiscal year, newest first', { ticker: stock.ticker })}${foreign ? `; ${L('amounts in {currency}', { currency: foreign })}` : ''}; ${stock.raw.fundamentalsBasis || L('source unavailable')}.`);
 }
 
-function dividendRows(meta: any): Array<{ raw: any[]; cells: string[] }> {
-  const market = meta && meta.market ? meta.market : {};
-  const out: Array<{ raw: any[]; cells: string[] }> = [];
-  (Array.isArray(market.recentDividends) ? market.recentDividends : []).forEach((item: any) => {
-    const kind = numberOrNull(item.oneOff) !== null ? 'One-off payment' : 'Payment'; // not in the yield
-    out.push({ raw: [kind, item.date, item.amount], cells: [L(kind), String(item.date), numberOrNull(item.amount)?.toFixed(4) ?? DASH] });
-  });
-  (Array.isArray(market.annualDps) ? market.annualDps : []).forEach((item: any) => {
-    out.push({ raw: ['Year', String(item.year), item.dps], cells: [L('Year'), String(item.year), numberOrNull(item.dps)?.toFixed(4) ?? DASH] });
-  });
-  return out;
-}
-
 const DIVIDEND_COLS: GridCol[] = [
   { label: 'Kind', key: 'c0', numeric: false },
   { label: 'Period', key: 'c1', numeric: false },
@@ -2443,7 +1556,7 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'exchange-sector', label: 'Exchange and sector selection', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenExchanges = new Set(); state.hiddenSectors = new Set(); } },
   { id: 'members-filter', label: 'Members filter from the Sectors page (the columns come back)', keys: [MEMBERS_FILTER_KEY], reset: () => clearMembersFilter() },
   { id: 'columns', label: 'Shown columns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenCols = new Set(); } },
-  { id: 'column-sets', label: 'Own column sets', keys: [COLUMN_SETS_KEY], reset: () => { ownColumnSets = []; } },
+  { id: 'column-sets', label: 'Own column sets', keys: [COLUMN_SETS_KEY], reset: () => { app.ownColumnSets = []; } },
   { id: 'stale', label: 'Hide stale returns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hideStale = false; state.staleDays = DEFAULT_STALE_DAYS; } },
   { id: 'filters', label: 'Column filters and types', keys: [COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY], reset: () => { state.filters = {}; state.typeOverrides = {}; } },
   { id: 'filters-toggle', label: 'Filters on/off', keys: [SHOW_FILTERS_KEY], reset: () => { state.showFilters = true; } },
@@ -2479,7 +1592,7 @@ function applyClear(ids: Set<string>): void {
     if (VIEW_FILTER_ITEM_IDS.every(id => ids.has(id))) lsRemove(VIEW_FILTERS_KEY);
     else persistViewFilters();
   }
-  [exchangeDd, sectorDd, columnsDd].forEach(dd => dd?.close());
+  [app.exchangeDd, app.sectorDd, app.columnsDd].forEach(dd => dd?.close());
   filterTimers.forEach(timer => clearTimeout(timer));
   filterTimers.clear();
   // caches keyed by the state that was just reset: rebuilt on the next render
@@ -2812,25 +1925,25 @@ function bindEvents(): void {
   initSearchSuggest();
 
   // Filters bar: exchange, sector and column multi-select popovers, hide stale prices.
-  exchangeDd = createDropdown({
+  app.exchangeDd = createDropdown({
     trigger: el.exchangeBtn,
     panel: el.exchangePanel,
     title: () => L('Exchanges'),
     noun: () => L('exchanges'),
     unit: () => L('stocks'),
-    getItems: () => exchangeItems,
+    getItems: () => app.exchangeItems,
     onChange: applyExchangeSelection,
   });
-  sectorDd = createDropdown({
+  app.sectorDd = createDropdown({
     trigger: el.sectorBtn,
     panel: el.sectorPanel,
     title: () => L('Sectors'),
     noun: () => L('sectors'),
     unit: () => L('stocks'),
-    getItems: () => sectorItems,
+    getItems: () => app.sectorItems,
     onChange: applySectorSelection,
   });
-  columnsDd = createDropdown({
+  app.columnsDd = createDropdown({
     trigger: el.columnsBtn,
     panel: el.columnsPanel,
     title: () => L('Columns'),
@@ -2838,7 +1951,7 @@ function bindEvents(): void {
     unit: () => L('column position'),
     getItems: columnItems,
     onChange: applyColumnSelection,
-    side: { html: columnSetsHtml, bind: bindColumnSets, closed: () => { setNameDraft = null; } },
+    side: { html: columnSetsHtml, bind: bindColumnSets, closed: () => { app.setNameDraft = null; } },
   });
   el.staleToggle.addEventListener('change', () => {
     state.hideStale = Boolean(el.staleToggle.checked);
@@ -4938,69 +4051,6 @@ ${h.hidden > 0 ? `<p class="scr-muted" id="sec-zoom-hidden">${escapeHtml(t('sect
 ${annual ? `<p class="scr-muted" id="sec-zoom-annual">${escapeHtml(t('sectors.zoom.annual'))}</p>` : ''}`;
 }
 
-function membersPreset(): string[] {
-  return presetHidden(menuColumns().map(col => col.key), menuColumns().filter(col => col.locked).map(col => col.key));
-}
-
-function restoreMembersFilter(): void {
-  app.membersFilter = parseMembersFilter(lsGetJson(MEMBERS_FILTER_KEY, null));
-  if (app.membersFilter && (lsGetJson(VIEW_FILTERS_KEY, {}) || {}).allShown !== true) app.membersFilter = { ...app.membersFilter, colsBefore: withoutOldDefault(app.membersFilter.colsBefore) };
-  renderMembersChip();
-}
-
-function renderMembersChip(): void {
-  el.membersChip.hidden = !app.membersFilter;
-  if (!app.membersFilter) return;
-  const doc = sectorsView.doc;
-  const name = doc && (doc.sectors[app.membersFilter.group] || doc.indexes[app.membersFilter.group]) ? secName(doc, app.membersFilter.group) : app.membersFilter.group;
-  el.membersChipName.textContent = name;
-  el.membersChip.classList.toggle('is-off', !app.membersSet && ['missing', 'failed', 'unknown', 'ready'].indexOf(sectorsView.status) >= 0);
-  const tip = app.membersSet ? t('members.tip', { name, count: app.membersSet.size }) : t('members.off.tip');
-  el.membersChip.title = tip;
-  el.membersChip.setAttribute('aria-label', tip);
-}
-
-function syncMembersFilter(): void {
-  const before = membersSig();
-  const tickers = app.membersFilter ? membersTickers(sectorsView.doc, app.membersFilter.group) : null;
-  app.membersSet = tickers ? new Set(tickers) : null;
-  renderMembersChip();
-  if (membersSig() !== before) renderBusy();
-}
-
-function openMembersInTable(id: string): void {
-  const tickers = membersTickers(sectorsView.doc, id);
-  if (!tickers) return;
-  const before = app.membersFilter ? app.membersFilter.colsBefore : Array.from(state.hiddenCols);
-  app.membersFilter = { group: id, colsBefore: before };
-  lsSet(MEMBERS_FILTER_KEY, JSON.stringify(app.membersFilter));
-  state.hiddenCols = new Set(membersPreset());
-  persistViewFilters();
-  if (state.activeTab !== 'All') { saveActiveTabQuery(); state.activeTab = 'All'; applySortForTab('All'); persistSiteState(); }
-  if (sectorsView.zoom) setSectorsZoom(null);
-  setSectorsOpen(false);
-  syncMembersFilter();
-  renderBusy(true, maybeLoadMoreRows);
-}
-
-function clearMembersFilter(): void {
-  if (!app.membersFilter) return;
-  dropMembersFilter();
-  renderBusy();
-}
-
-/** Takes the Members filter out without a render */
-function dropMembersFilter(): void {
-  if (!app.membersFilter) return;
-  const valid = new Set(menuColumns().filter(col => !col.locked).map(col => col.key));
-  state.hiddenCols = new Set(columnsAfterClose(Array.from(state.hiddenCols), membersPreset(), app.membersFilter.colsBefore).filter(key => valid.has(key)));
-  app.membersFilter = null;
-  app.membersSet = null;
-  lsRemove(MEMBERS_FILTER_KEY);
-  persistViewFilters();
-  renderMembersChip();
-}
-
 // events
 function onSectorsClick(event: any): void {
   const target = event.target;
@@ -5096,7 +4146,7 @@ function applyLanguage(): void {
   document.querySelectorAll('[data-i18n-title]').forEach((node: any) => { node.title = L(node.dataset.i18nTitle); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((node: any) => { node.placeholder = L(node.dataset.i18nPlaceholder); });
   document.querySelectorAll('[data-i18n-aria]').forEach((node: any) => { node.setAttribute('aria-label', L(node.dataset.i18nAria)); });
-  [exchangeDd, sectorDd, columnsDd].forEach(dd => dd?.relabel());
+  [app.exchangeDd, app.sectorDd, app.columnsDd].forEach(dd => dd?.relabel());
   syncSearchInput();
   app.filtersSig = ''; // the exchange and sector summaries are texts of the current language
   applyTheme(); // the theme button's title is a text of the current language

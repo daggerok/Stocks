@@ -3,6 +3,7 @@
  * @file The state of the page: DOM references, the choices of the user, the catalog store and the variables several modules share (`app`)
  */
 import { ScreenerRow, Universe, CompoundersRows } from '../core/screener';
+import { OwnSet } from '../core/columns/sets';
 import { SimilarConfig, SimilarContext } from '../core/similar';
 import { PricePeriod, StatementsView, TvInterval } from '../core/ticker';
 import { ScoringConfig, ScoringResult, AppliedScores } from '../core/scoring';
@@ -305,6 +306,19 @@ export const app = {
   catalogTypeCache: null as { version: number; types: Map<string, ColType> } | null,
 
   catalogFilterCache: null as { sig: string; list: ActiveFilter[] } | null,
+
+  // ---- filters bar: exchange, sector and column multi-selects, hide stale prices --------
+
+  exchangeDd: null as Dropdown | null,
+  sectorDd: null as Dropdown | null,
+  columnsDd: null as Dropdown | null,
+  exchangeItems: [] as DropdownItem[],
+  sectorItems: [] as DropdownItem[],
+
+  // ---- Columns menu: ready and own sets, switches of whole groups (rules in src/core/columns/sets.ts) ----
+
+  ownColumnSets: [] as OwnSet[],
+  setNameDraft: null as string | null, // the typed name while the "save the current one" field is open
 
   /**
    * Resolves when the saved view of the tab being rendered has been put back (or at once when there is nothing to restore).
