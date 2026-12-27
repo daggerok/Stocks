@@ -10,9 +10,11 @@ import { TabInfo } from './constants';
  * Everything else is a plain import
  */
 type Late = {
+  toCsv: (rows: string[][]) => string;
   applyRestoredTab: () => void;
   renderTabButtons: (container: any, tabs: TabInfo[], alwaysShow: boolean) => void;
   render: (keepRows?: boolean) => void;
+  patchSelectionInPlace: (key: string) => boolean;
   renderSubtitle: (text?: string) => void;
   prefetchActiveMeta: () => void;
   renderScreener: () => void;
@@ -21,6 +23,7 @@ type Late = {
   renderTickerPage: () => void;
   setSectorsOpen: (open: boolean) => void;
   setSectorsZoom: (id: string | null) => void;
+  range52wCellHtml: (metrics: any, tdClass: string) => string;
   syncScreenerToggle: () => void;
   syncSearchPlaceholder: (tab: string) => void;
   sizeSearchPanel: (panel: any) => void;
