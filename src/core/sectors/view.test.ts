@@ -1,9 +1,9 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
 import {
-  anchorMonths, axisTicks, drawdownAt, barPct, colorOf, COMPARE_COLOR, effectiveChoices, nextRung, parseColors, sortRows, sortValue, type Row, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
+  anchorMonths, axisTicks, deepestFallAt, drawdownAt, barPct, colorOf, COMPARE_COLOR, effectiveChoices, nextRung, parseColors, sortRows, sortValue, type Row, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
   parseMembersFilter, pickAnchor, presetHidden, quarterGapOf, SECTOR_PRESET_COLUMNS, toggleLookback,
-  type Choices, type GroupDef, type GroupDoc, type PageModel, type SectorPoint, type SectorsDoc,
+  type Choices, type Drawdown, type GroupDef, type GroupDoc, type PageModel, type SectorPoint, type SectorsDoc,
 } from '.';
 import { loadSectorsConfig } from './load';
 
@@ -178,7 +178,7 @@ describe('sectors page: bars, ladder, history, members filter', () => {
   });
   test('the buy ladder lights every rung reached', () => {
     expect(ladderOf({ high: 100, highDate: '2025-10-06', last: 76, lastDate: NOW, pct: -24, rungs: [-10, -20, -30], reached: -20 }))
-      .toEqual([{ pct: -10, reached: true, deepest: false }, { pct: -20, reached: true, deepest: true }, { pct: -30, reached: false, deepest: false }]);
+      .toEqual([{ pct: -10, reached: true, deepest: false, passed: false }, { pct: -20, reached: true, deepest: true, passed: false }, { pct: -30, reached: false, deepest: false, passed: false }]);
     expect(ladderOf({ high: 100, highDate: '2025-10-06', last: 95, lastDate: NOW, pct: -5, rungs: [-10, -20, -30], reached: null }).map((r) => r.reached)).toEqual([false, false, false]);
     expect(ladderOf(undefined)).toEqual([]);
   });
@@ -266,5 +266,34 @@ describe('drawdownAt', () => {
     expect(drawdownAt(d, 'sp500', '2020-04')).toBeNull();
     expect(drawdownAt(d, 'nasdaq100', '')).toBeNull();
     expect(drawdownAt(d, 'nasdaq100', '2020-03')).toBeNull();
+  });
+});
+
+describe('the deepest fall after the all-time high', () => {
+  const dd = (pct: number, lastDate: string, highDate = '2025-02-19'): Drawdown => ({ high: 100, highDate, last: 100 + pct, lastDate, pct, rungs: [-10, -20, -30], reached: pct <= -10 ? Math.ceil(pct / 10) * 10 : null });
+  const with500 = (now: Drawdown | undefined, byMonth: Record<string, Drawdown>): SectorsDoc => { const d = doc(); d.indexes.sp500.now.drawdown = now; d.indexes.sp500.drawdownByMonth = byMonth; return d; };
+  const stored = { '2024-12': dd(-45, '2024-12-31', '2024-07-10'), '2025-03': dd(-13.4, '2025-03-31'), '2025-04': dd(-31.2, '2025-04-30'), '2025-05': dd(-8, '2025-05-30') };
+  test('the lowest month end after the same high; a fall after an older high does not count', () => {
+    const d = with500(dd(-5, NOW), stored);
+    expect(deepestFallAt(d, 'sp500', '')).toEqual({ pct: -31.2, date: '2025-04-30' });
+    // a new high since then: nothing of the old fall is left
+    expect(deepestFallAt(with500(dd(-1, NOW, '2026-01-02'), stored), 'sp500', '')).toEqual({ pct: -1, date: NOW });
+  });
+  test('today deeper than every month end: the deepest is today', () => {
+    expect(deepestFallAt(with500(dd(-33, NOW), stored), 'sp500', '')).toEqual({ pct: -33, date: NOW });
+    expect(deepestFallAt(with500(dd(-12, NOW), {}), 'sp500', '')).toEqual({ pct: -12, date: NOW });
+  });
+  test('a stored month sees nothing later than itself; no drawdown, no deepest fall', () => {
+    const d = with500(dd(-5, NOW), stored);
+    expect(deepestFallAt(d, 'sp500', '2025-03')).toEqual({ pct: -13.4, date: '2025-03-31' });
+    expect(deepestFallAt(d, 'sp500', '2025-05')).toEqual({ pct: -31.2, date: '2025-04-30' });
+    expect(deepestFallAt(d, 'nasdaq100', '')).toBeNull();
+    expect(deepestFallAt(with500(undefined, stored), 'sp500', '')).toBeNull();
+  });
+  test('the ladder marks the rungs the deepest fall passed and goes one rung below it', () => {
+    const marks = (now: number, fall: number) => ladderOf(dd(now, NOW), { pct: fall, date: NOW }).map((r) => `${r.pct}${r.reached ? ' reached' : r.passed ? ' passed' : ''}`);
+    expect(marks(-12, -31.2)).toEqual(['-10 reached', '-20 passed', '-30 passed', '-40']);
+    expect(marks(-5, -5)).toEqual(['-10', '-20', '-30']);
+    expect(marks(-5, -20)).toEqual(['-10 passed', '-20 passed', '-30']);
   });
 });

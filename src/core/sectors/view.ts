@@ -194,9 +194,37 @@ export const drawdownAt = (doc: SectorsDoc, id: string, anchor: string): Drawdow
   if (!g) return null;
   return anchor === '' ? g.now.drawdown ?? null : g.drawdownByMonth?.[anchor] ?? null;
 };
-export type Rung = { pct: number; reached: boolean; deepest: boolean };
-/** Rungs of the buy ladder: reached = the index fell that far or further, deepest = the last one reached */
-export const ladderOf = (d: Drawdown | undefined | null): Rung[] => (d ? d.rungs.map((pct) => ({ pct, reached: d.reached != null && pct >= d.reached, deepest: pct === d.reached })) : []);
+export type DeepestFall = { pct: number; date: string };
+/**
+ * The deepest fall after the all-time high the drawdown at the anchor is measured from: the lowest of the stored month ends after that
+ * same high (never after the anchor) and the anchor itself, so it is never shallower than drawdownAt. A fall between two month ends
+ * that recovered is not seen
+ */
+export function deepestFallAt(doc: SectorsDoc, id: string, anchor: string): DeepestFall | null {
+  const d = drawdownAt(doc, id, anchor);
+  if (!d) return null;
+  const byMonth = groupOf(doc, id)?.drawdownByMonth ?? {};
+  let out: DeepestFall = { pct: d.pct, date: d.lastDate };
+  for (const month of Object.keys(byMonth).sort()) {
+    const m = byMonth[month];
+    if (m.highDate === d.highDate && m.lastDate <= d.lastDate && m.pct < out.pct) out = { pct: m.pct, date: m.lastDate };
+  }
+  return out;
+}
+export type Rung = { pct: number; reached: boolean; deepest: boolean; passed: boolean };
+/**
+ * Rungs of the buy ladder: reached = the index is that far below its high or further, deepest = the last one reached, passed = not
+ * reached now, but the deepest fall after the high was there. The ladder goes one rung below the deepest fall
+ */
+export function ladderOf(d: Drawdown | undefined | null, fall: DeepestFall | null = null): Rung[] {
+  if (!d) return [];
+  const rungs = d.rungs.slice();
+  while (fall && rungs.length && rungs[rungs.length - 1] >= fall.pct) rungs.push(rungs[0] * (rungs.length + 1));
+  return rungs.map((pct) => {
+    const reached = d.reached != null && pct >= d.reached;
+    return { pct, reached, deepest: pct === d.reached, passed: !reached && !!fall && pct >= fall.pct };
+  });
+}
 /** Tick values of the axis under the bars: 0, step, 2 step ... up to max; the step is the smallest of 5, 10, 20, 25, 50, 100 that gives at most 8 ticks */
 export function axisTicks(max: number): number[] {
   const step = [5, 10, 20, 25, 50, 100].find((s) => Math.floor(max / s) + 1 <= 8) ?? 100;
