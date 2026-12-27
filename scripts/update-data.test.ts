@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  MOVED_STOCKS, REMOVED_STOCKS,
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, takeHeld, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
@@ -864,10 +865,20 @@ describe('pipeline', () => {
       expect(await folders()).toEqual(['AAA', 'BBB', 'ZZL', 'ZZM']);
     });
 
+    const secTable = (data: unknown[][]) => {
+      globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).includes('company_tickers_exchange')
+        ? new Response(JSON.stringify({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [[1, 'AAA INC', 'AAA', 'Nasdaq'], [2, 'BBB INC', 'BBB', 'NYSE']].concat(data as never) }), { status: 200 }) : mockFetch(input))) as typeof fetch;
+    };
+    const setCiks = async (ciks: Record<string, number>) => {
+      const index = await readIndex();
+      for (const row of index.companies) if (ciks[row.ticker]) row.cik = ciks[row.ticker];
+      await writeFile(join(dir, 'index.json'), JSON.stringify(index));
+    };
+
     test('a stock of REMOVED_STOCKS leaves the feed and is not read again, although the SEC table has it on NYSE', async () => {
       await publish(['BIPC', 'CABO']);
-      globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).includes('company_tickers_exchange')
-        ? new Response(JSON.stringify({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [[1, 'AAA INC', 'AAA', 'Nasdaq'], [2, 'BBB INC', 'BBB', 'NYSE'], [60, 'CABLE', 'CABO', 'NYSE']] }), { status: 200 }) : mockFetch(input))) as typeof fetch;
+      await setCiks({ BIPC: REMOVED_STOCKS.BIPC.cik, CABO: REMOVED_STOCKS.CABO.cik });
+      secTable([[REMOVED_STOCKS.CABO.cik, 'CABLE', 'CABO', 'NYSE']]);
       await run(controls({ TICKERS: 'CABO' }));
       expect(await tickers()).toEqual(['AAA', 'BBB', 'BIPC', 'CABO']);
       chartUrls.length = 0;
@@ -875,6 +886,34 @@ describe('pipeline', () => {
       expect(await tickers()).toEqual(['AAA', 'BBB']);
       expect(await folders()).toEqual(['AAA', 'BBB']);
       expect(chartUrls.filter((url) => url.includes('/CABO?'))).toEqual([]);
+    });
+
+    test('another company under a removed or an old ticker is read as any other', async () => {
+      secTable([[60, 'NEW CABLE', 'CABO', 'NYSE'], [61, 'NEW BOLD', 'BOLD', 'Nasdaq']]);
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'BOLD', 'CABO']);
+    });
+
+    test('an old ticker of MOVED_STOCKS is read under the new one and leaves no second row or folder', async () => {
+      await publish(['BKH', 'BOLD']);
+      await setCiks({ BKH: MOVED_STOCKS.BKH.cik, BOLD: MOVED_STOCKS.BOLD.cik });
+      secTable([[MOVED_STOCKS.BOLD.cik, 'SERAPHA', 'BOLD', 'Nasdaq']]);
+      await run(controls());
+      // BKH stays: its new ticker HZN is not in the feed
+      expect(await tickers()).toEqual(['AAA', 'AATD', 'BBB', 'BKH']);
+      expect(await folders()).toEqual(['AAA', 'AATD', 'BBB', 'BKH']);
+      secTable([[MOVED_STOCKS.BOLD.cik, 'SERAPHA', 'AATD', 'Nasdaq'], [MOVED_STOCKS.BKH.cik, 'BRIGHT HORIZON', 'HZN', 'NYSE']]);
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'AATD', 'BBB', 'HZN']);
+      expect(await folders()).toEqual(['AAA', 'AATD', 'BBB', 'HZN']);
+    });
+
+    test('no ticker is both removed and moved, and no new ticker is a removed or an old one', () => {
+      const old = Object.keys(MOVED_STOCKS);
+      const gone = Object.keys(REMOVED_STOCKS);
+      expect(old.filter((t) => gone.includes(t))).toEqual([]);
+      expect(old.map((t) => MOVED_STOCKS[t].to).filter((t) => gone.includes(t) || old.includes(t))).toEqual([]);
+      expect(new Set(old.map((t) => MOVED_STOCKS[t].to)).size).toBe(old.length);
     });
 
     test('a truncated SEC table or most of the feed off the exchanges at once drops nothing', async () => {

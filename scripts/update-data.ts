@@ -271,22 +271,110 @@ export function parseRanges(env: Record<string, string | undefined>, prefix: 'PE
 const VALID_EXCHANGES = ['NASDAQ', 'NYSE', 'CBOE'];
 
 /**
- * Stocks that no longer trade on these exchanges although the SEC table and Yahoo still say so: never read, never published.
- * An entry needs a proof (SEC filing and, for OTC, a live OTC quote); delete it if the stock is listed again under this ticker
+ * Stocks that no longer trade on these exchanges although the SEC table, Yahoo or the published feed still has them: never read,
+ * never published. An entry needs a proof (SEC filing and, for OTC, a live OTC quote, read on 2026-12-27). It holds for its company
+ * (CIK) only: a new company that gets the ticker later is read as any other
  */
-export const REMOVED_STOCKS: Record<string, { why: 'OTC' | 'merged'; now: string; since: string; source: string }> = {
-  BEPC: { why: 'merged', now: 'BEP', since: '2026-12-22', source: 'https://www.sec.gov/Archives/edgar/data/1533232/000110465926140590/tm2632436d1_ex99-17.htm' },
-  BIPC: { why: 'merged', now: 'BIP', since: '2026-11-19', source: 'https://www.sec.gov/Archives/edgar/data/1788348/000117184326007581/exh_991.htm' },
-  // the OTC quotes were read on 2026-12-27
-  CABO: { why: 'OTC', now: 'OTC:CABO', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1632127/000095015726001383/form8-k.htm' },
-  CRIS: { why: 'OTC', now: 'OTC:CRIS', since: '2026-12-22', source: 'https://www.sec.gov/Archives/edgar/data/1108205/000110465926139431/tm2632432d1_8k.htm' },
-  CSTE: { why: 'OTC', now: 'OTC:CSTEQ', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1504379/000117891326005774/exhibit_99-1.htm' },
-  DRMA: { why: 'OTC', now: 'OTC:DRMAQ', since: '2026-12-15', source: 'https://www.sec.gov/Archives/edgar/data/1853816/000149315226055965/form8-k.htm' },
-  INV: { why: 'OTC', now: 'OTC:INVVQ', since: '2026-12-11', source: 'https://www.sec.gov/Archives/edgar/data/2001557/000200155726000214/innv-20261217.htm' },
-  LVWR: { why: 'OTC', now: 'OTC:LVWRQ', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1898795/000087666126001032/xslF25X02/primary_doc.xml' },
-  TRIB: { why: 'OTC', now: 'OTC:TRIBY', since: '2026-12-18', source: 'https://www.sec.gov/Archives/edgar/data/888721/000155485526002498/ex991_1.htm' },
+export const REMOVED_STOCKS: Record<string, { cik: number; why: 'OTC' | 'merged' | 'liquidated' | 'delisted' | 'never listed'; now: string; since: string; source: string }> = {
+  AES: { cik: 874761, why: 'merged', now: 'Horizon Parent', since: '2026-12-02', source: 'https://www.sec.gov/Archives/edgar/data/874761/000114036126046489/ef20086798_8k.htm' },
+  ARI: { cik: 1467760, why: 'liquidated', now: 'liquidating trust', since: '2026-11-06', source: 'https://www.sec.gov/Archives/edgar/data/1467760/000119312526492402/d923951d8k.htm' },
+  AYTU: { cik: 1385818, why: 'merged', now: 'Rosemont Pharmaceuticals', since: '2026-12-17', source: 'https://www.sec.gov/Archives/edgar/data/1385818/000143774926040098/aytu20261217_8k.htm' },
+  BEPC: { cik: 1533232, why: 'merged', now: 'BEP', since: '2026-12-22', source: 'https://www.sec.gov/Archives/edgar/data/1533232/000110465926140590/tm2632436d1_ex99-17.htm' },
+  BIPC: { cik: 1788348, why: 'merged', now: 'BIP', since: '2026-11-19', source: 'https://www.sec.gov/Archives/edgar/data/1788348/000117184326007581/exh_991.htm' },
+  BNT: { cik: 1837429, why: 'merged', now: 'BN', since: '2026-12-03', source: 'https://www.sec.gov/Archives/edgar/data/1837429/000183742926000023/bws-09302026x6kexhibit991.htm' },
+  BOW: { cik: 2002473, why: 'merged', now: 'American Family Mutual', since: '2026-11-30', source: 'https://www.sec.gov/Archives/edgar/data/2002473/000162828026076185/bow-20261130.htm' },
+  BRAG: { cik: 1867834, why: 'delisted', now: 'TSX only', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1867834/000110465926139207/tm2632381d1_ex99-1.htm' },
+  BWMN: { cik: 1847590, why: 'merged', now: 'Prive Parent', since: '2026-11-06', source: 'https://www.sec.gov/Archives/edgar/data/1847590/000114036126042465/ef20085004_8k.htm' },
+  CABO: { cik: 1632127, why: 'OTC', now: 'OTC:CABO', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1632127/000095015726001383/form8-k.htm' },
+  CBZ: { cik: 944148, why: 'merged', now: 'Grant Thornton', since: '2026-11-02', source: 'https://www.sec.gov/Archives/edgar/data/944148/000119312526442819/d65130d8k.htm' },
+  CHMI: { cik: 1571776, why: 'merged', now: 'MITT', since: '2026-12-21', source: 'https://www.sec.gov/Archives/edgar/data/1571776/000114036126049043/ef20088250_8-k.htm' },
+  CRIS: { cik: 1108205, why: 'OTC', now: 'OTC:CRIS', since: '2026-12-22', source: 'https://www.sec.gov/Archives/edgar/data/1108205/000110465926139431/tm2632432d1_8k.htm' },
+  CSTE: { cik: 1504379, why: 'OTC', now: 'OTC:CSTEQ', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1504379/000117891326005774/exhibit_99-1.htm' },
+  DRMA: { cik: 1853816, why: 'OTC', now: 'OTC:DRMAQ', since: '2026-12-15', source: 'https://www.sec.gov/Archives/edgar/data/1853816/000149315226055965/form8-k.htm' },
+  DSGR: { cik: 703604, why: 'merged', now: 'Eclipse Parent', since: '2026-12-01', source: 'https://www.sec.gov/Archives/edgar/data/703604/000119312526483088/d121289d8k.htm' },
+  DV: { cik: 1819928, why: 'merged', now: 'Neptune BidCo', since: '2026-11-30', source: 'https://www.sec.gov/Archives/edgar/data/1819928/000110465926132642/tm2630612d1_8k.htm' },
+  DYNC: { cik: 2028699, why: 'liquidated', now: 'shares redeemed', since: '2026-10-30', source: 'https://www.sec.gov/Archives/edgar/data/2028699/000121390026113686/ea031005201ex99-1.htm' },
+  HZO: { cik: 1057060, why: 'merged', now: 'SHM Holdco', since: '2026-12-01', source: 'https://www.sec.gov/Archives/edgar/data/1057060/000119312526483675/d194454d8k.htm' },
+  INV: { cik: 2001557, why: 'OTC', now: 'OTC:INVVQ', since: '2026-12-11', source: 'https://www.sec.gov/Archives/edgar/data/2001557/000200155726000214/innv-20261217.htm' },
+  IRDM: { cik: 1418819, why: 'merged', now: 'RKLB', since: '2026-12-17', source: 'https://www.sec.gov/Archives/edgar/data/1418819/000095010326019386/dp258758_8k.htm' },
+  ITGR: { cik: 1114483, why: 'merged', now: 'Armstrong Parent', since: '2026-11-17', source: 'https://www.sec.gov/Archives/edgar/data/1114483/000095010326017597/dp256691_8k.htm' },
+  JACS: { cik: 2039058, why: 'liquidated', now: 'shares redeemed', since: '2026-12-14', source: 'https://www.sec.gov/Archives/edgar/data/2039058/000121390026127371/ea031467901ex99-1.htm' },
+  KTF: { cik: 839533, why: 'liquidated', now: 'fund liquidated', since: '2026-11-20', source: 'https://www.sec.gov/Archives/edgar/data/839533/000008805326000081/ar113025mit.htm' },
+  KVUE: { cik: 1944048, why: 'merged', now: 'Kimberly-Clark', since: '2026-11-02', source: 'https://www.sec.gov/Archives/edgar/data/1944048/000095015726001147/form8-k.htm' },
+  LNAI: { cik: 1527728, why: 'delisted', now: 'no US exchange', since: '2026-11-02', source: 'https://www.sec.gov/Archives/edgar/data/1527728/000173112226001362/e8019_8-k.htm' },
+  LRE: { cik: 1888980, why: 'delisted', now: 'no US exchange', since: '2026-12-20', source: 'https://www.sec.gov/Archives/edgar/data/1888980/000110465926132817/tm2630755d1_ex99-1.htm' },
+  LVWR: { cik: 1898795, why: 'OTC', now: 'OTC:LVWRQ', since: '2026-12-23', source: 'https://www.sec.gov/Archives/edgar/data/1898795/000087666126001032/xslF25X02/primary_doc.xml' },
+  LXFR: { cik: 1096056, why: 'merged', now: 'Wynnchurch', since: '2026-11-19', source: 'https://www.sec.gov/Archives/edgar/data/1096056/000207709626000316/ea0312801-8k_luxfer.htm' },
+  LXP: { cik: 910108, why: 'merged', now: 'Leopard REIT', since: '2026-11-02', source: 'https://www.sec.gov/Archives/edgar/data/910108/000110465926121376/tm2628722d1_8k.htm' },
+  MCTA: { cik: 2035992, why: 'delisted', now: 'no US exchange', since: '2026-11-09', source: 'https://www.sec.gov/Archives/edgar/data/2035992/000121390026117182/ea031141301ex99-1.htm' },
+  MKTX: { cik: 1278021, why: 'merged', now: 'ICE', since: '2026-12-18', source: 'https://www.sec.gov/Archives/edgar/data/1278021/000119312526502190/d192178d8k.htm' },
+  MLEC: { cik: 1937737, why: 'liquidated', now: 'company in liquidation', since: '2026-12-15', source: 'https://www.sec.gov/Archives/edgar/data/1937737/000121390026111414/ea030932701ex99-1.htm' },
+  NWE: { cik: 1993004, why: 'merged', now: 'HZN', since: '2026-11-13', source: 'https://www.sec.gov/Archives/edgar/data/1993004/000199300426000072/nwe-20261113.htm' },
+  OGN: { cik: 1821825, why: 'merged', now: 'Sun Pharma', since: '2026-12-11', source: 'https://www.sec.gov/Archives/edgar/data/1821825/000119312526493929/d269449d8k.htm' },
+  OPAY: { cik: 2103076, why: 'never listed', now: 'IPO cancelled', since: '2026-10-30', source: 'https://www.sec.gov/Archives/edgar/data/2103076/000119312526441937/d27197dex991.htm' },
+  PCRX: { cik: 1396814, why: 'merged', now: 'Viatris', since: '2026-11-17', source: 'https://www.sec.gov/Archives/edgar/data/1396814/000114036126044354/ef20085678_8k.htm' },
+  PSNL: { cik: 1527753, why: 'merged', now: 'Tempus AI', since: '2026-12-01', source: 'https://www.sec.gov/Archives/edgar/data/1527753/000119312526483844/d168910d8k.htm' },
+  RAMP: { cik: 733269, why: 'merged', now: 'Publicis', since: '2026-11-02', source: 'https://www.sec.gov/Archives/edgar/data/733269/000110465926121353/tm2628592d27_8k.htm' },
+  ROKU: { cik: 1428439, why: 'merged', now: 'Fox', since: '2026-11-06', source: 'https://www.sec.gov/Archives/edgar/data/1428439/000119312526451874/d181620d8k.htm' },
+  RPID: { cik: 1380106, why: 'merged', now: 'Merck KGaA', since: '2026-12-09', source: 'https://www.sec.gov/Archives/edgar/data/1380106/000110465926135829/tm2629893d6_8k.htm' },
+  SSTI: { cik: 1351636, why: 'merged', now: 'Transom Signal AcquireCo', since: '2026-11-18', source: 'https://www.sec.gov/Archives/edgar/data/1351636/000114036126044628/ef20085875_8k.htm' },
+  TECH: { cik: 842023, why: 'merged', now: 'Merck KGaA', since: '2026-12-02', source: 'https://www.sec.gov/Archives/edgar/data/842023/000114036126046493/ef20086889_8k.htm' },
+  TRIB: { cik: 888721, why: 'OTC', now: 'OTC:TRIBY', since: '2026-12-18', source: 'https://www.sec.gov/Archives/edgar/data/888721/000155485526002498/ex991_1.htm' },
+  UTZ: { cik: 1739566, why: 'merged', now: 'Idaho USA', since: '2026-11-20', source: 'https://www.sec.gov/Archives/edgar/data/1739566/000119312526470261/d165801d8k.htm' },
 };
-const isRemovedStock = (ticker: string): boolean => Object.prototype.hasOwnProperty.call(REMOVED_STOCKS, ticker);
+
+/**
+ * Old ticker of a company (CIK) -> the ticker it trades under now. The row of the old one leaves the feed as soon as the new one is
+ * in it. While the SEC table still has the old ticker only, its line is read under the new one. Each new ticker was on NASDAQ, NYSE or
+ * NYSE American in the Nasdaq Trader list (nasdaqtraded.txt) of 2026-12-24 and each old one was not in it
+ */
+export const MOVED_STOCKS: Record<string, { cik: number; to: string }> = {
+  ACHV: { cik: 949858, to: 'QUIT' },
+  ALIS: { cik: 2026767, to: 'GVAI' },
+  BCCQ: { cik: 2128045, to: 'IPXX' },
+  BKH: { cik: 1130464, to: 'HZN' },
+  BKHA: { cik: 2000775, to: 'VESI' },
+  BOLD: { cik: 1782303, to: 'AATD' },
+  CCHH: { cik: 2074123, to: 'FDVS' },
+  CCXI: { cik: 2074973, to: 'AGLT' },
+  CLGN: { cik: 1631487, to: 'OPHI' },
+  EBMT: { cik: 1478454, to: 'OBMT' },
+  EZRA: { cik: 1812727, to: 'XGPU' },
+  FULC: { cik: 1680581, to: 'SLTE' },
+  GNTA: { cik: 1838716, to: 'SAEN' },
+  IBO: { cik: 1834105, to: 'ZOAR' },
+  INDV: { cik: 1625297, to: 'SUPN' },
+  INM: { cik: 1728328, to: 'MTRI' },
+  IPFX: { cik: 2102041, to: 'QSPC' },
+  IPXG: { cik: 2088805, to: 'ELRY' },
+  JATT: { cik: 2112446, to: 'TLWR' },
+  JBDI: { cik: 1964314, to: 'ZYMX' },
+  KAZR: { cik: 2031009, to: 'CRMN' },
+  KOYN: { cik: 2068454, to: 'FDGX' },
+  KRAQ: { cik: 2082119, to: 'NTAQ' },
+  LAB: { cik: 1162194, to: 'TRLN' },
+  MACI: { cik: 2016221, to: 'EVRL' },
+  MGPI: { cik: 835011, to: 'CASK' },
+  NXTC: { cik: 1661059, to: 'AVRX' },
+  OMEX: { cik: 798528, to: 'AOMC' },
+  OMH: { cik: 1944902, to: 'OMSW' },
+  PASG: { cik: 1787297, to: 'RMTX' },
+  PBK: { cik: 2011053, to: 'POWB' },
+  PTLE: { cik: 2016337, to: 'ZYN' },
+  RACC: { cik: 2118032, to: 'OAKH' },
+  RLYB: { cik: 1739410, to: 'AVZO' },
+  RYET: { cik: 1873454, to: 'FMND' },
+  SLE: { cik: 1621672, to: 'SUPA' },
+  TGL: { cik: 1905956, to: 'TSGB' },
+  VBNK: { cik: 1690639, to: 'VRSA' },
+  XPON: { cik: 1894954, to: 'ENGY' },
+};
+
+/** The entry of a list for this ticker, only when it is about the same company */
+function sameCompany<T extends { cik: number }>(list: Record<string, T>, ticker: string, cik: unknown): T | null {
+  const entry = Object.prototype.hasOwnProperty.call(list, ticker) ? list[ticker] : null;
+  return entry && entry.cik === Number(cik) ? entry : null;
+}
 
 export function readConfig(env: Record<string, string | undefined> = process.env): UpdaterConfig {
   const int = (key: string, fallback: number, min: number) => {
@@ -453,6 +541,18 @@ export function parseSecTickers(payload: JsonRecord): Map<string, Listing> {
     if (!result.has(ticker)) result.set(ticker, { ticker, cik: Number(row[iCik]), name: String(row[iName] ?? ticker), exchange: String(row[iExchange]) });
   }
   return result;
+}
+
+/** The SEC table with the old tickers of MOVED_STOCKS replaced by the new ones */
+export function withMovedTickers(table: Map<string, Listing>): Map<string, Listing> {
+  const out = new Map(table);
+  for (const [ticker, listing] of Array.from(table)) {
+    const moved = sameCompany(MOVED_STOCKS, ticker, listing.cik);
+    if (!moved) continue;
+    out.delete(ticker);
+    if (!table.has(moved.to)) out.set(moved.to, { ...listing, ticker: moved.to });
+  }
+  return out;
 }
 
 /** The companies (CIK) the SEC table has over the counter only: at least one ticker and every one on OTC (a blank exchange is not OTC) */
@@ -2800,7 +2900,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   capexReads = newCapexReads();
 
   const secTickers = await fetchJson(SEC_TICKERS_URL, '[ universe  ] SEC ticker table', config);
-  const table = parseSecTickers(secTickers);
+  const table = withMovedTickers(parseSecTickers(secTickers));
   const previous = await readPreviousRows(table);
   const previousIndex = options.signals ? await readJson(indexFile()) : null; // the snapshot the signals compare with
   // scripts/All.txt or All.csv (plan 1.1): the owner's list only sets isMine and mineTickers, it no longer narrows the feed
@@ -2818,9 +2918,11 @@ export async function run(controls: Record<string, string | undefined>, options:
   let heldStocks = 0; // held stocks this run would have fetched (runHealth)
   for (const ticker of wanted.sort()) {
     const listing = table.get(ticker);
+    if (!listing && MOVED_STOCKS[ticker]) { console.warn(`[ universe  ] ${ticker}: skipped, it trades as ${MOVED_STOCKS[ticker].to} now`); continue; }
     if (!listing) { if (config.tickers && !held.has(ticker)) { failed += 1; failedRows.push(`${ticker} (not in the SEC exchange table)`); console.warn(`[ universe  ] ${ticker}: not found in the SEC exchange table`); } continue; }
     if (!config.exchanges.has(listing.exchange.toUpperCase())) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, listed on ${listing.exchange}`); continue; }
-    if (isRemovedStock(ticker)) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, ${REMOVED_STOCKS[ticker].why} since ${REMOVED_STOCKS[ticker].since} (${REMOVED_STOCKS[ticker].now})`); continue; }
+    const removed = sameCompany(REMOVED_STOCKS, ticker, listing.cik);
+    if (removed) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, ${removed.why} since ${removed.since} (${removed.now})`); continue; }
     // an explicit TICKERS list and the owner's watchlist always win over the preferred, warrant, right and unit filter
     if (!config.tickers && !(allowed && allowed.has(ticker)) && !isOperatingTicker(ticker)) continue;
     if (held.has(ticker)) { heldStocks += 1; continue; }
@@ -2927,10 +3029,17 @@ export async function run(controls: Record<string, string | undefined>, options:
     console.warn(`[ exchange  ] WARNING ${dropped.length} of ${previous.size} published stocks look off the valid exchanges: a broken source, none is dropped`);
     dropped = [];
   }
-  // the proven list needs no guard: it does not come from a source that can break
+  // the proven lists need no guard: they do not come from a source that can break
   if (!config.tickers) {
-    for (const ticker of Object.keys(REMOVED_STOCKS)) if (byTicker.has(ticker)) offExchange.set(ticker, `list: ${REMOVED_STOCKS[ticker].why}`);
-    dropped = dropped.concat(Object.keys(REMOVED_STOCKS).filter((ticker) => byTicker.has(ticker) && dropped.indexOf(ticker) < 0)).sort();
+    for (const [ticker, row] of Array.from(byTicker)) {
+      const removed = sameCompany(REMOVED_STOCKS, ticker, row.cik);
+      const moved = sameCompany(MOVED_STOCKS, ticker, row.cik);
+      if (moved && !byTicker.has(moved.to)) { console.warn(`[ exchange  ] ${ticker}: trades as ${moved.to} now, which is not in the feed yet: kept`); continue; }
+      if (!removed && !moved) continue;
+      offExchange.set(ticker, removed ? `list: ${removed.why}` : 'list: new ticker');
+      if (dropped.indexOf(ticker) < 0) dropped.push(ticker);
+    }
+    dropped.sort();
   }
   for (const ticker of dropped) byTicker.delete(ticker);
   const refreshed = new Set(results.map((r) => String(r.ticker)));
@@ -3080,7 +3189,7 @@ EXCHANGES, resuming after the saved rotation cursor.
 
 A full-universe run (no TICKERS) drops a delisted stock from the index: gone from
 the SEC exchange table and no price for 60 days. A stock off EXCHANGES (OTC, TXSE)
-or in REMOVED_STOCKS of this script leaves at once. A delisted folder stays until
+or in REMOVED_STOCKS or MOVED_STOCKS of this script leaves at once. A delisted folder stays until
   ./scripts/update-data.ts --prune
 removes the folders of such stocks (run it by hand about once a quarter).
 
