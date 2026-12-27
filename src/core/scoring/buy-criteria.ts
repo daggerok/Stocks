@@ -683,8 +683,6 @@ export const BUY_PRESET_IDS = ['balanced-compounder', 'capital-accelerator', 'sa
 export const BUY_TAG_IDS = ['yieldTrap1Y5Y', 'balancedCompounder5Y', 'capitalAccelerator10Y', 'moatProxy3Y'];
 /** Every id of `metrics` that scoreStock adds to a stock row (the registry has an entry for each) */
 export const BUY_METRIC_IDS: string[] = [...BUY_CRITERION_IDS, ...BUY_SUM_IDS, ...BUY_DERIVED_IDS, ...BUY_TAG_IDS, 'buyRank', 'buyStops', 'redFlagCount', 'redFlags'];
-/** Owner 2026-12-11: no overall total score. The rank and the group sums are columns the owner can switch on; they are hidden by default and no preset, filter or stop uses them */
-export const BUY_HIDDEN_BY_DEFAULT: string[] = ['buyRank', 'redFlagCount', 'redFlags', ...BUY_SUM_IDS];
 
 /** The rank of plan 2.6: the sum of the group sums times their weights (1 each by default), an empty group counts 0 */
 export const buyRankOf = (r: Result, weights: Record<string, number> = {}): number => Math.round(r.groups.reduce((a, g) => a + (g.sum ?? 0) * (weights[g.id] ?? 1), 0) * 100) / 100;

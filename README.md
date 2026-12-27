@@ -48,7 +48,10 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Every stock of Nasdaq, NYSE and Cboe in one searchable table, with the count of stocks shown at the top
 - Search box with filter suggestions and search examples
 - Exchanges and Sectors pickers, and Hide stale to drop stocks whose prices are older than a chosen number of days
-- Columns menu to show or hide any column, with search, All, Clear, Toggle and Reset
+- Columns menu to show or hide any column, with search, All, Clear, Toggle and Reset; every column is shown at first
+- Ready column sets: Valuation, Growth, Quality, Dividends, Swings and Scores, one click each
+- Your own column sets: save the shown columns under a name, bring them back or remove them
+- Switches for whole groups of columns
 - Filter row under the headers: text, number, percentage, money, date and time filters with ranges, AND, OR and NOT
 - Column type badge: click to change the type, Shift+click to detect it again
 - Clear Filters, a button above the table while something narrows it: column filters, the search, screener presets and the Members filter go in one click
@@ -210,7 +213,10 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Все акции Nasdaq, NYSE и Cboe в одной таблице с поиском, количество акций показано вверху
 - Строка поиска с подсказками фильтров и примерами запросов
 - Выбор бирж и секторов, и «Скрыть старые», чтобы убрать акции с ценами старше выбранного числа дней
-- Меню «Колонки»: показать или скрыть любую колонку, с поиском, кнопками «Все», «Очистить», «Обратить» и «Сбросить»
+- Меню «Колонки»: показать или скрыть любую колонку, с поиском, кнопками «Все», «Очистить», «Обратить» и «Сбросить»; сначала видны все колонки
+- Готовые наборы колонок: оценка стоимости, рост, качество, дивиденды, свинги и оценки, каждый одним нажатием
+- Свои наборы колонок: сохранить показанные под названием, вернуть их или удалить
+- Переключатели для целых групп колонок
 - Строка фильтров под заголовками: текст, число, процент, деньги, дата и время, диапазоны, И, ИЛИ и НЕ
 - Бейдж типа колонки: клик меняет тип, Shift+клик определяет его заново
 - «Очистить фильтры», кнопка над таблицей, пока что-то её сужает: фильтры колонок, поиск, пресеты скринера и фильтр «Состав» снимаются одним нажатием
