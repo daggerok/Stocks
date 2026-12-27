@@ -6,6 +6,7 @@ import {
   cleanTickers, groupName, groupsOf, peersKey, setGroup,
   COMPOUNDERS_ITEM, COMPOUNDERS_PARTS, COMPOUNDER_VALUE_FIELDS, CompoundersRows, compoundersRowsOf, mergeCompounders, presetReadsAny,
 } from './core/screener';
+import { expandIndex } from './core/screener/feed-index';
 import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, screenerStorageKeys, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
@@ -1609,9 +1610,11 @@ function mergeCompounderColumns(s: Store): void {
   }
 }
 
+/** `data`: index.json as served or cached, with or without its empty values (feed-index.ts) */
 function applyIndex(data: any): void {
   generatedAt = data.generatedAt || '';
-  stockCompanies = Array.isArray(data.companies) ? data.companies : [];
+  const companies = expandIndex(data).companies;
+  stockCompanies = Array.isArray(companies) ? companies : [];
   mineTickers = Array.isArray(data.mineTickers) ? data.mineTickers.map(String) : null;
   rebuildStore();
 }

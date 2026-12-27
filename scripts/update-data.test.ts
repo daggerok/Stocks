@@ -24,6 +24,7 @@ import { MISSING_FILINGS } from './sec/filings';
 import { parseCriteriaSnapshot } from '../src/core/scoring/buy-snapshot';
 import { applyScoresSnapshot, computeScoring, parseScoresSnapshot, stocksScoresKey } from '../src/core/scoring';
 import { loadScoringConfig } from '../src/core/scoring/load-config';
+import { expandIndex } from '../src/core/screener/feed-index';
 import { createUniverse, feedMineSet, mergePeers, parsePeersText, storeRows } from '../src/core/screener';
 
 // ---------------------------------------------------------------------------
@@ -660,7 +661,7 @@ describe('pipeline', () => {
   });
 
   const controls = (extra: Record<string, string> = {}) => ({ REQUEST_SLEEP: '0', MAX_RETRIES: '1', TICKERS: '', SEC_UA: 'Test Agent test@invalid.test', ...extra });
-  const readIndex = async () => JSON.parse(await readFile(join(dir, 'index.json'), 'utf8'));
+  const readIndex = async (): Promise<any> => expandIndex(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')));
   const readText = (path: string) => readFile(join(dir, path), 'utf8');
 
   test('publishes the contract; funds, warrants, preferreds, fund-like filers and other exchanges are left out', async () => {
@@ -1005,7 +1006,7 @@ describe('pipeline', () => {
 
   test('a second identical run writes nothing (zero diff, stamps move only with content)', async () => {
     await run(controls());
-    const stamped = { ...(await readIndex()), generatedAt: '2000-01-01T00:00:00Z' };
+    const stamped = { ...JSON.parse(await readText('index.json')), generatedAt: '2000-01-01T00:00:00Z' };
     await writeFile(join(dir, 'index.json'), `${JSON.stringify(stamped, null, 2)}\n`);
     const meta = await readText('companies/AAA/meta.json');
     const ranges = await readText('ranges.json');
@@ -1104,6 +1105,23 @@ describe('pipeline', () => {
     expect(await readText('companies/AAA/meta.json')).toContain('\n  "ticker": "AAA"');
     await run(controls());
     expect(await readText('index.json')).toBe(text); // the compact file is still a zero-diff rerun
+  });
+
+  test('index.json has no empty value in a row; a run over a file of the old form writes the same bytes', async () => {
+    await run(controls());
+    const text = await readText('index.json');
+    const file = JSON.parse(text);
+    const values = file.companies.flatMap((row: any) => Object.values(row).concat(Object.values(row.metrics)));
+    expect(values.filter((value: unknown) => value === null)).toEqual([]);
+    expect(file.shared.row).toEqual({ currency: 'USD' });
+    expect(file.companies.some((row: any) => 'currency' in row)).toBe(false);
+    const full = await readIndex();
+    expect(Object.keys(full.companies[0].metrics)).toEqual(file.columns.metrics);
+    await writeFile(join(dir, 'index.json'), compactIndexText(full)); // as published before
+    await run(controls());
+    const again = JSON.parse(await readText('index.json'));
+    expect({ ...again, generatedAt: file.generatedAt }).toEqual(file);
+    expect((await readIndex()).companies).toEqual(full.companies);
   });
 
   test('watchlist: All.txt only marks isMine and lists mineTickers, it never removes a stock; its stocks go first in a bounded run', async () => {
@@ -2136,7 +2154,7 @@ describe('pipeline: sec sources', () => {
     failing = { submissions: '404' }; // the September report stays unread
     lastDay = '2027-01-16'; // 200 days after June
     await run(controls);
-    const row = async () => JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).companies[0];
+    const row = async () => (expandIndex(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8'))).companies as any[])[0];
     const fresh = await row();
     expect([fresh.ttmAsOf, fresh.metrics.revenueTtm, fresh.metrics.netIncomeTtm, fresh.metrics.pe]).toEqual(['2026-06-30', 4e9, 4e8, 15]);
     lastDay = '2027-01-17';
