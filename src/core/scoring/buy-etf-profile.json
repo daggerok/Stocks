@@ -1,0 +1,362 @@
+{
+ "SPYM": {
+  "category": "BROAD_INDEX",
+  "benchmark": "SP500",
+  "role": "CORE_BENCHMARK",
+  "sources": {
+   "benchmark": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-portfolio-sp-500-etf-spym"
+  }
+ },
+ "QQQM": {
+  "category": "BROAD_INDEX",
+  "benchmark": "NASDAQ_100",
+  "role": "CORE_BENCHMARK",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1378872/000119312526502851/d883237d497k.htm"
+  }
+ },
+ "VOO": {
+  "category": "BROAD_INDEX",
+  "benchmark": "SP500",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/36405/000003640526000183/f44783d1.htm"
+  }
+ },
+ "SPY": {
+  "category": "BROAD_INDEX",
+  "benchmark": "SP500",
+  "sources": {
+   "benchmark": "https://www.ssga.com/us/en/intermediary/etfs/state-street-spdr-sp-500-etf-trust-spy"
+  }
+ },
+ "QQQ": {
+  "category": "BROAD_INDEX",
+  "benchmark": "NASDAQ_100",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1067839/000119312526502971/d187626d497k.htm"
+  }
+ },
+ "SCHD": {
+  "category": "HIGH_YIELD_VALUE",
+  "benchmark": "OTHER_INDEX",
+  "weighting": "MARKET_CAP_WEIGHTED",
+  "taxCharacter": "FORM_1099_QUALIFIED_DIV",
+  "role": "OPTIONS_WHEEL_READY",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1454889/000088454626000497/c497k.htm",
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1454889/000088454626000497/c497k.htm",
+   "taxCharacter": "https://www.sec.gov/Archives/edgar/data/1454889/000119312526443553/d27602dncsr.htm"
+  }
+ },
+ "HDV": {
+  "category": "HIGH_YIELD_VALUE",
+  "benchmark": "OTHER_INDEX",
+  "weighting": "DIVIDEND_YIELD_WEIGHTED",
+  "taxCharacter": "FORM_1099_QUALIFIED_DIV",
+  "role": "DRIP_COMPOUNDER",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1100663/000119312526375948/d141840d497k.htm",
+   "taxCharacter": "https://www.ishares.com/us/literature/tax-information/2025-ishares-qdi-summary-stamped.pdf"
+  }
+ },
+ "VYM": {
+  "category": "HIGH_YIELD_VALUE",
+  "benchmark": "OTHER_INDEX",
+  "taxCharacter": "FORM_1099_QUALIFIED_DIV",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1004655/000119312526077532/f44059d1.htm",
+   "taxCharacter": "https://advisors.vanguard.com/tax-center/fundData/qualifiedDividendIncome"
+  }
+ },
+ "FDVV": {
+  "category": "HIGH_YIELD_VALUE"
+ },
+ "SPYD": {
+  "category": "HIGH_YIELD_VALUE",
+  "weighting": "EQUAL_WEIGHTED",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1064642/000119312526438529/d799169d497k.htm"
+  }
+ },
+ "RDIV": {
+  "category": "HIGH_YIELD_VALUE",
+  "weighting": "FUNDAMENTAL_WEIGHTED",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1378872/000119312526502889/d883237d497k.htm"
+  }
+ },
+ "DVY": {
+  "category": "HIGH_YIELD_VALUE"
+ },
+ "FDL": {
+  "category": "HIGH_YIELD_VALUE"
+ },
+ "LVHD": {
+  "category": "HIGH_YIELD_VALUE"
+ },
+ "SPHD": {
+  "category": "HIGH_YIELD_VALUE"
+ },
+ "DHS": {
+  "category": "HIGH_YIELD_VALUE"
+ },
+ "VIG": {
+  "category": "DIVIDEND_GROWTH",
+  "benchmark": "OTHER_INDEX",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/734383/000073438326000130/f45292d1.htm"
+  }
+ },
+ "DGRO": {
+  "category": "DIVIDEND_GROWTH",
+  "taxCharacter": "FORM_1099_QUALIFIED_DIV",
+  "sources": {
+   "taxCharacter": "https://www.ishares.com/us/literature/tax-information/2025-ishares-qdi-summary-stamped.pdf"
+  }
+ },
+ "DGRW": {
+  "category": "DIVIDEND_GROWTH",
+  "weighting": "FUNDAMENTAL_WEIGHTED",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1350487/000121465926012361/dgrw926497k.htm"
+  }
+ },
+ "CGDV": {
+  "category": "DIVIDEND_GROWTH",
+  "benchmark": "ACTIVE_NON_INDEXED",
+  "taxCharacter": "FORM_1099_QUALIFIED_DIV",
+  "role": "DRIP_COMPOUNDER",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1870128/000005193126000736/cgdv497k.htm",
+   "taxCharacter": "https://www.sec.gov/Archives/edgar/data/1870128/000119312526327746/8deed83f678a17f.htm"
+  }
+ },
+ "SMDV": {
+  "category": "DIVIDEND_GROWTH"
+ },
+ "RDVY": {
+  "category": "DIVIDEND_GROWTH"
+ },
+ "TDIV": {
+  "category": "DIVIDEND_GROWTH"
+ },
+ "NOBL": {
+  "category": "DIVIDEND_ARISTOCRATS",
+  "weighting": "EQUAL_WEIGHTED",
+  "taxCharacter": "FORM_1099_QUALIFIED_DIV",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1174610/000117461026000950/f46073d1.htm",
+   "taxCharacter": "https://www.proshares.com/globalassets/proshares/documents/tax/ici_primary_2025.xlsx"
+  }
+ },
+ "SDY": {
+  "category": "DIVIDEND_ARISTOCRATS",
+  "weighting": "DIVIDEND_YIELD_WEIGHTED",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1064642/000119312526438492/d155291d497k.htm"
+  }
+ },
+ "REGL": {
+  "category": "DIVIDEND_ARISTOCRATS"
+ },
+ "LVHI": {
+  "category": "LOW_VOLATILITY",
+  "tags": [
+   "CURRENCY_HEDGED",
+   "INTERNATIONAL_EQUITY"
+  ],
+  "benchmark": "OTHER_INDEX",
+  "weighting": "VOLATILITY_WEIGHTED",
+  "role": "DRIP_COMPOUNDER",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1645194/000119312526328969/d80096d497k.htm"
+  }
+ },
+ "USMV": {
+  "category": "LOW_VOLATILITY"
+ },
+ "SPLV": {
+  "category": "LOW_VOLATILITY",
+  "weighting": "VOLATILITY_WEIGHTED",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1378872/000119312526502867/d883237d497k.htm"
+  }
+ },
+ "VYMI": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "SCHY": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "IDV": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "EWT": {
+  "category": "INTERNATIONAL_EQUITY",
+  "role": "OPTIONS_WHEEL_READY"
+ },
+ "EWP": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "EWY": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "IHDG": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "EFAV": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "EFV": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "AVDV": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "GREK": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "EPU": {
+  "category": "INTERNATIONAL_EQUITY"
+ },
+ "DXJ": {
+  "category": "CURRENCY_HEDGED"
+ },
+ "HEFA": {
+  "category": "CURRENCY_HEDGED"
+ },
+ "HEWJ": {
+  "category": "CURRENCY_HEDGED"
+ },
+ "DBJP": {
+  "category": "CURRENCY_HEDGED"
+ },
+ "FLJH": {
+  "category": "CURRENCY_HEDGED"
+ },
+ "SMH": {
+  "category": "SECTOR_SPECIFIC"
+ },
+ "EUFN": {
+  "category": "SECTOR_SPECIFIC",
+  "role": "OPTIONS_WHEEL_READY"
+ },
+ "XLE": {
+  "category": "SECTOR_SPECIFIC",
+  "role": "OPTIONS_WHEEL_READY"
+ },
+ "PPA": {
+  "category": "SECTOR_SPECIFIC"
+ },
+ "SOXQ": {
+  "category": "SECTOR_SPECIFIC"
+ },
+ "SOXX": {
+  "category": "SECTOR_SPECIFIC"
+ },
+ "FTXL": {
+  "category": "SECTOR_SPECIFIC"
+ },
+ "VDE": {
+  "category": "SECTOR_SPECIFIC"
+ },
+ "QTUM": {
+  "category": "SECTOR_SPECIFIC",
+  "weighting": "EQUAL_WEIGHTED",
+  "sources": {
+   "weighting": "https://www.sec.gov/Archives/edgar/data/1540305/000089418926025003/qtumsummary.htm"
+  }
+ },
+ "ENFR": {
+  "category": "ENERGY_INFRASTRUCTURE",
+  "taxCharacter": "FORM_1099_MIXED_ROC_QDI",
+  "role": "DRIP_COMPOUNDER",
+  "sources": {
+   "taxCharacter": "https://www.sec.gov/Archives/edgar/data/1414040/000139834426002445/fp0096819-2_ncsrixbrl.htm"
+  }
+ },
+ "MLPX": {
+  "category": "ENERGY_INFRASTRUCTURE",
+  "taxCharacter": "FORM_1099_MIXED_ROC_QDI",
+  "sources": {
+   "taxCharacter": "https://www.sec.gov/Archives/edgar/data/1432353/000093041326000371/c115249_ncsr-ixbrl.htm"
+  }
+ },
+ "USAI": {
+  "category": "ENERGY_INFRASTRUCTURE"
+ },
+ "UMI": {
+  "category": "ENERGY_INFRASTRUCTURE"
+ },
+ "GDX": {
+  "category": "METALS_AND_MINERS",
+  "role": "OPTIONS_WHEEL_READY"
+ },
+ "RING": {
+  "category": "METALS_AND_MINERS"
+ },
+ "PDBC": {
+  "category": "COMMODITIES"
+ },
+ "DIVO": {
+  "category": "OPTIONS_INCOME",
+  "benchmark": "ACTIVE_NON_INDEXED",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1633061/000121390026008341/ea0273008-14_497k.htm"
+  }
+ },
+ "QQQI": {
+  "category": "OPTIONS_INCOME",
+  "benchmark": "ACTIVE_NON_INDEXED",
+  "taxCharacter": "FORM_1099_MIXED_ROC_QDI",
+  "role": "OPTIONS_WHEEL_READY",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1848758/000199937126015205/qqqi-497k_071626.htm"
+  }
+ },
+ "JEPQ": {
+  "category": "OPTIONS_INCOME",
+  "benchmark": "ACTIVE_NON_INDEXED",
+  "taxCharacter": "FORM_1099_ORDINARY_FX",
+  "role": "OPTIONS_WHEEL_READY",
+  "sources": {
+   "benchmark": "https://www.sec.gov/Archives/edgar/data/1485894/000119312526425897/d351504d497k.htm",
+   "taxCharacter": "https://am.jpmorgan.com/content/dam/jpm-am-aem/americas/us/en/supplemental/income-distribution-rates/2025-jpmorgan-etf-distribution-notice.pdf"
+  }
+ },
+ "JEPI": {
+  "category": "OPTIONS_INCOME",
+  "taxCharacter": "FORM_1099_ORDINARY_FX",
+  "role": "OPTIONS_WHEEL_READY",
+  "sources": {
+   "taxCharacter": "https://am.jpmorgan.com/content/dam/jpm-am-aem/americas/us/en/supplemental/income-distribution-rates/2025-jpmorgan-etf-distribution-notice.pdf"
+  }
+ },
+ "IDVO": {
+  "category": "OPTIONS_INCOME"
+ },
+ "QDVO": {
+  "category": "OPTIONS_INCOME"
+ },
+ "ISPY": {
+  "category": "OPTIONS_INCOME"
+ },
+ "IQQQ": {
+  "category": "OPTIONS_INCOME"
+ },
+ "SPYI": {
+  "category": "OPTIONS_INCOME"
+ },
+ "GPIQ": {
+  "category": "OPTIONS_INCOME"
+ },
+ "GPIX": {
+  "category": "OPTIONS_INCOME"
+ },
+ "BUFR": {
+  "category": "DEFINED_OUTCOME_BUFFER"
+ },
+ "BALT": {
+  "category": "DEFINED_OUTCOME_BUFFER"
+ }
+}
