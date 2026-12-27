@@ -32,7 +32,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
    - Numbers: `>10`, `10..50`, `>1B`
    - Dates: `2024-06`, `-7d..`, `-1y`
 3. The badge in a header shows the column type: click to change it, Shift+click to detect it again
-4. Tick Use to put a stock into the Watchlist tab; click a ticker to open its page with statements, charts, peers, DCF and similar stocks
+4. Tick Use to put a stock into the Watchlist tab; click a ticker to open its page: price chart, scores, financial statements, dividends, similar companies and DCF
 5. Press 🔍 for the Screener: click a preset chip to use it, `¬` to exclude it, `▾` to see how many stocks are left after each condition
 6. Press Sectors to compare the 11 S&P 500 sectors with their own past and with the S&P 500 and the Nasdaq-100, and Signals to see what changed lately
 7. The `☰` menu copies tickers, exports .csv and .txt, edits the Blacklist and resets the page
@@ -80,13 +80,17 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Five scores (Cheap, Quality, Safety, Dividend, Entry point), archetype, status, Why and flags for every stock, with Buy criteria from -3 to +3
 
 **Ticker page**
+- One long page per company, with links to its sections that follow the scroll, also on a phone
+- TradingView price chart: monthly, weekly, daily or several at once
 - Overview with key figures, scores, status, Why, flags and Buy criteria
-- Embedded SEC charts in four tabs: Income Statement, Cash Flow, Balance Sheet and Per Share & Other
-- Statements: income, balance sheet and cash flow for up to five years plus TTM with the change over a year, in USD or in the currency of the reports
-- Long-run charts of revenue, net income, cash flow and margins
+- Financial statements as charts or as a table, one view at a time: detailed SEC charts with years, quarters and TTM for the companies of the fundamentals app, long-run charts of revenue, net income, cash flow and margins for the others
+- The statements table: income, balance sheet and cash flow for up to five years plus TTM with the change over a year, in USD or in the currency of the reports
+- Dividends per share by year, dividend growth, streak and payout, and the latest payments
+- Price history for 1 to 10 years or all of it, and the returns with and without dividends
 - Peers comparison
-- DCF with bear, base and bull scenarios, margin of safety, and export and import of inputs
 - Similar stocks on four metric groups, with Add to peer group and Make a filter
+- DCF with bear, base and bull scenarios, margin of safety, and export and import of inputs
+- `⤢` opens a single chart over the whole window
 
 **Signals**
 - What changed since the last data run: stocks entering or leaving a preset, flags, status, archetype and score changes, filtered by date and type
@@ -105,7 +109,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Light, dark and system theme
 - On a phone the panels scroll away with the page, so the table and its column header take the whole screen, and Signals, Sectors, Settings, Filters, Sticky #, Hide stale and the language switch live in the `☰` menu
 - Content fades out softly where the table, the lists and the windows scroll under a still edge
-- Links that open a view: `#ticker=AAPL`, `#sectors` and `#signals`
+- Links that open a view: `#ticker=AAPL`, `#ticker=AAPL&tab=dividends` at a section, `#sectors` and `#signals`
 - Choices are remembered in the browser
 
 **Data and automation**
@@ -116,7 +120,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Only ordinary shares, with REITs, partnerships, business development companies and ADRs: no closed-end funds, units, warrants, preferred shares or notes
 - Prices, valuation and dividend figures from TradingView can be published for chosen tickers, see [Updating the data](#updating-the-data)
 - Published scores, criteria, signals and sector P/E files for other apps
-- `?embed=1#ticker=AAPL` shows only the ticker page, for a frame in another app, `theme` and `lang` set its look
+- `?embed=1#ticker=AAPL` shows only the ticker page without the price chart, for a frame in another app, `theme` and `lang` set its look
 
 [back to contents](#toc)
 
@@ -203,7 +207,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
    - Числа: `>10`, `10..50`, `>1B`
    - Даты: `2024-06`, `-7d..`, `-1y`
 3. Бейдж в заголовке показывает тип колонки: клик меняет его, Shift+клик определяет заново
-4. Отметь «Выбор», чтобы добавить акцию во вкладку «Избранное»; клик по тикеру открывает её страницу с отчётами, графиками, пирами, DCF и похожими акциями
+4. Отметь «Выбор», чтобы добавить акцию во вкладку «Избранное»; клик по тикеру открывает её страницу: график цены, оценки, отчётность, дивиденды, похожие компании и DCF
 5. Нажми 🔍, чтобы открыть скринер: клик по чипу включает пресет, `¬` исключает его, `▾` показывает, сколько акций остаётся после каждого условия
 6. Кнопка «Секторы» сравнивает 11 секторов S&P 500 с их прошлым, с S&P 500 и Nasdaq-100, а «Сигналы» показывают, что изменилось за последнее время
 7. Меню `☰` копирует тикеры, экспортирует .csv и .txt, редактирует чёрный список и сбрасывает страницу
@@ -251,13 +255,17 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Пять оценок («Дёшево», «Качественно», «Безопасно», «Дивиденд», «Точка входа»), архетип, статус, «Почему» и флаги для каждой акции, а также критерии покупки от -3 до +3
 
 **Страница акции**
+- Одна длинная страница на компанию, ссылки на разделы следуют за прокруткой, и на телефоне тоже
+- График цены TradingView: по месяцам, неделям, дням или сразу несколько
 - «Обзор»: ключевые цифры, оценки, статус, «Почему», флаги и критерии покупки
-- Встроенные графики SEC в четырёх вкладках: «Отчёт о прибылях», «Денежный поток», «Баланс» и «На акцию и прочее»
-- «Отчёты»: прибыли, баланс и денежный поток до пяти лет плюс TTM с изменением за год, в USD или в валюте отчётности
-- «Графики за годы»: выручка, чистая прибыль, денежный поток и маржа
+- Финансовая отчётность графиками или таблицей, один вид за раз: подробные графики SEC с годами, кварталами и TTM у компаний из приложения fundamentals, графики за годы с выручкой, чистой прибылью, денежным потоком и маржами у остальных
+- Таблица отчётности: прибыли, баланс и денежный поток до пяти лет плюс TTM с изменением за год, в USD или в валюте отчётности
+- Дивиденды на акцию по годам, их рост, серия и доля прибыли, последние выплаты
+- История цены за 1-10 лет или вся и доходность с дивидендами и без них
 - Сравнение с пирами
-- DCF со сценариями «Медвежий», «Базовый» и «Бычий», запасом прочности, экспортом и импортом вводных
 - Похожие акции по четырем группам метрик, с «Добавить в группу пиров» и «Сделать фильтр»
+- DCF со сценариями «Медвежий», «Базовый» и «Бычий», запасом прочности, экспортом и импортом вводных
+- `⤢` открывает один график на всё окно
 
 **Сигналы**
 - Что изменилось с прошлого обновления данных: акции вошли в пресет или вышли из него, флаги, статус, архетип и изменения оценок, с фильтрами по дате и типу
@@ -276,7 +284,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Светлая, тёмная и системная тема
 - На телефоне панели уезжают вместе со страницей, и таблица с заголовками колонок занимает весь экран, а «Сигналы», «Секторы», «Настройки», «Фильтры», Sticky #, «Скрыть старые» и переключатель языка лежат в меню `☰`
 - Содержимое мягко исчезает там, где таблица, списки и окна прокручиваются под неподвижный край
-- Ссылки, которые открывают нужный вид: `#ticker=AAPL`, `#sectors` и `#signals`
+- Ссылки, которые открывают нужный вид: `#ticker=AAPL`, `#ticker=AAPL&tab=dividends` сразу на разделе, `#sectors` и `#signals`
 - Выбор запоминается в браузере
 
 **Данные и автоматизация**
@@ -287,7 +295,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Только обыкновенные акции, вместе с REIT, партнёрствами, компаниями развития бизнеса (BDC) и ADR: без закрытых фондов, юнитов, варрантов, привилегированных акций и нот
 - Для выбранных тикеров можно опубликовать цены, оценку стоимости и дивидендные показатели из TradingView, см. [Обновление данных](#obnovlenie-dannyh)
 - Публикуются файлы оценок, критериев, сигналов и P/E секторов для других приложений
-- `?embed=1#ticker=AAPL` показывает только страницу акции, для фрейма в другом приложении, `theme` и `lang` задают её вид
+- `?embed=1#ticker=AAPL` показывает только страницу акции без графика цены, для фрейма в другом приложении, `theme` и `lang` задают её вид
 
 [к оглавлению](#toc)
 

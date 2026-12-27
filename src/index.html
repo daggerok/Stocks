@@ -235,25 +235,50 @@
         <div id="sectors-zoom-body" class="ui-modal-body guide-body themed-scroll"></div>
       </div>
     </div>
-    <!-- Ticker page: one long scroll, the SEC statement sections of the fundamentals frame first, then overview, statements, charts, peers, similar, DCF; the tabs follow the scroll (rendered by main.tsx in the chosen language) -->
+    <!-- Ticker page: one long scroll in the order of core/ticker/sections.ts; the panes stay, main.tsx fills their slots, the links of the strip follow the scroll -->
     <div id="ticker-page" class="ui-modal-backdrop" hidden>
       <div class="ui-modal tp-card" role="dialog" aria-modal="true" aria-labelledby="tp-title">
         <!-- embed mode only: a spinner over the page until its first section has data (main.tsx reportEmbed) -->
         <div id="tp-busy" class="busy-overlay is-instant tp-busy" role="status" aria-live="polite" hidden><div class="busy-spinner"></div><span id="tp-busy-label"></span></div>
         <div class="ui-modal-head guide-head">
           <h2 class="ui-modal-title" id="tp-title">Ticker</h2>
-          <span id="tp-switches" class="tp-switches" hidden></span>
           <nav id="tp-tabs" class="tp-tabs" role="tablist"></nav>
           <button type="button" id="tp-close" class="ui-btn ui-sm ui-icon is-ghost" title="Close" aria-label="Close" data-i18n-title="Close" data-i18n-aria="Close"><i data-ui-icon="close"></i></button>
           <span id="tp-top-bar" class="tp-pull-bar tp-top-bar" aria-hidden="true"></span>
         </div>
         <div id="tp-body" class="ui-modal-body guide-body themed-scroll">
-          <!-- the SEC charts of the fundamentals app (Income Statement, Cash Flow, Balance Sheet, Per Share & Other): outside #tp-content, so a redraw never reloads its frame -->
-          <section id="tp-fundamentals" class="tp-section" data-tp-section="fundamentals" hidden>
-            <p id="tp-fundamentals-loading" class="scr-muted"></p>
-            <iframe id="tp-fundamentals-frame" class="tp-fund-frame" title="SEC fundamentals"></iframe>
-          </section>
-          <div id="tp-content"></div>
+          <div id="tp-content">
+            <p id="tp-none" class="scr-muted" hidden></p>
+            <section class="tp-pane" data-tp-pane="chart" hidden>
+              <div class="tp-pane-head"><h2 class="tp-pane-title"></h2><span class="tp-pane-tools" data-tp-slot="chart"></span></div>
+              <div id="tp-tv" class="tp-tv"></div>
+            </section>
+            <section class="tp-pane" data-tp-pane="overview" hidden>
+              <div class="tp-pane-head"><h2 class="tp-pane-title"></h2></div>
+              <div data-tp-slot="overview"></div>
+            </section>
+            <section class="tp-pane" data-tp-pane="statements" hidden>
+              <div class="tp-pane-head"><h2 class="tp-pane-title"></h2><span class="tp-pane-tools" data-tp-slot="statements-view"></span><span id="tp-switches" class="tp-switches" hidden></span></div>
+              <!-- the SEC charts of the fundamentals app: outside the slots, so a redraw never reloads the frame -->
+              <div id="tp-fundamentals" data-tp-section="fundamentals" hidden>
+                <p id="tp-fundamentals-loading" class="scr-muted"></p>
+                <iframe id="tp-fundamentals-frame" class="tp-fund-frame" title="SEC fundamentals"></iframe>
+              </div>
+              <div class="tp-section" data-tp-section="statements" data-tp-slot="statements"></div>
+            </section>
+            <section class="tp-pane" data-tp-pane="dividends" hidden>
+              <div class="tp-pane-head"><h2 class="tp-pane-title"></h2></div>
+              <div class="tp-section" data-tp-section="dividends" data-tp-slot="dividends"></div>
+            </section>
+            <section class="tp-pane" data-tp-pane="similar" hidden>
+              <div class="tp-pane-head"><h2 class="tp-pane-title"></h2></div>
+              <div data-tp-slot="similar"></div>
+            </section>
+            <section class="tp-pane" data-tp-pane="dcf" hidden>
+              <div class="tp-pane-head"><h2 class="tp-pane-title"></h2></div>
+              <div data-tp-slot="dcf"></div>
+            </section>
+          </div>
           <div id="tp-end" class="tp-end" hidden><span id="tp-end-bar" class="tp-pull-bar" aria-hidden="true"></span><p id="tp-end-text" class="scr-muted"></p><button type="button" id="tp-end-btn" class="dd-act" data-tp-act="wrap"></button></div>
         </div>
       </div>

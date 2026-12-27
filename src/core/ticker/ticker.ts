@@ -75,13 +75,6 @@ const ALL_KEYS = STATEMENTS.reduce((keys: string[], s) => keys.concat(s.lines.ma
 /** annual rows of older feeds: their keys for the statement lines (capex was published negative there) */
 const ANNUAL_KEYS: Record<string, string> = { revenue: 'revenue', grossProfit: 'grossProfit', operatingIncome: 'operatingIncome', netIncome: 'netIncome', epsDiluted: 'eps', cfo: 'operatingCashFlow', capex: 'capex', fcf: 'fcf', dividendsPaid: 'dividendsPaid', assets: 'assets', cash: 'cash', debt: 'debt', equity: 'equity' };
 
-/** The ticker of an address hash (ticker=AAPL); null for another hash and for one with a broken percent sign (ticker=%) */
-export function tickerOfHash(hash: string): string | null {
-  const m = /^ticker=([^&]+)$/.exec(hash);
-  if (!m) return null;
-  try { return decodeURIComponent(m[1]); } catch { return null; }
-}
-
 /** Year-over-year change in percent against the base's absolute value (a loss that shrinks is a positive change) */
 export function yoyChange(value: number | null, base: number | null): number | null {
   if (value === null || base === null || base === 0) return null;
@@ -381,15 +374,10 @@ export const embedTicker = (ticker: string, name: string): EmbedTickerMessage =>
 
 /**
  * Where the ticker page is: `feed` the stock feed (a cached copy counts as in), `inFeed` the feed lists the ticker,
- * `charts` the SEC charts frame of the first sections ('unknown' while the list of published tickers is asked, 'none'
- * when the page has no such frame or gave up on it), `firstPane` the first pane under the frame can draw. Ready means
- * the first section shows its data: the charts once the frame reports its height, else the first pane
+ * ready means the first section shows its data: the overview, which needs the feed only
  */
-export function embedState(p: { feed: 'loading' | 'loaded' | 'failed'; inFeed: boolean; charts: 'unknown' | 'none' | 'loading' | 'drawn'; firstPane: boolean }): EmbedState {
-  if (!p.inFeed) return p.feed === 'loading' ? 'loading' : p.feed === 'failed' ? 'error' : 'empty';
-  if (p.charts === 'unknown' || p.charts === 'loading') return 'loading';
-  if (p.charts === 'drawn') return 'ready';
-  return p.firstPane ? 'ready' : 'loading';
+export function embedState(p: { feed: 'loading' | 'loaded' | 'failed'; inFeed: boolean }): EmbedState {
+  return p.inFeed ? 'ready' : p.feed === 'loading' ? 'loading' : p.feed === 'failed' ? 'error' : 'empty';
 }
 
 // ---- the end of the page starts over (owner 2026-12-08: "when we r scrolled fully up, first what I want to see is our Chart tab ... or when fully down i want you to switch and start over") ----

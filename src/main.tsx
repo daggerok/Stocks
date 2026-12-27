@@ -25,7 +25,12 @@ import {
 import {
   indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
 } from './core/research';
-import { activeAnchor, chartScale, ChartSeries, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedSwitches, fundHost, fundSet, FundSet, FundSwitches, switchesBy, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, statementTable, tickerOfHash, STATEMENTS } from './core/ticker';
+import { activeAnchor, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedSwitches, fundHost, fundSet, FundSet, FundSwitches, switchesBy, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsTickers, hostAllowed, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, hasPayouts, historyPages, PRICE_PERIODS, PricePeriod, PricePoint, pricePoints, sectionOf, SectionId, shownIntervals, shownSections, STATEMENTS_VIEWS, StatementsSource, statementsSource, statementsView, StatementsView, tickerLink, toggleInterval, TvInterval, TV_INTERVALS, tvChartUrl, tvIntervals, tvSymbols } from './core/ticker';
+import { pageTip, segHtml } from './core/ticker-page/html';
+import { payoutsHtml } from './core/ticker-page/dividends';
+import { feedStatementsHtml, hasStatements, viewSwitchHtml } from './core/ticker-page/statements';
+import { createTvView } from './core/ticker-page/tv-view';
+import { closeZoom, restoreZoom, toggleZoom } from './core/ticker-page/zoom';
 import { tickersText } from './core/export/tickers';
 import {
   archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
@@ -105,6 +110,7 @@ const SECTORS_COLORS_KEY = 'stocks-sectors-colors'; // the colors the owner pick
 const MEMBERS_FILTER_KEY = 'stocks-members-filter'; // the members filter of the table set from the Sectors page; Clear resets it
 const COLUMN_SETS_KEY = 'stocks-column-sets'; // the own sets of the Columns menu; Clear removes them
 const RESEARCH_KEY = 'stocks-research'; // DCF inputs saved in this browser (data: Clear keeps them)
+const TICKER_PAGE_KEY = 'stocks-ticker-page'; // choices of the ticker page: chart intervals, charts or table of the statements, period of the price history
 const DCF_KEY = 'stocks-dcf'; // DCF inputs of the first ticker page version, moved into the research data (kind dcf) on load
 const FILTER_DEBOUNCE_MS = 250;
 const SEARCH_DEBOUNCE_MS = 200;
@@ -382,6 +388,8 @@ const el = {
   tickerPageEndBar: byId('tp-end-bar'),
   tickerPageTopBar: byId('tp-top-bar'),
   tickerPageContent: byId('tp-content'),
+  tickerPageNone: byId('tp-none'),
+  tickerPageTv: byId('tp-tv'),
   tickerPageFundamentals: byId('tp-fundamentals'),
   tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
   tickerPageFundamentalsFrame: byId('tp-fundamentals-frame'),
@@ -1790,6 +1798,7 @@ async function loadCatalog(): Promise<void> {
   }
   state.loading = false;
   if (!store) onStoreChanged();
+  if (tickerPage.ticker && !el.tickerPageNone.hidden) renderTickerPage(); // not in the feed: the page says so once the feed is in
   reportEmbed();
   renderLoadProgress();
   renderSubtitle();
@@ -4475,6 +4484,7 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'screener-collapsed', label: 'Screener panel collapsed (back to shown)', keys: [SCREENER_KEYS.collapsed], reset: () => screener.resetCollapsed() },
   { id: 'screener-shown', label: 'Screener panel shown (back to hidden)', keys: [SCREENER_KEYS.shown], reset: () => screener.resetHidden() },
   { id: 'score-settings', label: 'Settings: your rules of the buy criteria and the scores', keys: [SCORE_SETTINGS_KEY], reset: () => setRules({}) },
+  { id: 'ticker-page', label: 'Company page: chart intervals, charts or table, price period', keys: [TICKER_PAGE_KEY], reset: () => { restoreTickerPageChoices(null); if (tickerPage.ticker) renderTickerPage(); } },
   { id: 'sectors-view', label: 'Sectors page: periods, colors, date, two dates, sort and chart choices', keys: [SECTORS_VIEW_KEY, SECTORS_COLORS_KEY], reset: () => { sectorsView.choices = parseChoices(null); sectorsView.colors = {}; sectorsView.colorPop = null; sectorsView.expanded = {}; renderSectors(); renderSectorsZoom(); } },
 ];
 
@@ -5137,7 +5147,7 @@ function bindEvents(): void {
 // Stocks screens stocks only: ETFs are screened in the ETFs hub over its own brand feeds (owner 2026-11-16, hub plan H4)
 // =========================================================================
 
-const GUIDE_SECTIONS = ['search', 'columns', 'tips', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
+const GUIDE_SECTIONS = ['search', 'columns', 'tips', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'company', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
 
 let stockCompanies: any[] = []; // rows of api/stocks/index.json
 let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
@@ -5430,15 +5440,33 @@ type TickerPageState = {
   message: string;
   messageAt: string; // the pane the message belongs to
   usd: boolean; // statements and charts of a foreign issuer in USD
+  view: StatementsView | null; // the statements as charts or as a table; null: the fuller one of the company
+  period: PricePeriod; // of the price history
+  intervals: TvInterval[]; // of the TradingView charts, in the order they were clicked
 };
 
-// One long page (owner 2026-12-07): the four SEC statement sections of the fundamentals frame first, then every pane
-// stacked; the tab strip follows the scroll and a tab scrolls to its section
-const tickerPage: TickerPageState = { ticker: null, tab: 'income', group: 'business', custom: [], picked: {}, message: '', messageAt: '', usd: false };
-const PANE_TABS = ['overview', 'statements', 'charts', 'peers', 'similar', 'dcf'];
-const TICKER_PAGE_TABS = (STATEMENT_TABS as ReadonlyArray<string>).concat(PANE_TABS);
+// One long page (sections and their order: core/ticker/sections.ts): the jump links follow the scroll and a link scrolls to its
+// section. The panes stand in index.html and keep their place, each redraw fills only what changed, so no frame loads again
+const tickerPage: TickerPageState = { ticker: null, tab: 'chart', group: 'business', custom: [], picked: {}, message: '', messageAt: '', usd: false, view: null, period: '5Y', intervals: ['D'] };
+const narrowPage = typeof matchMedia === 'function' ? matchMedia('(max-width:639.98px)') : null;
+const priceHistory: Record<string, PricePoint[] | 'failed'> = {}; // closes by ticker, read when the section comes near the screen
+const priceLoads = new Set<string>();
+const paneHtmls = new WeakMap<any, string>(); // what each slot of the page shows now
+let tvView: ReturnType<typeof createTvView> | null = null;
+let payoutsNear: IntersectionObserver | null = null;
+
+function restoreTickerPageChoices(saved: any): void {
+  const from = saved && typeof saved === 'object' ? saved : {};
+  tickerPage.view = STATEMENTS_VIEWS.filter(v => v === from.view)[0] ?? null;
+  tickerPage.period = PRICE_PERIODS.filter(p => p === from.period)[0] ?? '5Y';
+  tickerPage.intervals = tvIntervals(from.intervals);
+}
+
+function saveTickerPageChoices(): void {
+  lsSet(TICKER_PAGE_KEY, JSON.stringify({ view: tickerPage.view, period: tickerPage.period, intervals: tickerPage.intervals }));
+}
 /** what each pane waits for before it draws: meta.json and the committed research files */
-const PANE_NEEDS: Record<string, Array<'meta' | ResearchKind>> = { statements: ['meta'], charts: ['meta'], dcf: ['meta', 'dcf'] };
+const PANE_NEEDS: Record<string, Array<'meta' | ResearchKind>> = { statements: ['meta'], dividends: ['meta'], dcf: ['meta', 'dcf'] };
 const tickerLoads = new Set<string>(); // `${ticker} ${kind}` research files in flight
 // the scroll-spy: where the statement sections start inside the frame, and a section a tab click or a link asked for,
 // kept in view (also when the frame above it grows) until the reader scrolls
@@ -5495,40 +5523,58 @@ function metricValueText(metric: string, value: number): string {
 /** Opens the page of a ticker at its top (the first section), or at the section of `tab` */
 function openTickerPage(ticker: string, tab = ''): void {
   const next = normalizeTicker(ticker);
-  if (next !== tickerPage.ticker) tickerSpy.tops = {};
+  if (next !== tickerPage.ticker) { tickerSpy.tops = {}; tickerPage.tab = EMBED ? 'overview' : 'chart'; }
+  closeZoom();
+  delete fundamentalsEmbed.gaveUp[next]; // what did not load last time is asked again
+  if (priceHistory[next] === 'failed') delete priceHistory[next];
   tickerPage.ticker = next;
   tickerPage.picked = {};
   tickerPage.message = '';
   tickerPage.messageAt = '';
-  tickerSpy.jump = tab && TICKER_PAGE_TABS.indexOf(tab) >= 0 ? tab : '';
+  tickerSpy.jump = sectionOf(tab) ? tab : '';
   el.tickerPage.hidden = false;
   el.tickerPageBody.scrollTop = 0;
   renderTickerPage();
   el.tickerPageClose.focus();
 }
 
-/** The tabs this ticker has: the statement ones only when the fundamentals frame shows its sections */
-function tickerPageTabs(): string[] {
-  return fundamentalsShown() ? TICKER_PAGE_TABS : PANE_TABS;
+/** The TradingView symbols of the open ticker from the exchange of its row; none inside another app, which draws its own chart */
+function chartSymbols(ticker: string): string[] {
+  const raw = stockRaw(ticker);
+  return EMBED || !raw ? [] : tvSymbols(ticker, raw.exchange);
 }
 
-/** Where each section starts, in the scroll coordinates of #tp-body */
+/** The sections of the open ticker; dividends and history stand until its meta.json says there are none */
+function tickerPageTabs(): SectionId[] {
+  const ticker = String(tickerPage.ticker || '');
+  const meta = metaCache.get(ticker);
+  return shownSections({ chart: chartSymbols(ticker).length > 0, payouts: meta ? hasPayouts(meta) : !paneReady(ticker, 'dividends') });
+}
+
+const paneOf = (id: string): any => el.tickerPageContent.querySelector(`[data-tp-pane="${id}"]`);
+
+/** Where each shown section starts, in the scroll coordinates of #tp-body */
 function tickerAnchors(): Array<{ key: string; top: number }> {
   const body = el.tickerPageBody;
   const base = body.getBoundingClientRect().top - body.scrollTop;
-  const out: Array<{ key: string; top: number }> = [];
-  if (fundamentalsShown()) {
-    // while the frame loads, or before it says where its sections start, the first one starts with the frame
-    const drawn = el.tickerPageFundamentalsFrame.style.opacity === '1';
-    const frameTop = el.tickerPageFundamentalsFrame.getBoundingClientRect().top - base;
-    STATEMENT_TABS.forEach(key => {
-      const top = tickerSpy.tops[key];
-      if (drawn && typeof top === 'number') out.push({ key, top: frameTop + top });
-      else if (key === STATEMENT_TABS[0]) out.push({ key, top: el.tickerPageFundamentals.getBoundingClientRect().top - base });
-    });
+  return tickerPageTabs().map(key => ({ key, top: paneOf(key).getBoundingClientRect().top - base }));
+}
+
+/** The place inside a section an old tab id means: a statement in the frame or in the table, the peers table; null: the section itself */
+function innerAnchor(id: string): number | null {
+  const body = el.tickerPageBody;
+  const base = body.getBoundingClientRect().top - body.scrollTop;
+  const statement = STATEMENT_TABS.filter(key => key === id)[0];
+  if (statement) {
+    const head = paneOf('statements').querySelector('.tp-pane-head').offsetHeight; // it stays at the top of the section
+    const frame = el.tickerPageFundamentalsFrame;
+    const top = tickerSpy.tops[statement];
+    if (fundamentalsShown()) return frame.style.opacity === '1' && typeof top === 'number' ? frame.getBoundingClientRect().top - base + top - head : null;
+    const table = paneOf('statements').querySelector(`[data-statement="${statement === 'cash' ? 'cashflow' : statement === 'balance' ? 'balance' : 'income'}"]`);
+    return table ? table.closest('.tp-table-wrap').getBoundingClientRect().top - base - head - 28 : null;
   }
-  el.tickerPageContent.querySelectorAll('[data-tp-pane]').forEach((pane: any) => out.push({ key: pane.dataset.tpPane, top: pane.getBoundingClientRect().top - base }));
-  return out;
+  const peers = id === 'peers' ? el.tickerPageContent.querySelector('[data-tp-section="peers"]') : null;
+  return peers ? peers.getBoundingClientRect().top - base : null;
 }
 
 /** Marks the tab of the section in view, without a redraw, and keeps it visible in the scrolling tab strip */
@@ -5550,13 +5596,15 @@ function markTickerTab(key: string): void {
   else if (b.right > s.right) strip.scrollLeft += b.right - s.right + 16;
 }
 
-/** Scrolls to the section of `key`; false while it is not drawn yet (the frame has not told where its sections start) */
-function jumpTickerPage(key: string, smooth: boolean): boolean {
-  const anchor = tickerAnchors().filter(a => a.key === key)[0];
+/** Scrolls to the section of `id` (a section or an old tab id); false when the company has no such section */
+function jumpTickerPage(id: string, smooth: boolean): boolean {
+  const section = sectionOf(id);
+  const anchors = tickerAnchors();
+  const anchor = anchors.filter(a => a.key === section)[0];
   if (!anchor) return false;
-  markTickerTab(key);
+  markTickerTab(anchor.key);
   const body = el.tickerPageBody;
-  const top = Math.max(0, Math.min(Math.round(anchor.top) - 8, body.scrollHeight - body.clientHeight));
+  const top = Math.max(0, Math.min(Math.round(innerAnchor(id) ?? (anchor === anchors[0] ? 0 : anchor.top)) - 8, body.scrollHeight - body.clientHeight));
   if (Math.abs(body.scrollTop - top) < 2) return true;
   if (smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) body.scrollTo({ top, behavior: 'smooth' });
   else body.scrollTop = top;
@@ -5569,7 +5617,7 @@ function spyTickerPage(): void {
   tickerSpy.queued = false;
   tickerSpy.relayout = false;
   if (!tickerPage.ticker || el.tickerPage.hidden) return;
-  if (tickerSpy.jump) { if (relayout) jumpTickerPage(tickerSpy.jump, false); markTickerTab(tickerSpy.jump); return; }
+  if (tickerSpy.jump) { if (relayout) jumpTickerPage(tickerSpy.jump, false); markTickerTab(sectionOf(tickerSpy.jump) ?? ''); return; }
   const body = el.tickerPageBody;
   const key = activeAnchor(tickerAnchors(), body.scrollTop + body.clientHeight / 3, body.scrollTop + body.clientHeight >= body.scrollHeight - 2);
   if (key) markTickerTab(key);
@@ -5583,11 +5631,10 @@ function queueTickerSpy(relayout: boolean): void {
   requestAnimationFrame(spyTickerPage);
 }
 
-// ---- SEC charts of the fundamentals app, the first four sections of the page (core/ticker FUNDAMENTALS_*) ----
-// One frame, outside #tp-content, so a redraw of the panes never reloads it; it waits invisible over the page colours
-// until the embedded page reports its height (no white while it loads, owner 2026-12-04), and goes away with its tabs for
-// a company the published cache does not hold or the embedded page says it has no data for. head=0: no company header,
-// the page head above already names it
+// ---- the financial statements: where they come from is decided in core/ticker/statements-source.ts ----
+// For a company of the fundamentals cache its SEC charts in one frame, which a redraw of the page never reloads; it waits invisible over the page colours
+// until the embedded page reports its height (no white while it loads, owner 2026-12-04). A company the cache does not hold,
+// or whose page has no data or does not answer, gets the statements of the feed. head=0: no company header, the page names it
 const fundamentalsEmbed: { tickers: Set<string> | null; asked: boolean; missing: Record<string, boolean>; gaveUp: Record<string, boolean>; src: string } = { tickers: null, asked: false, missing: {}, gaveUp: {}, src: '' };
 
 // the period and view switches the SEC frame said last; busy while it loads another company; `claimed`: the last word sent to it
@@ -5598,19 +5645,28 @@ let switchesPosted = '';
 function askFundamentalsTickers(): void {
   if (fundamentalsEmbed.asked) return;
   fundamentalsEmbed.asked = true;
-  fetch(FUNDAMENTALS_INDEX)
+  fetch(FUNDAMENTALS_INDEX, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     .then(r => (r.ok ? r.json() : null))
     .then(json => { fundamentalsEmbed.tickers = fundamentalsTickers(json); })
     .catch(() => { fundamentalsEmbed.tickers = new Set<string>(); })
     .then(() => { if (tickerPage.ticker && !el.tickerPage.hidden) renderTickerPage(); });
 }
 
-/** The frame holds sections for the open ticker: the cache lists it and the embedded page did not say it has nothing */
+/** The source of the statements of the open ticker and the view shown now */
+function statementsNow(): { source: StatementsSource; view: StatementsView } {
+  const ticker = String(tickerPage.ticker || '');
+  const source = statementsSource({ ticker, cached: fundamentalsEmbed.tickers, failed: !!fundamentalsEmbed.missing[ticker] || !!fundamentalsEmbed.gaveUp[ticker], dark: document.documentElement.classList.contains('dark'), lang: getLocale() });
+  const meta = metaCache.get(ticker);
+  // without statements in the feed there is no table to choose
+  return { source, view: statementsView(source.kind === 'frame' && meta !== undefined && !hasStatements(meta) ? null : tickerPage.view, source) };
+}
+
+/** The frame holds the statements on the page now */
 function fundamentalsShown(): boolean {
-  const ticker = tickerPage.ticker;
-  const list = fundamentalsEmbed.tickers;
   const s = store;
-  return !!(ticker && list && list.has(ticker) && !fundamentalsEmbed.missing[ticker] && s && s.keyIndex.has(ticker));
+  if (!tickerPage.ticker || !s || !s.keyIndex.has(tickerPage.ticker)) return false;
+  const now = statementsNow();
+  return now.source.kind === 'frame' && now.view === 'charts';
 }
 
 function renderFundamentalsEmbed(on: boolean): void {
@@ -5624,8 +5680,9 @@ function renderFundamentalsEmbedNow(on: boolean): void {
   el.tickerPageFundamentals.hidden = !shown;
   if (!shown || !ticker) return;
   const dark = document.documentElement.classList.contains('dark');
-  const src = fundamentalsEmbedUrl(ticker, dark, getLocale());
-  if (src === fundamentalsEmbed.src) return;
+  const source = statementsNow().source;
+  const src = source.kind === 'frame' ? source.url : '';
+  if (!src || src === fundamentalsEmbed.src) return;
   fundamentalsEmbed.src = src;
   fundSwitches.busy = !!fundSwitches.now;
   fundSwitches.claimed = '';
@@ -5637,6 +5694,7 @@ function renderFundamentalsEmbedNow(on: boolean): void {
   el.tickerPageFundamentalsLoading.hidden = false;
   el.tickerPageFundamentalsLoading.textContent = t('tp.fundamentalsLoading', { ticker });
   frame.src = src;
+  setTimeout(() => giveUpFundamentals(src, ticker), 2 * EMBED_GIVE_UP_MS); // when not even a load comes
 }
 
 // the embedded page's own messages only: its height, where its sections start, or that it has nothing for the ticker
@@ -5661,6 +5719,7 @@ window.addEventListener('message', event => {
     return;
   }
   if (message.kind === 'height') {
+    if (el.tickerPageFundamentals.hidden) return; // the table is shown: a hidden frame has no height of its own
     // the panes below move with the frame: when the reader is below it, the view keeps its place (overflow-anchor is off
     // on #tp-body, so this is the only correction in every browser)
     const body = el.tickerPageBody;
@@ -5669,16 +5728,14 @@ window.addEventListener('message', event => {
     frame.style.height = `${message.height}px`;
     frame.style.opacity = '1';
     el.tickerPageFundamentalsLoading.hidden = true;
-    if (below && !tickerSpy.jump) body.scrollTop += message.height - rect.height;
-    reportEmbed();
+    if (tickerSpy.jump) jumpTickerPage(tickerSpy.jump, false); // before the next paint, so a link below the frame stands still
+    else if (below) body.scrollTop += message.height - rect.height;
   } else if (message.kind === 'sections') {
     tickerSpy.tops = message.tops;
   } else {
     fundamentalsEmbed.missing[message.ticker || String(tickerPage.ticker)] = true;
     el.tickerPageFundamentals.hidden = true;
     fundSwitches.now = null; fundSwitches.busy = false; fundSwitches.claimed = '';
-    if (STATEMENT_TABS.some(key => key === tickerPage.tab)) tickerPage.tab = PANE_TABS[0];
-    if (STATEMENT_TABS.some(key => key === tickerSpy.jump)) tickerSpy.jump = '';
     renderTickerPage();
     return;
   }
@@ -5698,24 +5755,21 @@ window.addEventListener('message', event => {
     el.tickerPageBody.scrollTop = message.top; // the browser keeps it inside the page
     return;
   }
-  if (!hostedNow() || tickerPageTabs().indexOf(message.tab) < 0) return;
-  tickerSpy.jump = message.tab; markTickerTab(message.tab); jumpTickerPage(message.tab, true);
+  if (hostedNow() && jumpTickerPage(message.tab, true)) tickerSpy.jump = message.tab; // a tab id from before the one page finds its section too
 });
 
 // ---- embed mode: how the loading goes, for the window around the frame and on the page itself ----
 // owner 2026-12-08: "it would be nice to show a spinner ... now it can appears and we dont know if it was loading or there
 // are no data". Each change goes to the parent as { source: 'stocks-embed', ticker, state } (core/ticker embedMessage) and
-// the page shows its own spinner until the first section has its data, so the frame alone is clear too. The SEC charts
-// frame that has not reported its height 15 s after it loaded counts as absent, so the spinner never stays for good
+// the page shows its own spinner until the feed is in and the overview, its first section, is drawn. The SEC charts frame
+// that has not reported its height 15 s after it loaded gives its place to the statements of the feed
 const EMBED_GIVE_UP_MS = 15000;
 let embedPosted = '';
 
 function tickerPageEmbedState(ticker: string): EmbedState {
   const s = store;
   const inFeed = !!(s && s.keyIndex.has(ticker));
-  const drawn = el.tickerPageFundamentalsFrame.style.opacity === '1';
-  const charts = fundamentalsEmbed.tickers === null ? 'unknown' : !fundamentalsShown() || fundamentalsEmbed.gaveUp[ticker] ? 'none' : drawn ? 'drawn' : 'loading';
-  return embedState({ feed: state.loading ? 'loading' : feedFailed ? 'failed' : 'loaded', inFeed, charts, firstPane: paneReady(ticker, PANE_TABS[0]) });
+  return embedState({ feed: state.loading ? 'loading' : feedFailed ? 'failed' : 'loaded', inFeed });
 }
 
 let tickerPosted = '';
@@ -5864,26 +5918,30 @@ function wrapTickerPage(from: 'tab' | 'top' | 'bottom'): void {
     return;
   }
   if (from !== 'bottom') return;
-  tickerSpy.jump = '';
-  body.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  tickerSpy.jump = tickerPageTabs()[0] ?? ''; // a jump like a click on the first link, so a section that loads on the way does not stop it
+  jumpTickerPage(tickerSpy.jump, true);
+}
+
+/** The frame at `src` stayed silent: the statements of the feed take its place */
+function giveUpFundamentals(src: string, ticker: string): void {
+  if (fundamentalsEmbed.src !== src || el.tickerPageFundamentalsFrame.style.opacity === '1') return;
+  fundamentalsEmbed.gaveUp[ticker] = true;
+  fundamentalsEmbed.src = '';
+  if (tickerPage.ticker === ticker) renderTickerPage();
 }
 
 function watchFundamentalsLoad(): void {
-  if (!EMBED) return;
   el.tickerPageFundamentalsFrame.addEventListener('load', () => {
     const src = fundamentalsEmbed.src;
     const ticker = tickerPage.ticker;
-    if (!src || !ticker) return;
-    setTimeout(() => {
-      if (fundamentalsEmbed.src !== src || el.tickerPageFundamentalsFrame.style.opacity === '1') return;
-      fundamentalsEmbed.gaveUp[ticker] = true;
-      reportEmbed();
-    }, EMBED_GIVE_UP_MS);
+    if (src && ticker) setTimeout(() => giveUpFundamentals(src, ticker), EMBED_GIVE_UP_MS);
   });
 }
 
 function closeTickerPage(): void {
   if (EMBED) return;
+  closeZoom();
+  tvView?.show(null);
   tickerPage.ticker = null;
   el.tickerPage.hidden = true;
 }
@@ -5943,6 +6001,24 @@ function similarTabHtml(ticker: string, index: number): string {
   </section>`;
 }
 
+/** Fills a slot when its content changed (`always`: a form whose typed text may differ from what it shows) */
+function fillSlot(name: string, html: string, always = false): void {
+  const slot: any = el.tickerPageContent.querySelector(`[data-tp-slot="${name}"]`);
+  if (!always && paneHtmls.get(slot) === html) return;
+  paneHtmls.set(slot, html);
+  slot.innerHTML = html;
+}
+
+/** Remembers the section at the top of the view; the returned step puts it back where it was after the page above it changed */
+function holdTickerPlace(): () => void {
+  const body = el.tickerPageBody;
+  const scroll = body.scrollTop;
+  const line = body.getBoundingClientRect().top + 1;
+  const pane = tickerPageTabs().map(paneOf).filter(p => !p.hidden && p.getBoundingClientRect().top <= line).pop();
+  const top = pane ? pane.getBoundingClientRect().top : 0;
+  return () => { if (body.scrollTop !== scroll) body.scrollTop = scroll; if (pane && !pane.hidden && scroll > 0 && !tickerSpy.jump) { const moved = pane.getBoundingClientRect().top - top; if (moved) body.scrollTop += moved; } };
+}
+
 function renderTickerPage(): void {
   const ticker = tickerPage.ticker;
   if (!ticker) return;
@@ -5951,49 +6027,124 @@ function renderTickerPage(): void {
   el.tickerPageTitle.textContent = index === undefined || !s ? ticker : `${ticker} · ${s.name[index]}`;
   el.tickerPageClose.title = t('tp.close');
   el.tickerPageClose.setAttribute('aria-label', t('tp.close'));
-  if (index === undefined || !s) {
+  const none = index === undefined || !s;
+  el.tickerPageNone.hidden = !none;
+  if (none) {
     el.tickerPageTabs.innerHTML = '';
     el.tickerPageTabs.dataset.tabs = '';
     el.tickerPageEnd.hidden = true;
-    el.tickerPageContent.innerHTML = `<p class="scr-muted">${escapeHtml(t(state.loading ? 'tp.loading' : 'tp.noStock', { ticker }))}</p>`;
+    el.tickerPageNone.textContent = t(state.loading ? 'tp.loading' : 'tp.noStock', { ticker });
+    el.tickerPageContent.querySelectorAll('[data-tp-pane]').forEach((pane: any) => { pane.hidden = true; });
+    tvView?.show(null);
     renderFundamentalsEmbed(false);
     reportEmbed();
     reportTabs();
     return;
   }
-  renderFundamentalsEmbed(true);
+  ensureTickerPageData(ticker);
+  const place = holdTickerPlace();
   const tabs = tickerPageTabs();
-  if (tabs.indexOf(tickerPage.tab) < 0) tickerPage.tab = tabs[0];
+  if (!tabs.some(tab => tab === tickerPage.tab)) tickerPage.tab = tabs[0];
   const tabsKey = `${getLocale()} ${tabs.join(' ')}`;
   if (el.tickerPageTabs.dataset.tabs !== tabsKey) { // drawn again only when they change, so the strip keeps its scroll
     el.tickerPageTabs.dataset.tabs = tabsKey;
     const chartPill = CHART_HOST ? `<button type="button" role="tab" class="ui-chip" data-tp-go="chart" aria-selected="false">${escapeHtml(t('tp.tab.chart'))}</button>` : '';
     el.tickerPageTabs.innerHTML = chartPill + tabs.map(tab => `<button type="button" role="tab" class="ui-chip" data-tp-tab="${tab}" aria-selected="${tickerPage.tab === tab}">${escapeHtml(t(`tp.tab.${tab}`))}</button>`).join('');
   }
-  const scroll = el.tickerPageBody.scrollTop;
+  el.tickerPageContent.querySelectorAll('[data-tp-pane]').forEach((pane: any) => {
+    pane.hidden = !tabs.some(tab => tab === pane.dataset.tpPane);
+    pane.querySelector('.tp-pane-title').textContent = t(`tp.title.${pane.dataset.tpPane}`);
+  });
   const focused: any = document.activeElement;
-  const focusKey = focused && focused.dataset && el.tickerPageBody.contains(focused) ? focused.dataset.dcf ? `[data-dcf="${focused.dataset.dcf}"]` : '' : '';
-  ensureTickerPageData(ticker);
+  const focusKey = focused && focused.dataset && el.tickerPageBody.contains(focused) ? tickerFocusKey(focused) : '';
   const meta = metaCache.has(ticker) ? metaCache.get(ticker) : null;
-  const message = (pane: string) => (tickerPage.message && tickerPage.messageAt === pane ? `<p class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</p>` : '');
-  const paneHtml = (pane: string): string => {
-    if (!paneReady(ticker, pane)) return `<p class="scr-muted">${escapeHtml(t('tp.loading', { ticker }))}</p>`;
-    if (pane === 'overview') return overviewTabHtml(ticker, index);
-    if (pane === 'similar') return similarTabHtml(ticker, index);
-    if (pane === 'peers') return peersTabHtml(ticker, index);
-    if (pane === 'statements' || pane === 'charts') return meta ? (pane === 'statements' ? statementsTabHtml(ticker, meta) : chartsTabHtml(ticker, meta)) : `<p class="scr-muted">${escapeHtml(t('tp.noMeta', { ticker }))}</p>`;
-    if (pane === 'dcf') return message(pane) + dcfTabHtml(ticker, index, meta);
-    return '';
-  };
-  el.tickerPageContent.innerHTML = PANE_TABS.map(pane => `<div class="tp-pane" data-tp-pane="${pane}"><h2 class="tp-pane-title">${escapeHtml(t(`tp.tab.${pane}`))}</h2>${paneHtml(pane)}</div>`).join('');
+  const loading = `<p class="scr-muted">${escapeHtml(t('tp.loading', { ticker }))}</p>`;
+  renderTickerChart(ticker);
+  fillSlot('overview', overviewTabHtml(ticker, index));
+  renderStatements(ticker, meta, loading);
+  fillSlot('dividends', !paneReady(ticker, 'dividends') ? loading : meta ? payoutsPaneHtml(ticker, index, meta) : '');
+  fillSlot('similar', peersTabHtml(ticker, index) + similarTabHtml(ticker, index), true);
+  const message = tickerPage.message && tickerPage.messageAt === 'dcf' ? `<p class="scr-muted" id="tp-message">${escapeHtml(tickerPage.message)}</p>` : '';
+  fillSlot('dcf', paneReady(ticker, 'dcf') ? message + dcfTabHtml(ticker, index, meta) : loading, true);
+  restoreZoom(el.tickerPageContent);
   el.tickerPageEnd.hidden = false;
   el.tickerPageEndText.textContent = t(CHART_HOST ? 'tp.end.chart' : 'tp.end.top');
   el.tickerPageEndBtn.textContent = t(CHART_HOST ? 'tp.end.btn.chart' : 'tp.end.btn.top');
-  el.tickerPageBody.scrollTop = scroll;
-  if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && typeof again.focus === 'function') again.focus(); }
+  place();
+  if (focusKey) { const again: any = el.tickerPageBody.querySelector(focusKey); if (again && again !== document.activeElement && typeof again.focus === 'function') again.focus({ preventScroll: true }); }
   queueTickerSpy(true);
   reportEmbed();
   reportTabs();
+}
+
+/** What finds the focused control again after a redraw: a DCF field or a pill of the page */
+function tickerFocusKey(node: any): string {
+  const kept: Array<[string, string]> = [['dcf', 'data-dcf'], ['tpStatements', 'data-tp-statements'], ['tpPrice', 'data-tp-price'], ['tpInterval', 'data-tp-interval']];
+  const own = kept.filter(k => node.dataset[k[0]])[0];
+  return own ? `[${own[1]}="${node.dataset[own[0]]}"]` : '';
+}
+
+/** The TradingView chart with its intervals; the frames follow the theme and the language and load near the screen (ticker-page/tv-view.ts) */
+function renderTickerChart(ticker: string): void {
+  const symbols = chartSymbols(ticker);
+  if (!tvView) tvView = createTvView(el.tickerPageTv, el.tickerPageBody, symbol => { const link: any = document.getElementById('tp-tv-open'); if (link) link.href = tvChartUrl(symbol); });
+  if (!symbols.length) { fillSlot('chart', ''); tvView.show(null); return; }
+  const shown = shownIntervals(tickerPage.intervals);
+  fillSlot('chart', `${segHtml({ label: t('tp.tv.intervals'), attr: 'data-tp-interval', on: id => tickerPage.intervals.some(iv => iv === id), items: TV_INTERVALS.map(iv => ({ id: iv, label: t(`tp.tv.${iv}`), tip: pageTip(`tv.${iv}`) })) })}
+    <button type="button" class="ui-btn ui-sm ui-icon is-ghost" data-tp-act="tv-reset" aria-label="${escapeHtml(t('tp.tv.reset'))}" title="${escapeHtml(pageTip('tv.reset'))}">\u21ba</button>
+    <a id="tp-tv-open" class="tp-link" href="${escapeHtml(tvChartUrl(symbols[0]))}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(pageTip('tv.open'))}">TradingView \u2197</a>`);
+  tvView.show({ ticker, symbols, dark: document.documentElement.classList.contains('dark'), lang: getLocale(), intervals: shown });
+}
+
+/** The financial statements, once: the frame, the charts or the table of the feed */
+function renderStatements(ticker: string, meta: any, loading: string): void {
+  renderFundamentalsEmbed(true);
+  const now = statementsNow();
+  const ready = paneReady(ticker, 'statements');
+  const wait = now.source.kind === 'wait' && now.view === 'charts';
+  fillSlot('statements-view', !wait && ready && hasStatements(meta) ? viewSwitchHtml(now.view, now.source.kind === 'frame') : '');
+  fillSlot('statements', fundamentalsShown() ? '' : wait || !ready ? loading
+    : meta ? feedStatementsHtml({ meta, view: now.view, usd: tickerPage.usd, money: formatMoney, narrow: !!narrowPage && narrowPage.matches }) : `<p class="scr-muted">${escapeHtml(t('tp.noMeta', { ticker }))}</p>`);
+}
+
+/** One figure of the feed row with its name and tooltip; '' when the stock has none */
+function figureOf(metrics: any, key: string): string {
+  const value = numberOrNull(metrics[key]);
+  if (value === null) return '';
+  const shown = ['dividendRate', 'week52Low', 'week52High', 'athPrice'].indexOf(key) >= 0 ? formatPrice(value) : metricValueText(key, value);
+  const day = key === 'athPrice' && metrics.athDate ? ` <small>${escapeHtml(metrics.athDate)}</small>` : '';
+  return `<div class="tp-kv" title="${escapeHtml(columnTipText(key))}"><span>${escapeHtml(metricLabel(key))}</span><strong>${escapeHtml(shown)}${day}</strong></div>`;
+}
+
+function payoutsPaneHtml(ticker: string, index: number, meta: any): string {
+  const metrics = (store && store.raw[index].metrics) || {};
+  const points = priceHistory[ticker] ?? null;
+  if (points === null && historyPages(meta).length) watchPayouts();
+  return payoutsHtml({ ticker, meta, metrics, points, period: tickerPage.period, narrow: !!narrowPage && narrowPage.matches, figure: key => figureOf(metrics, key), price: formatPrice });
+}
+
+/** The price history is read once the section is near the screen */
+function watchPayouts(): void {
+  const pane = paneOf('dividends');
+  if (typeof IntersectionObserver !== 'function') { void loadPriceHistory(); return; }
+  if (!payoutsNear) payoutsNear = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) void loadPriceHistory(); }, { root: el.tickerPageBody, rootMargin: '800px 0px' });
+  payoutsNear.unobserve(pane);
+  payoutsNear.observe(pane);
+}
+
+async function loadPriceHistory(): Promise<void> {
+  const ticker = tickerPage.ticker;
+  const pages = ticker ? historyPages(metaCache.get(ticker) ?? null) : [];
+  if (!ticker || !pages.length || priceHistory[ticker] || priceLoads.has(ticker)) return;
+  priceLoads.add(ticker);
+  try {
+    const parts = await Promise.all(pages.map(page => fetchPage(ticker, page)));
+    priceHistory[ticker] = parts.reduce((all: PricePoint[], part) => all.concat(pricePoints(part.headers, part.rows)), []).sort((a, b) => (a.date < b.date ? -1 : 1));
+  } catch (error) {
+    console.warn(`Failed to load the price history of ${ticker}:`, error);
+    priceHistory[ticker] = 'failed';
+  } finally { priceLoads.delete(ticker); }
+  if (tickerPage.ticker === ticker) renderTickerPage();
 }
 
 /** Adds X and the picked hits to the chosen group, or to a new group named in the input */
@@ -6040,13 +6191,26 @@ function onTickerPageClick(event: any): void {
   const sw = target.closest('[data-tp-period],[data-tp-view]');
   if (sw) { if (sw.getAttribute('aria-disabled') !== 'true') setFundSwitch(sw.dataset.tpPeriod ? { period: sw.dataset.tpPeriod } : { view: sw.dataset.tpView }); return; }
   const tab = target.closest('[data-tp-tab]');
-  if (tab) { tickerSpy.jump = tab.dataset.tpTab; markTickerTab(tickerSpy.jump); jumpTickerPage(tickerSpy.jump, true); return; }
+  if (tab) { tickerSpy.jump = tab.dataset.tpTab; jumpTickerPage(tickerSpy.jump, true); return; }
+  const zoom = target.closest('[data-tp-zoom]');
+  if (zoom) { toggleZoom(zoom); return; }
+  const choice = target.closest('[data-tp-statements],[data-tp-price],[data-tp-interval]');
+  if (choice) {
+    const d = choice.dataset;
+    if (d.tpStatements) tickerPage.view = STATEMENTS_VIEWS.filter(v => v === d.tpStatements)[0] ?? null;
+    else if (d.tpPrice) tickerPage.period = PRICE_PERIODS.filter(p => p === d.tpPrice)[0] ?? tickerPage.period;
+    else tickerPage.intervals = TV_INTERVALS.filter(iv => iv === d.tpInterval).reduce((all: TvInterval[], iv) => toggleInterval(all, iv), tickerPage.intervals);
+    saveTickerPageChoices();
+    renderTickerPage();
+    return;
+  }
   const open = target.closest('[data-tp-open]');
   if (open) { openTickerPage(open.dataset.tpOpen); return; }
   const button = target.closest('[data-tp-act]');
   if (!button) return;
   const act = button.dataset.tpAct;
   if (act === 'wrap') wrapTickerPage('bottom');
+  else if (act === 'tv-reset') tvView?.reset();
   else if (act === 'group') { tickerPage.group = button.dataset.value; tickerPage.picked = {}; persistSimilar(); renderTickerPage(); }
   else if (act === 'add-peers') addSimilarToPeers();
   else if (act === 'make-filter') makeFilterFromTicker();
@@ -6093,6 +6257,7 @@ function bindEdgePull(): void {
   const feedWheel = (deltaY: number, at: number) => {
     const active: any = document.activeElement;
     if (active && ['INPUT', 'TEXTAREA', 'SELECT'].indexOf(active.tagName) >= 0) return;
+    if (document.documentElement.classList.contains('tp-zooming')) return;
     const result = edgeWheel(pull, { deltaY, at, atTop: atTop(), atBottom: atBottom() });
     pull = result.next;
     setBar(result.next.edge, result.progress);
@@ -6139,6 +6304,7 @@ function bindEdgePull(): void {
 function bindTickerPageEvents(): void {
   el.tickerPage.addEventListener('click', onTickerPageClick);
   if (wideHead) wideHead.addEventListener('change', syncFundSwitches);
+  if (narrowPage) narrowPage.addEventListener('change', () => { if (tickerPage.ticker) renderTickerPage(); });
   el.tickerPage.addEventListener('change', onTickerPageChange);
   el.tickerPageClose.addEventListener('click', closeTickerPage);
   watchFundamentalsLoad();
@@ -6146,7 +6312,7 @@ function bindTickerPageEvents(): void {
   // the page grows as its sections load and with the window: the host's bar follows
   if (typeof ResizeObserver === 'function') {
     const sized = new ResizeObserver(queueScroll);
-    [el.tickerPageBody, document.getElementById('tp-fundamentals'), document.getElementById('tp-content'), document.getElementById('tp-end')].forEach(node => { if (node) sized.observe(node); });
+    [el.tickerPageBody, document.getElementById('tp-content'), document.getElementById('tp-end')].forEach(node => { if (node) sized.observe(node); });
   }
   bindEdgePull();
   const own = () => { tickerSpy.jump = ''; };
@@ -6155,7 +6321,7 @@ function bindTickerPageEvents(): void {
     const tag = event.target && event.target.tagName;
     if (['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' '].indexOf(event.key) >= 0 && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') own();
   });
-  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && tickerPage.ticker && !guideOpen) closeTickerPage(); });
+  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && tickerPage.ticker && !guideOpen && !closeZoom()) closeTickerPage(); });
 }
 
 // ---- ticker page sections of plan stage 7: overview, statements, long-run charts, peers, DCF ----
@@ -6355,11 +6521,11 @@ function overviewTabHtml(ticker: string, id: number): string {
     const v = key === 'price' ? numberOrNull(raw.price) ?? numberOrNull(metrics.price) : numberOrNull(metrics[key]);
     return v === null ? DASH : formatByFmt(fmt, v);
   };
-  const figures = OVERVIEW_KEYS.map(k => `<div class="tp-kv"><span>${escapeHtml(t(`tp.k.${k.key}`))}</span><strong>${escapeHtml(value(k.key, k.fmt))}${oldValuationHtml(raw, k.key)}</strong></div>`).join('')
+  const figures = OVERVIEW_KEYS.map(k => `<div class="tp-kv" title="${escapeHtml(columnTipText(k.key))}"><span>${escapeHtml(t(`tp.k.${k.key}`))}</span><strong>${escapeHtml(value(k.key, k.fmt))}${oldValuationHtml(raw, k.key)}</strong></div>`).join('')
     + `<div class="tp-kv tp-kv-wide"><span>${escapeHtml(t('tp.k.sector'))}</span><strong>${escapeHtml([raw.sector, raw.industry].filter(Boolean).join(' · ') || DASH)}</strong></div>`;
   const scoring = scoringRowOf(id);
   const texts = scoringTexts().texts;
-  const scores = SCORE_COLUMN_KEYS.map(key => `<div class="tp-kv"><span>${escapeHtml(metricLabel(key))}</span>${scoreBadgeHtml(key, id)}</div>`).join('');
+  const scores = SCORE_COLUMN_KEYS.map(key => `<div class="tp-kv"><span title="${escapeHtml(columnTipText(key))}">${escapeHtml(metricLabel(key))}</span>${scoreBadgeHtml(key, id)}</div>`).join('');
   const status = scoring && scoring.status ? `<span class="scr-status is-${scoring.status}">${escapeHtml(texts.status[id])}</span>` : DASH;
   return `<section class="tp-section" data-tp-section="overview">
     <h3>${escapeHtml(t('tp.key'))}</h3><div class="tp-grid">${figures}</div>
@@ -6371,68 +6537,6 @@ function overviewTabHtml(ticker: string, id: number): string {
       <div class="tp-kv tp-kv-wide"><span>${escapeHtml(t('tp.flags'))}</span><strong class="${texts.flags[id] ? 'tp-bad' : ''}">${escapeHtml(texts.flags[id] || t('tp.noFlags'))}</strong></div>
     </div>
     ${buyCriteriaHtml(raw)}
-  </section>`;
-}
-
-// ---- statements and charts ----
-
-function statementCell(kind: string, value: number | null, currency: string): string {
-  if (value === null) return DASH;
-  if (kind === 'perShare') return value.toFixed(2);
-  if (kind === 'shares') return `${(value / 1e6).toLocaleString('en-US', { maximumFractionDigits: 1 })}M`;
-  return formatMoney(value, currency);
-}
-
-function statementsTabHtml(ticker: string, meta: any): string {
-  const table = statementTable(meta, { years: 5, usd: tickerPage.usd });
-  const locale = getLocale();
-  const source = t(`tp.st.source.${table.source}`, { currency: table.currency });
-  if (table.source === 'none') return `<section class="tp-section" data-tp-section="statements"><p class="scr-muted">${escapeHtml(source)}</p></section>`;
-  const localCurrency = meta && meta.fundamentals && meta.fundamentals.sec ? String(meta.fundamentals.sec.currency) : table.currency;
-  const toggle = table.hasUsd ? `<button type="button" class="dd-act" data-tp-act="usd" aria-pressed="${tickerPage.usd}">${escapeHtml(tickerPage.usd ? t('tp.st.local', { currency: localCurrency }) : t('tp.st.usd'))}</button>` : '';
-  const heads = table.periods.map((p, i) => `<th class="tp-num">${escapeHtml(p)}${table.ttm[i] && table.ttmEnd ? `<div class="tp-period-end">${escapeHtml(table.ttmEnd)}</div>` : ''}</th>`).join('');
-  const blocks = STATEMENTS.map(st => {
-    const rows = st.lines.map(line => `<tr data-line="${line.key}"><td>${escapeHtml(pick(line.label, locale))}</td>${table.values[line.key].map((v, i) => {
-      const yoy = table.yoy[line.key][i];
-      return `<td class="tp-num">${escapeHtml(statementCell(line.kind, v, table.currency))}${yoy === null ? '' : `<div class="tp-yoy ${yoy >= 0 ? 'is-up' : 'is-down'}">${yoy >= 0 ? '+' : ''}${yoy.toFixed(1)}%</div>`}</td>`;
-    }).join('')}</tr>`).join('');
-    return `<h3>${escapeHtml(pick(st.title, locale))}</h3><div class="scr-table-wrap themed-scroll tp-table-wrap"><table class="scr-conds tp-table" data-statement="${st.id}"><thead><tr><th>${escapeHtml(t('tp.st.line'))}</th>${heads}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  }).join('');
-  return `<section class="tp-section" data-tp-section="statements"><div class="tp-row"><p class="scr-muted">${escapeHtml(source)}; ${escapeHtml(t('tp.st.yoy'))}</p>${toggle}</div>${blocks}</section>`;
-}
-
-const CHART_COLORS = ['#2563eb', '#16a34a', '#d97706', '#db2777'];
-
-function chartSvg(series: ChartSeries[], label: (v: number) => string, title: string): string {
-  const periods = series.length ? series[0].points.map(p => p.period) : [];
-  if (periods.length < 2) return `<p class="scr-muted">${escapeHtml(t('tp.ch.none'))}</p>`;
-  const W = 720, H = 240, L = 64, R = 12, T = 12, B = 28;
-  const scale = chartScale(series);
-  const x = (i: number) => L + (i * (W - L - R)) / (periods.length - 1);
-  const y = (v: number) => T + ((scale.max - v) * (H - T - B)) / (scale.max - scale.min);
-  const ticks = [scale.min, scale.min + (scale.max - scale.min) / 2, scale.max].concat(scale.min < 0 ? [0] : []);
-  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="${v === 0 ? 'tp-axis' : 'tp-grid-line'}"/><text x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="tp-tick">${escapeHtml(label(v))}</text>`).join('');
-  const xs = periods.map((p, i) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="tp-tick">${escapeHtml(p)}</text>`).join('');
-  const lines = series.map((s, k) => {
-    const segments: string[] = [];
-    let current: string[] = [];
-    s.points.forEach((p, i) => {
-      if (p.value === null) { if (current.length) segments.push(current.join(' ')); current = []; return; }
-      current.push(`${x(i).toFixed(1)},${y(p.value).toFixed(1)}`);
-    });
-    if (current.length) segments.push(current.join(' '));
-    const dots = s.points.map((p, i) => (p.value === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="2.5" fill="${CHART_COLORS[k]}"><title>${escapeHtml(`${pick(s.label)} ${p.period}: ${label(p.value)}`)}</title></circle>`)).join('');
-    return segments.map(points => `<polyline points="${points}" fill="none" stroke="${CHART_COLORS[k]}" stroke-width="2"/>`).join('') + dots;
-  }).join('');
-  const legend = series.map((s, k) => `<span class="tp-legend"><i style="background:${CHART_COLORS[k]}"></i>${escapeHtml(pick(s.label))}</span>`).join('');
-  return `<figure class="tp-chart"><figcaption>${escapeHtml(title)} ${legend}</figcaption><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(title)}">${grid}${xs}${lines}</svg></figure>`;
-}
-
-function chartsTabHtml(ticker: string, meta: any): string {
-  const data = longRunSeries(meta, tickerPage.usd);
-  return `<section class="tp-section" data-tp-section="charts">
-    ${chartSvg(data.amounts, v => formatMoney(v, data.currency), t('tp.ch.amounts', { currency: data.currency }))}
-    ${chartSvg(data.margins, v => `${v.toFixed(0)}%`, t('tp.ch.margins'))}
   </section>`;
 }
 
@@ -6452,10 +6556,9 @@ function peersTabHtml(ticker: string, id: number): string {
       <td class="tp-num">${formatMoney(r.marketCap)}</td><td class="tp-num">${formatMoney(r.revenue)}</td><td class="tp-num">${formatMoney(r.netIncome)}</td><td class="tp-num">${formatMoney(r.fcf)}</td>
       <td class="tp-num">${x(r.pe)}</td><td class="tp-num">${x(r.peg)}</td><td class="tp-num">${x(r.pegHist)}</td><td class="tp-num">${x(r.pb)}</td><td class="tp-num">${x(r.ps)}</td></tr>`;
   }).join('');
-  return `<section class="tp-section" data-tp-section="peers"><p class="scr-muted">${escapeHtml(basis)}. ${escapeHtml(t('tp.peers.note'))}</p>
+  return `<section class="tp-section" data-tp-section="peers"><h3>${escapeHtml(t('tp.peers.title'))}</h3><p class="scr-muted">${escapeHtml(basis)}. ${escapeHtml(t('tp.peers.note'))}</p>
     <div class="scr-table-wrap themed-scroll tp-table-wrap"><table class="scr-conds tp-table" id="tp-peers-table"><thead><tr><th>${escapeHtml(t('similar.col.ticker'))}</th><th>${escapeHtml(t('similar.col.name'))}</th>
-    <th class="tp-num">${escapeHtml(t('tp.k.marketCap'))}</th><th class="tp-num">${escapeHtml(t('tp.peers.revenue'))}</th><th class="tp-num">${escapeHtml(t('tp.peers.ni'))}</th><th class="tp-num">${escapeHtml(t('tp.peers.fcf'))}</th>
-    <th class="tp-num">P/E</th><th class="tp-num">PEG</th><th class="tp-num">${escapeHtml(t('tp.peers.pegHist'))}</th><th class="tp-num">P/B</th><th class="tp-num">P/S</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    ${([['marketCap', t('tp.k.marketCap')], ['revenueTtm', t('tp.peers.revenue')], ['netIncomeTtm', t('tp.peers.ni')], ['fcfTtm', t('tp.peers.fcf')], ['pe', 'P/E'], ['peg', 'PEG'], ['pegHist', t('tp.peers.pegHist')], ['pb', 'P/B'], ['ps', 'P/S']]).map(c => `<th class="tp-num" title="${escapeHtml(columnTipText(c[0]))}">${escapeHtml(c[1])}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
 // ---- DCF ----
@@ -6556,7 +6659,7 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
     ? `<p class="scr-flag tp-gap" id="tp-dcf-gap">${escapeHtml(t('dcf.gap', { gap: view.gap.gap.toFixed(1) }))}</p>`
     : `<p class="scr-muted" id="tp-dcf-gap">${escapeHtml(t('dcf.noGap', { threshold: DCF_GAP_PCT }))}</p>`;
   return `<section class="tp-section" data-tp-section="dcf">
-    <div class="tp-row"><h3>${escapeHtml(t('dcf.title'))}</h3><button type="button" class="dd-act" data-tp-act="dcf-reset">${escapeHtml(t('dcf.reset'))}</button>${researchToolsHtml('dcf', ticker)}</div>
+    <div class="tp-row"><button type="button" class="dd-act" data-tp-act="dcf-reset">${escapeHtml(t('dcf.reset'))}</button>${researchToolsHtml('dcf', ticker)}</div>
     <p class="scr-muted">${escapeHtml(t('dcf.basis', { basis: feed.basis }))}${feed.foreign ? ` · ${escapeHtml(t('dcf.foreign'))}` : ''}</p>
     ${own.length ? `<p class="scr-muted" id="tp-dcf-own">${escapeHtml(t('dcf.own', { fields: own.map(field => splitUnit(t(DCF_LABELS[field])).name).join('; ') }))}</p>` : ''}
     <p class="scr-muted" id="tp-eps-operating">${escapeHtml(feed.epsOperating === null ? t('dcf.epsOperating.none') : t('dcf.epsOperating.info', { value: `$${cents(feed.epsOperating).toFixed(2)}`, tax: pct(feed.taxRate), reported: feed.eps === null ? DASH : `$${cents(feed.eps).toFixed(2)}` }))}</p>
@@ -6683,12 +6786,12 @@ function setSignalsOpen(open: boolean): void {
   if (open) { void loadSignals(); el.signalsClose.focus(); } else focusOpener(el.signalsBtn);
 }
 
-/** #signals opens the Signals view, #sectors the Sectors page, #ticker=AAPL the ticker page (links of the weekly issue); true when the hash was one of them */
+/** #signals opens the Signals view, #sectors the Sectors page, #ticker=AAPL the ticker page, #ticker=AAPL&tab=dividends at a section; true when the hash was one of them */
 function applyHashView(): boolean {
   const hash = String(location.hash || '').replace(/^#/, '');
-  const ticker = tickerOfHash(hash);
-  if (hash !== 'signals' && hash !== 'sectors' && !ticker) return false;
-  if (ticker) openTickerPage(ticker);
+  const link = tickerLink(hash);
+  if (hash !== 'signals' && hash !== 'sectors' && !link) return false;
+  if (link) openTickerPage(link.ticker, link.tab);
   else if (hash === 'sectors') setSectorsOpen(true);
   else setSignalsOpen(true);
   return true;
@@ -7656,6 +7759,7 @@ function init(): void {
   screener.restore();
   screener.restorePeers();
   restoreSimilar();
+  restoreTickerPageChoices(lsGetJson(TICKER_PAGE_KEY, null));
   restoreSectors();
   restoreMembersFilter();
   restoreResearch();
