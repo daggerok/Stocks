@@ -131,6 +131,7 @@ describe('controls', () => {
     expect(() => resolveControls({}, {}, {}, { SEC_UA: 'x\0bad' })).toThrow();
     expect(() => resolveControls({}, 'not an object')).toThrow();
     expect(() => readConfig({ EXCHANGES: ' ' })).toThrow('EXCHANGES');
+    expect(() => readConfig({ EXCHANGES: 'NYSE,OTC' })).toThrow('OTC is not one of');
   });
 
   test('defaults, ranges with suffixes, ticker normalization and the SEC contact only from the environment', () => {
@@ -787,6 +788,81 @@ describe('pipeline', () => {
     expect(left.filter((t) => t.startsWith('ZZ'))).toEqual(['ZZB']); // listed, so kept
     expect(left).toContain('AAA');
     expect(await pruneCompanies()).toEqual([]); // listed stocks and folders without meta.json are never removed
+  });
+
+  describe('off the valid exchanges', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    // published before: DDD (OTC in the SEC table), ZZO (not in the table, OTC at Yahoo), ZZN (not in the table, Yahoo fails)
+    const publish = async (tickers: string[]) => {
+      await run(controls());
+      const index = await readIndex();
+      for (const ticker of tickers) {
+        index.companies.push({ ticker, asOfDate: today });
+        await mkdir(join(dir, 'companies', ticker), { recursive: true });
+        await writeFile(join(dir, 'companies', ticker, 'meta.json'), JSON.stringify({ ticker, asOfDate: today }));
+      }
+      await writeFile(join(dir, 'index.json'), JSON.stringify(index));
+      const ranges = JSON.parse(await readText('ranges.json'));
+      for (const ticker of tickers) ranges.ranges[ticker] = { ...ranges.ranges.AAA };
+      await writeFile(join(dir, 'ranges.json'), JSON.stringify(ranges));
+      const signal = (ticker: string) => ({ at: `${today}T00:00:00.000Z`, ticker, type: 'flag-new', id: 'x' });
+      await writeFile(join(dir, 'signals.json'), JSON.stringify({ schemaVersion: 1, generatedAt: '', retentionDays: 90, pendingExits: [], signals: ['AAA'].concat(tickers).map(signal) }));
+    };
+    const tickers = async () => (await readIndex()).companies.map((c: any) => c.ticker);
+    const folders = async () => (await readdir(join(dir, 'companies'))).sort();
+    const otc = (names: string[]) => {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/chart/ZZN?')) return new Response('boom', { status: 500 });
+        if (names.some((t) => url.includes(`/chart/${t}?`))) {
+          const body = chartPayload(url);
+          (body.chart.result[0].meta as any).fullExchangeName = 'OTC Markets OTCPK';
+          return new Response(JSON.stringify(body), { status: 200 });
+        }
+        return mockFetch(input);
+      }) as typeof fetch;
+    };
+
+    test('a full run drops the row, its folder, ranges and signals; a TICKERS run and a failed source drop nothing', async () => {
+      await publish(['DDD', 'ZZN', 'ZZO']);
+      otc(['ZZO']);
+      await run(controls({ TICKERS: 'AAA' }));
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'DDD', 'ZZN', 'ZZO']);
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZN']);
+      expect(await folders()).toEqual(['AAA', 'BBB', 'ZZN']);
+      expect(Object.keys(JSON.parse(await readText('ranges.json')).ranges)).toEqual(['AAA', 'BBB', 'ZZN']);
+      expect(JSON.parse(await readText('signals.json')).signals.map((s: any) => s.ticker)).toEqual(['AAA', 'ZZN']);
+      const before = await readText('index.json');
+      await run(controls());
+      expect(await readText('index.json')).toBe(before);
+    });
+
+    test('a stock the SEC table still has on Nasdaq goes when its Yahoo chart says OTC, and is not published again', async () => {
+      await run(controls());
+      otc(['AAA']);
+      await run(controls({ TICKERS: 'AAA' }));
+      expect(await tickers()).toEqual(['AAA', 'BBB']);
+      await run(controls());
+      await run(controls());
+      expect(await tickers()).toEqual(['BBB']);
+      expect(await folders()).toEqual(['BBB']);
+    });
+
+    test('a truncated SEC table or most of the feed off the exchanges at once drops nothing', async () => {
+      const many = Array.from({ length: 12 }, (_, i) => `ZZ${String.fromCharCode(65 + i)}`);
+      await publish(many);
+      otc(many);
+      chartUrls.length = 0;
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB'].concat(many));
+      const rows = many.map((t, i) => [100 + i, t, t, 'OTC']).concat([[1, 'AAA INC', 'AAA', 'Nasdaq'], [2, 'BBB INC', 'BBB', 'NYSE']]);
+      const broken = globalThis.fetch;
+      globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).includes('company_tickers_exchange')
+        ? new Response(JSON.stringify({ fields: ['cik', 'name', 'ticker', 'exchange'], data: rows }), { status: 200 }) : broken(input))) as typeof fetch;
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB'].concat(many));
+    });
   });
 
   test('ranges.json: the price ranges of the daily closes; a one-ticker run refreshes that ticker and keeps every other entry', async () => {

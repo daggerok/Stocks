@@ -267,6 +267,9 @@ export function parseRanges(env: Record<string, string | undefined>, prefix: 'PE
   return out;
 }
 
+/** The only valid exchanges, as the SEC table names them. Everything else (OTC, TXSE, foreign) is neither read nor published */
+const VALID_EXCHANGES = ['NASDAQ', 'NYSE', 'CBOE'];
+
 export function readConfig(env: Record<string, string | undefined> = process.env): UpdaterConfig {
   const int = (key: string, fallback: number, min: number) => {
     const v = env[key];
@@ -279,6 +282,8 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   const tickers = (env.TICKERS ?? '').split(/[\s,;]+/).map(normalizeTicker).filter(Boolean);
   const exchanges = (env.EXCHANGES ?? 'Nasdaq,NYSE,CBOE').split(/[\s,;]+/).map((e) => e.trim().toUpperCase()).filter(Boolean);
   if (!exchanges.length) throw new Error('EXCHANGES: at least one exchange is required');
+  const invalid = exchanges.filter((e) => VALID_EXCHANGES.indexOf(e) < 0);
+  if (invalid.length) throw new Error(`EXCHANGES: ${invalid.join(', ')} is not one of Nasdaq, NYSE, CBOE`);
   return {
     maxFetches: int('MAX_FETCHES', 0, 0),
     requestSleep: sleepValue && sleepValue.trim() ? Number(sleepValue) : 1,
@@ -1648,7 +1653,10 @@ function closeRange52w(days: ChartDay[]): { low: number | null; high: number | n
  * and the published rows before it were kept (spliceHistory); ranges: this run's price
  * ranges (null without a fresh chart: SKIP_YAHOO, so ranges.json keeps the published entry); candles: this run's candles of
  * five timeframes (null the same way, so candles.json keeps the published entry) */
-export type Outcome = { row: JsonRecord; changed: boolean; checks?: JsonRecord; degraded?: string[]; spliced?: true; ranges: PriceRanges | null; candles: PriceCandles | null } | { skipped: string };
+export type Outcome = { row: JsonRecord; changed: boolean; checks?: JsonRecord; degraded?: string[]; spliced?: true; ranges: PriceRanges | null; candles: PriceCandles | null } | { skipped: string; overTheCounter?: true };
+
+/** Yahoo's full exchange name: "OTC Markets OTCPK", "OTC Markets OTCQB"; its short code (PNK, OQB) does not say it */
+export const isOverTheCounter = (exchangeName: string): boolean => /\bOTC\b/i.test(exchangeName);
 
 /** Preferred shares, warrants, rights and units ("BAC-PB", "XYZ-WT", "ABC-R", "SPAC-UN") are not stocks of the catalog. */
 export function isOperatingTicker(ticker: string): boolean {
@@ -1683,6 +1691,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     const { period1, period2 } = historyPeriods(config.historyRange);
     const query = new URLSearchParams({ period1: String(period1), period2: String(period2), interval: '1d', events: 'div,split', includeAdjustedClose: 'true' });
     chart = parseChart(await fetchJson(`${YAHOO_CHART_URL}/${encodeURIComponent(ticker)}?${query}`, `[ chart     ] ${ticker}`, config, { 'User-Agent': BROWSER_UA }));
+    if (isOverTheCounter(chart.exchangeName)) return { skipped: `over the counter (${chart.exchangeName})`, overTheCounter: true };
     if (!chart.days.length) return { skipped: 'no price history' };
     // A truncated `max` answer never shrinks the published history: Yahoo served 2 bars for some funds on 2026-10-29, and a
     // stock's full answer starts at its listing. A chart that starts more than a month after the published history (whose
@@ -1963,6 +1972,43 @@ async function withoutFrozenTtm(row: JsonRecord): Promise<JsonRecord> {
   const without = (metrics: JsonRecord): JsonRecord => Object.fromEntries(Object.entries(metrics).map(([k, v]) => [k, gone.indexOf(k) >= 0 ? null : v]));
   if (meta.metrics) await writeIfChanged(file, { ...meta, metrics: without(meta.metrics) }, metaText);
   return { ...row, metrics: without(m) };
+}
+
+/** More rows than this off the valid exchanges at once is a broken SEC table or a broken Yahoo answer: then none is dropped */
+const maxOffExchange = (published: number): number => Math.max(10, Math.floor(published * 0.05));
+
+/**
+ * The frozen rows (published, not in the SEC table, so no run refreshes them) that Yahoo has over the counter. Most of a run's
+ * SEC table missing would make every row a frozen one: then nothing is asked. No answer keeps the row
+ */
+async function overTheCounterFrozen(previous: Map<string, JsonRecord>, table: Map<string, Listing>, config: UpdaterConfig): Promise<string[]> {
+  if (config.tickers || config.skipYahoo) return [];
+  const frozen = Array.from(previous.keys()).filter((ticker) => !table.has(ticker)).sort();
+  if (frozen.length > maxOffExchange(previous.size)) {
+    console.warn(`[ exchange  ] WARNING ${frozen.length} of ${previous.size} published stocks are not in the SEC table: it looks truncated, none is checked`);
+    return [];
+  }
+  const out: string[] = [];
+  const queue = frozen.slice();
+  const worker = async (): Promise<void> => {
+    for (let ticker = queue.shift(); ticker; ticker = queue.shift()) {
+      try {
+        const answer = await fetchJson(`${YAHOO_CHART_URL}/${encodeURIComponent(ticker)}?range=5d&interval=1d`, `[ exchange  ] ${ticker}`, config, { 'User-Agent': BROWSER_UA });
+        if (isOverTheCounter(String(answer?.chart?.result?.[0]?.meta?.fullExchangeName ?? ''))) out.push(ticker);
+      } catch (error) { note(`[ exchange  ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+  };
+  await Promise.all(Array.from({ length: config.concurrency }, () => worker()));
+  return out;
+}
+
+/** The folder and the signals of stocks that left the feed. Ranges, candles, scores, sectors and the logos (next logo round) follow the index */
+async function removeStockFiles(tickers: string[]): Promise<void> {
+  for (const ticker of tickers) await rm(companyDir(ticker), { recursive: true, force: true });
+  const signals = parseSignals(await readJson(signalsFile()));
+  if (!signals) return;
+  const listed = (s: { ticker: string }) => tickers.indexOf(s.ticker) < 0;
+  await writeIfChanged(signalsFile(), { ...signals, pendingExits: signals.pendingExits.filter(listed), signals: signals.signals.filter(listed) });
 }
 
 /** --prune: removes the folders of delisted companies the index no longer lists (run by hand, about once a quarter). */
@@ -2777,6 +2823,14 @@ export async function run(controls: Record<string, string | undefined>, options:
   let lastTicker: string | null = cursor || null;
   const deadlineMs = options.deadlineMs ?? SOFT_DEADLINE_MS;
 
+  // off the valid exchanges -> why; a full run drops these rows below
+  const offExchange = new Map<string, string>();
+  for (const ticker of await overTheCounterFrozen(previous, table, config)) offExchange.set(ticker, 'Yahoo OTC');
+  for (const ticker of Array.from(previous.keys())) {
+    const listing = table.get(ticker);
+    if (listing && VALID_EXCHANGES.indexOf(listing.exchange.toUpperCase()) < 0) offExchange.set(ticker, `SEC ${listing.exchange}`);
+  }
+
   const worker = async (): Promise<void> => {
     for (;;) {
       if (config.maxFetches > 0 && processed >= config.maxFetches) return;
@@ -2788,6 +2842,7 @@ export async function run(controls: Record<string, string | undefined>, options:
       try {
         const published = await publishedStock(listing.ticker);
         const out = await processCompany(listing, config, previous.get(listing.ticker) ?? null);
+        if ('skipped' in out && out.overTheCounter && previous.has(listing.ticker)) offExchange.set(listing.ticker, 'Yahoo OTC');
         if ('skipped' in out) { skipped += 1; console.log(progressLine(n, total, listing.ticker, 'skipped', out.skipped)); continue; }
         results.push(out.row);
         if (out.changed) updated += 1;
@@ -2811,7 +2866,7 @@ export async function run(controls: Record<string, string | undefined>, options:
   };
   await Promise.all(Array.from({ length: config.concurrency }, () => worker()));
 
-  // Filtered, bounded, skipped and failed companies keep their published row: the index never shrinks.
+  // Filtered, bounded, skipped and failed companies keep their published row: the index shrinks only by the two rules below.
   const byTicker = new Map<string, JsonRecord>(previous);
   const added = results.filter((r) => !previous.has(String(r.ticker))).map((r) => String(r.ticker));
   for (const row of results) byTicker.set(String(row.ticker), row);
@@ -2823,12 +2878,20 @@ export async function run(controls: Record<string, string | undefined>, options:
       if (!table.has(ticker) && String(row.asOfDate ?? '') < staleBefore) { byTicker.delete(ticker); delisted.push(ticker); }
     }
   }
+  // off the valid exchanges: out of the feed at once, however fresh the price
+  let dropped = config.tickers ? [] : Array.from(offExchange.keys()).filter((ticker) => byTicker.has(ticker)).sort();
+  if (dropped.length > maxOffExchange(previous.size)) {
+    console.warn(`[ exchange  ] WARNING ${dropped.length} of ${previous.size} published stocks look off the valid exchanges: a broken source, none is dropped`);
+    dropped = [];
+  }
+  for (const ticker of dropped) byTicker.delete(ticker);
   const refreshed = new Set(results.map((r) => String(r.ticker)));
   for (const [ticker, row] of Array.from(byTicker)) if (!refreshed.has(ticker)) byTicker.set(ticker, await withoutFrozenTtm(row));
   // every row gets range52w from its own price and 52-week low and high, also the rows this run did not refresh
   const companies = Array.from(byTicker.values()).sort((a, b) => String(a.ticker).localeCompare(String(b.ticker))).map(withMetricKeys).map(withRange52w).map((row) => withIsMine(row, allowed));
   const indexDoc = indexDocument(companies, allowed ? Array.from(allowed).sort() : undefined);
   await writeIfChanged(indexFile(), indexDoc, compactIndexText);
+  if (dropped.length) await removeStockFiles(dropped);
   // price ranges of nine windows (pattern price-ranges-feed): fresh entries of this run, the published ones of every other stock
   // in the index; a stock that left the index leaves the file
   const rangesDoc = rangesDocument(await readJson(rangesFile()), freshRanges, companies.map((c) => String(c.ticker)), stamp());
@@ -2856,6 +2919,12 @@ export async function run(controls: Record<string, string | undefined>, options:
   if (spliced.length) console.log(`[ chart     ] spliced onto the published history (${spliced.length}): ${listNames(spliced.slice().sort())}`);
   if (stale.tickers.length) console.log(`[ stale     ] ${stale.tickers.length} stocks with a newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf}: ${listNames(stale.tickers)}`);
   console.log(`[ health    ] ${health.line}`);
+  const droppedLines = Array.from(new Set(dropped.map((t) => offExchange.get(t) as string))).sort().map((why) => {
+    const tickers = dropped.filter((t) => offExchange.get(t) === why);
+    return `OFF EXCHANGE (${why}, ${tickers.length}): ${listNames(tickers)}`;
+  });
+  for (const line of droppedLines) console.log(line);
+  if (droppedLines.length && process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${droppedLines.join('\n\n')}\n\n`, 'utf8');
   if (delisted.length) console.log(`DELISTED (${delisted.length}): ${listNames(delisted)}`);
   if (added.length) {
     console.log(`NEW STOCKS (${added.length}): ${listNames(added)}`);
@@ -2939,7 +3008,7 @@ AND logic):
   REQUEST_SLEEP=1     seconds between request starts per worker lane (SEC and Yahoo lanes apart, SEC at most 8 per second)
   CONCURRENCY=3       parallel workers, each with its own request lane
   MAX_RETRIES=2       retries after the initial request (integer >= 1)
-  EXCHANGES=Nasdaq,NYSE,CBOE   listing exchanges to include
+  EXCHANGES=Nasdaq,NYSE,CBOE   listing exchanges to include, only these three
   TICKERS="AAPL MSFT"  ticker allowlist (BRK.B and BRK-B both work); blank = every stock on EXCHANGES
   MARKET_CAP=:        market cap range in USD, K/M/B/T suffixes allowed (10B:)
   DIVIDEND_YIELD=:    dividend yield percentage range
