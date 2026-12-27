@@ -70,7 +70,7 @@ export function buildSectorsDoc(input: BuildInput): SectorsDoc {
       if (previous && before && previous.asOf <= date && daysBetween(previous.asOf, date) <= FORWARD_MAX_AGE_DAYS) return before.now.forwardPe;
       return null;
     };
-    const current = aggregateAt(members, asOf, config, { basis: 'quarter', membership: 'then', yahooNow: true, forward: true });
+    const current = aggregateAt(members, asOf, config, { basis: 'quarter', membership: 'then', forward: true });
     const frozen = (date: string, basis: Basis, kept: SectorPoint['membership']): SectorPoint => {
       if (date >= asOf) return { ...current.point, date, membership: kept };
       const point = aggregateAt(members, date, config, { basis, membership: kept }).point;

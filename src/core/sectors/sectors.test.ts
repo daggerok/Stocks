@@ -254,7 +254,7 @@ describe('aggregate', () => {
     const a = aggregateAt([mid, big, dark], asOf, CONFIG, { forward: true });
     expect(a.point).toEqual({ date: asOf, pe: 16.67, earningsYield: 0.06, forwardPe: 13.33, coverage: 0.8, basis: 'quarter', membership: 'today', method: CONFIG.method, n: 2, members: 3, cap: 4000, netIncome: 240 });
     expect(a.capAll).toBe(5000);
-    expect(a.sources).toEqual({ quarter: 2, annual: 0, yahoo: 0 });
+    expect(a.sources).toEqual({ quarter: 2, annual: 0 });
     expect(a.forwardCoverage).toBe(0.8);
     expect(a.top.map((t) => [t.ticker, t.weight, t.pe, t.source])).toEqual([['BIG', 0.6, 15, 'quarter'], ['DRK', 0.2, null, null], ['MID', 0.2, 25, 'quarter']]);
   });
@@ -267,14 +267,34 @@ describe('aggregate', () => {
     const p = percentileAt(history, { ...a.point, date: '2010-12-31' }, CONFIG);
     expect([p.status, p.value, p.verdict]).toEqual(['ok', 100, 'expensive']);
   });
-  test('today a company without four quarters takes the Yahoo trailing P/E, in the past its fiscal year', () => {
+  test('a company without four quarters takes its fiscal year today as in the past, never the Yahoo P/E', () => {
     const noQuarters = company({ ticker: 'BIG', asOf, ni: () => 50, shares: () => 300, pe: 20, noQuarters: true });
-    const now = aggregateAt([noQuarters, mid], asOf, CONFIG, { yahooNow: true });
-    expect(now.sources).toEqual({ quarter: 1, annual: 0, yahoo: 1 });
-    expect(now.point.netIncome).toBe(150 + 40);
-    const past = aggregateAt([noQuarters, mid], '2015-03-31', CONFIG);
-    expect(past.sources).toEqual({ quarter: 1, annual: 1, yahoo: 0 });
-    expect(past.point.netIncome).toBe(200 + 40);
+    for (const date of [asOf, '2015-03-31']) {
+      const a = aggregateAt([noQuarters, mid], date, CONFIG);
+      expect(a.sources).toEqual({ quarter: 1, annual: 1 });
+      expect(a.point.netIncome).toBe(200 + 40);
+    }
+  });
+  test('today and the history are one calculation: the point of today equals the point a later run computes for that date', () => {
+    // fiscal year only (with a Yahoo P/E that disagrees), a loss, no earnings at all, and quarters
+    const world = (last: string): SectorCompany[] => [
+      company({ ticker: 'BIG', asOf: last, ni: () => 50, shares: () => 300, pe: 20, noQuarters: true }),
+      company({ ticker: 'MID', asOf: last, ni: () => 10, pe: 99 }),
+      company({ ticker: 'LOS', asOf: last, ni: () => -15, pe: null }),
+      company({ ticker: 'DRK', asOf: last, ni: () => null, pe: 5 }),
+    ];
+    const run = (last: string): SectorsDoc => {
+      const members = world(last);
+      const tickers = members.map((c) => c.ticker);
+      const companies = Object.fromEntries(members.map((c) => [c.ticker, c]));
+      return buildSectorsDoc({ previous: null, companies, membership: { asOf: last, groups: { sp500: tickers, energy: tickers } }, config: TEST_CONFIG, nowNy: `${last}T18:00`, backfill: true });
+    };
+    const today = run('2015-06-30').sectors.energy.now;
+    const later = run('2015-12-31').sectors.energy.monthly.filter((p) => p.date === '2015-06-30')[0];
+    expect(today).toMatchObject({ n: 3, members: 4, netIncome: 200 + 40 - 60, sources: { quarter: 2, annual: 1 } });
+    const { membership, ...point } = later;
+    expect(membership).toBe('today');
+    expect(today).toMatchObject(point);
   });
   test('the annual basis and the Yahoo disagreement list', () => {
     expect(aggregateAt([big, mid], '2015-03-31', CONFIG, { basis: 'annual' }).point.basis).toBe('annual');

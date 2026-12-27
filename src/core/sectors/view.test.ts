@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   anchorMonths, axisTicks, drawdownAt, barPct, colorOf, COMPARE_COLOR, effectiveChoices, nextRung, parseColors, sortRows, sortValue, type Row, checkDoc, columnsAfterClose, DEFAULT_CHOICES, defaultCompareTo, historySeries, ladderOf, membersTickers, monthEndsBetween, niceMax, pageModel, parseChoices,
-  parseMembersFilter, pickAnchor, presetHidden, SECTOR_PRESET_COLUMNS, toggleLookback,
+  parseMembersFilter, pickAnchor, presetHidden, quarterGapOf, SECTOR_PRESET_COLUMNS, toggleLookback,
   type Choices, type GroupDef, type GroupDoc, type PageModel, type SectorPoint, type SectorsDoc,
 } from '.';
 import { loadSectorsConfig } from './load';
@@ -238,6 +238,20 @@ describe('sectors page: readability helpers', () => {
     expect(colorOf({ '1Y': '#000000' }, '1Y', 1)).toBe('#000000');
     expect(colorOf({}, '7Y', 2)).toBe('#06b6d4');
     expect(COMPARE_COLOR).toBe('#94a3b8');
+  });
+});
+
+describe('companies without four SEC quarters', () => {
+  test('counted for today from the now block, also of a document that still used the Yahoo P/E; nothing for a stored month', () => {
+    const d = doc();
+    expect(quarterGapOf(d, 'tech', '')).toBeNull(); // no sources in the block
+    const now = d.sectors.tech.now;
+    d.sectors.tech.now = { ...now, n: 9, members: 10, sources: { quarter: 7, annual: 2 } };
+    expect(quarterGapOf(d, 'tech', '')).toEqual({ lacking: 3, members: 10, annual: 2, yahoo: 0, leftOut: 1 });
+    d.sectors.tech.now = { ...now, n: 10, members: 10, sources: { quarter: 6, annual: 1, yahoo: 3 } };
+    expect(quarterGapOf(d, 'tech', '')).toEqual({ lacking: 4, members: 10, annual: 1, yahoo: 3, leftOut: 0 });
+    expect(quarterGapOf(d, 'tech', '2020-03')).toBeNull();
+    expect(quarterGapOf(d, 'nope', '')).toBeNull();
   });
 });
 

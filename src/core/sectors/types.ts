@@ -75,7 +75,7 @@ export type SectorCompany = {
 };
 
 export type Basis = 'quarter' | 'annual';
-export type EarningsSource = Basis | 'yahoo';
+export type EarningsSource = Basis;
 export type Ttm = { netIncome: number; basis: Basis; end: string };
 
 /** A stored point of a group. Frozen once written: nothing in it depends on later data */
@@ -166,7 +166,8 @@ export type Drawdown = { high: number; highDate: string; last: number; lastDate:
 
 export type GroupNow = SectorPoint & {
   forwardCoverage: number;
-  sources: Record<EarningsSource, number>;
+  /** counted companies by where their earnings come from; `yahoo` only in a document of method 3 or older */
+  sources: Record<EarningsSource, number> & { yahoo?: number };
   sharesUnadjusted: number;
   top: Contributor[];
   percentile: Percentile;
