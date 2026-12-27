@@ -6,6 +6,7 @@
  * windows, issuer text companions) are generated from small tables so every entry gets a full name, short text and guide
  */
 import { COMPOUNDER_DEFS, GROUP_TITLES as BUY_GROUP_TITLES, STOCK_DEFS, STOCK_GROUPS, STOP_TITLES } from '../scoring/buy-criteria';
+import { criterionLevels } from '../scoring/criterion-levels';
 import { COMPOUNDER_VALUE_FIELDS } from '../screener/compounders';
 import type { AssetType, Basis, Direction, MetricDef, Source, Text, Unit } from './types';
 
@@ -2164,8 +2165,8 @@ const BUY_CRITERIA: MetricDef[] = STOCK_DEFS.map((d) => buy({
   nullWhen: { en: 'no data, or the criterion does not apply to the business type of the row', ru: 'нет данных или критерий не применим к типу бизнеса строки' },
   short: d.tip,
   guide: {
-    en: `${d.tip.en}. Group: ${BUY_GROUP_TITLES[d.group].en}. ${d.substitute ? 'A substitute for a figure the data does not have. ' : ''}Levels: ${d.levels ?? 'see the formula'}`,
-    ru: `${d.tip.ru}. Группа: ${BUY_GROUP_TITLES[d.group].ru}. ${d.substitute ? 'Замена показателя, которого нет в данных. ' : ''}Уровни: ${d.levels ?? 'см. формулу'}`,
+    en: `${d.tip.en}. Group: ${BUY_GROUP_TITLES[d.group].en}. ${d.substitute ? 'A substitute for a figure the data does not have. ' : ''}Levels: ${criterionLevels(d.id).en}`,
+    ru: `${d.tip.ru}. Группа: ${BUY_GROUP_TITLES[d.group].ru}. ${d.substitute ? 'Замена показателя, которого нет в данных. ' : ''}Уровни: ${criterionLevels(d.id).ru}`,
   },
 }));
 const BUY_SUMS: MetricDef[] = STOCK_GROUPS.map((g) => buy({
@@ -2174,8 +2175,8 @@ const BUY_SUMS: MetricDef[] = STOCK_GROUPS.map((g) => buy({
   nullWhen: { en: 'no criterion of the group has a value', ru: 'ни у одного критерия группы нет значения' },
   short: { en: `Sum of the ${BUY_GROUP_TITLES[g].en.toLowerCase()} criteria`, ru: `Сумма критериев «${BUY_GROUP_TITLES[g].ru}»` },
   guide: {
-    en: `The sum of the criterion integers of the group ${BUY_GROUP_TITLES[g].en}; criteria without data are left out, so the page shows the number judged next to it`,
-    ru: `Сумма целых оценок критериев группы «${BUY_GROUP_TITLES[g].ru}»; критерии без данных не входят, поэтому рядом показано число оценённых`,
+    en: `The sum of the criterion integers of the group ${BUY_GROUP_TITLES[g].en}; criteria without data are left out, so the page shows the number judged next to it. The word next to a sum is its average per judged criterion: great from 1.5, good from 0.5, so-so above -0.5, weak above -1.5, bad from -1.5 down`,
+    ru: `Сумма целых оценок критериев группы «${BUY_GROUP_TITLES[g].ru}»; критерии без данных не входят, поэтому рядом показано число оценённых. Слово рядом с суммой - это среднее на один оценённый критерий: отлично от 1,5, хорошо от 0,5, так себе выше -0,5, слабо выше -1,5, плохо от -1,5 и ниже`,
   },
 }));
 const BUY_STOP_LIST = Object.keys(STOP_TITLES).filter((id) => id !== 'stopK1' && id !== 'stopNavErosion').map((id) => STOP_TITLES[id].en).join(', ');
@@ -2261,10 +2262,6 @@ const COMPOUNDERS_NOTE: Text = {
   en: 'Published by the data repo compounders-scores (https://daggerok.github.io/compounders-scores/api/index.json), computed there from this feed with the pinned code of this repo; the page merges it into every row once that site answers, until then the column is empty and a preset condition on it is unavailable',
   ru: 'Публикует репозиторий данных compounders-scores (https://daggerok.github.io/compounders-scores/api/index.json), считается там по этому фиду закреплённым кодом этого репозитория; страница подмешивает значение в каждую строку, как только сайт ответит, до этого колонка пуста, а условие пресета на ней недоступно',
 };
-const OWN_HISTORY_LEVELS: Text = {
-  en: '+2 not above 25, +1 above 25 but falling while the business grows, 0 always this expensive, -1 expensive and unclear, -3 well above its own 10 years',
-  ru: '+2 не выше 25, +1 выше 25, но падает при росте бизнеса, 0 всегда так дорого, -1 дорого и неясно, -3 заметно выше своих 10 лет',
-};
 const BUY_COMPOUNDER: MetricDef[] = COMPOUNDER_DEFS.map((d) => {
   const own = d.id.indexOf('cOwnHistory') === 0;
   return def({
@@ -2275,8 +2272,8 @@ const BUY_COMPOUNDER: MetricDef[] = COMPOUNDER_DEFS.map((d) => {
       : { en: 'no data, or the criterion does not apply to the business type of the row', ru: 'нет данных или критерий не применим к типу бизнеса строки' },
     short: d.tip,
     guide: {
-      en: `${d.tip.en}. Group: ${BUY_GROUP_TITLES[d.group].en}. Levels: ${own ? OWN_HISTORY_LEVELS.en : d.levels ?? 'see the formula'}. ${COMPOUNDERS_NOTE.en}`,
-      ru: `${d.tip.ru}. Группа: ${BUY_GROUP_TITLES[d.group].ru}. Уровни: ${own ? OWN_HISTORY_LEVELS.ru : d.levels ?? 'см. формулу'}. ${COMPOUNDERS_NOTE.ru}`,
+      en: `${d.tip.en}. Group: ${BUY_GROUP_TITLES[d.group].en}. Levels: ${criterionLevels(d.id).en}. ${COMPOUNDERS_NOTE.en}`,
+      ru: `${d.tip.ru}. Группа: ${BUY_GROUP_TITLES[d.group].ru}. Уровни: ${criterionLevels(d.id).ru}. ${COMPOUNDERS_NOTE.ru}`,
     },
   });
 });
