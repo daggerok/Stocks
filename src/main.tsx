@@ -10,6 +10,7 @@ import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, screenerStorageKeys, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
+import { groupStates, hiddenForSet, isSetActive, MenuColumn, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup, withoutOldDefault } from './core/columns/sets';
 import { CONTROL_TIPS } from './core/controls/tips';
 import { gridTip } from './core/metrics/grid-tips';
 import { columnTip, tipText } from './core/metrics/tips';
@@ -30,7 +31,7 @@ import {
   AppliedScores, applyScoresSnapshot, parseScoresSnapshot, presetHash, SCORES_FILE, ScoresSnapshot, snapshotPresetResult, stocksScoresKey,
 } from './core/scoring';
 import {
-  BUY_CRITERION_IDS, COMPOUNDER_CRITERION_IDS, BUY_HIDDEN_BY_DEFAULT, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
+  BUY_CRITERION_IDS, COMPOUNDER_CRITERION_IDS, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
   renameBuyIds,
 } from './core/scoring/buy-criteria';
 import {
@@ -100,6 +101,7 @@ const SIMILAR_KEY = 'stocks-similar'; // the metric group and own set of Similar
 const SECTORS_VIEW_KEY = 'stocks-sectors-view'; // choices of the Sectors page (periods, date, two dates, sort, chart); Clear resets them
 const SECTORS_COLORS_KEY = 'stocks-sectors-colors'; // the colors the owner picked for the lookback bars of the Sectors page; Clear resets them
 const MEMBERS_FILTER_KEY = 'stocks-members-filter'; // the members filter of the table set from the Sectors page; Clear resets it
+const COLUMN_SETS_KEY = 'stocks-column-sets'; // the own sets of the Columns menu; Clear removes them
 const RESEARCH_KEY = 'stocks-research'; // DCF inputs saved in this browser (data: Clear keeps them)
 const DCF_KEY = 'stocks-dcf'; // DCF inputs of the first ticker page version, moved into the research data (kind dcf) on load
 const FILTER_DEBOUNCE_MS = 250;
@@ -412,7 +414,7 @@ const state: AppState = {
   blacklist: new Set(),
   hiddenExchanges: new Set(),
   hiddenSectors: new Set(),
-  hiddenCols: new Set(BUY_HIDDEN_BY_DEFAULT), // the rank, the group sums and the red flags are hidden until switched on (owner 2026-12-11: no total score)
+  hiddenCols: new Set(), // every column is shown until the user hides some (owner 2026-12-26)
   hideStale: false,
   staleDays: DEFAULT_STALE_DAYS,
   filters: {},
@@ -1993,10 +1995,10 @@ const SCORE_COLUMN_KEYS = ['statusScore', 'scoreCheap', 'scoreQuality', 'scoreSa
 const MANDATORY_COLUMN = 'ticker';
 
 /** One row of the Columns menu per column, first to last as in the table; Use and Ticker are listed but locked. */
-function menuColumns(): Array<{ key: string; label: string; locked: boolean }> {
-  return [{ key: 'use', label: `${L('Stock')} - ${L('Use')}`, locked: true }]
-    .concat(BASE_FILTER_COLUMNS.map(col => ({ key: col.key, label: `${L('Stock')} - ${baseColLabel(col)}`, locked: col.key === MANDATORY_COLUMN })))
-    .concat(COLS.map(col => ({ key: col.key, label: `${L(col.group)} - ${colLabel(col)}`, locked: false })));
+function menuColumns(): MenuColumn[] {
+  return [{ key: 'use', label: `${L('Stock')} - ${L('Use')}`, locked: true, group: 'Stock' }]
+    .concat(BASE_FILTER_COLUMNS.map(col => ({ key: col.key, label: `${L('Stock')} - ${baseColLabel(col)}`, locked: col.key === MANDATORY_COLUMN, group: 'Stock' })))
+    .concat(COLS.map(col => ({ key: col.key, label: `${L(col.group)} - ${colLabel(col)}`, locked: false, group: col.group })));
 }
 
 /** Header of a base column in the current language (screener and scoring columns keep their own keys) */
@@ -2414,10 +2416,87 @@ function applySectorSelection(selected: Set<string>): void {
   renderBusy();
 }
 
-function applyColumnSelection(selected: Set<string>): void {
-  state.hiddenCols = new Set(menuColumns().filter(col => !col.locked && !selected.has(col.key)).map(col => col.key));
+function hideColumns(hidden: string[]): void {
+  state.hiddenCols = new Set(hidden);
   persistViewFilters();
   renderBusy();
+}
+
+const applyColumnSelection = (selected: Set<string>): void => hideColumns(hiddenForSet(menuColumns(), Array.from(selected)));
+
+// ---- Columns menu: ready and own sets, switches of whole groups (rules in src/core/columns/sets.ts) ----
+
+let ownColumnSets: OwnSet[] = [];
+let setNameDraft: string | null = null; // the typed name while the "save the current one" field is open
+
+const restoreColumnSets = (): void => { ownColumnSets = parseOwnSets(lsGetJson(COLUMN_SETS_KEY, null)); };
+
+function keepColumnSets(sets: OwnSet[]): void {
+  ownColumnSets = sets;
+  if (sets.length) lsSet(COLUMN_SETS_KEY, JSON.stringify(ownSetsFile(sets)));
+  else lsRemove(COLUMN_SETS_KEY);
+}
+
+/** The part of the Columns menu above (phone) or beside (desktop) the list; data-k names a control, so the focus survives a redraw */
+function columnSetsHtml(): string {
+  const columns = menuColumns(), hidden = Array.from(state.hiddenCols);
+  const names = (shown: string[]): string => columns.filter(c => !c.locked && shown.indexOf(c.key) >= 0).map(c => c.label.slice(c.label.indexOf(' - ') + 3)).join(', ');
+  const chip = (k: string, name: string, shown: string[], tip: string, inner = '', cls = ''): string => {
+    const on = isSetActive(columns, hidden, shown);
+    const button = `<button type="button"${inner ? '' : ` class="ui-chip${cls}"`} data-k="${escapeHtml(k)}" aria-pressed="${on}" title="${escapeHtml(tip)}">${escapeHtml(name)}</button>`;
+    return inner ? `<span class="ui-chip${on ? ' is-on' : ''}">${button}${inner}</span>` : button;
+  };
+  const everything = shownColumns(columns, []);
+  const sets = [chip('all', L('All columns'), everything, tipText(L('All columns'), [L('Shows every column again')]))]
+    .concat(READY_SETS.map(s => chip(`ready:${s.id}`, L(s.name), s.shown, tipText(L(s.name), [L('Shows only these columns: {names}', { names: names(s.shown) })]))))
+    .concat(ownColumnSets.map(s => chip(`own:${s.id}`, s.name, s.shown, tipText(s.name, [L('Your set. Shows only these columns: {names}', { names: names(s.shown) || DASH })]),
+      `<button type="button" class="ui-x" data-k="del:${escapeHtml(s.id)}" aria-label="${escapeHtml(L('Remove the set {name}', { name: s.name }))}">${uiIcon('close', true)}</button>`)));
+  const save = setNameDraft === null
+    ? `<button type="button" class="ui-chip is-dashed" data-k="save" title="${escapeHtml(tipText(L('Save current'), [L('Keeps the columns you see now under your own name'), `${L('Example')}: ${L('hide what you do not need and save it as My income')}`]))}">+ ${escapeHtml(L('Save current'))}</button>`
+    : `<span class="dd-set-form"><input type="text" class="ui-input ui-sm" data-k="name" maxlength="${SET_NAME_MAX}" autocomplete="off" spellcheck="false" value="${escapeHtml(setNameDraft)}" placeholder="${escapeHtml(L('Name of the set'))}" aria-label="${escapeHtml(L('Name of the set'))}" /><button type="button" class="dd-act" data-k="keep">${escapeHtml(L('Save'))}</button><button type="button" class="dd-act" data-k="cancel">${escapeHtml(L('Cancel'))}</button></span>`;
+  const groups = groupStates(columns, hidden).map(g => `<label class="dd-group" title="${escapeHtml(tipText(L(g.group), [L('Shows or hides the whole group, the other columns stay as they are'), L('The knob in the middle: only a part of the group is shown')]))}">
+      <input type="checkbox" role="switch" class="ui-switch" data-k="group:${escapeHtml(g.group)}" data-state="${g.state}"${g.state === 'on' ? ' checked' : ''} aria-label="${escapeHtml(L('{name}, {selected} of {total} shown', { name: L(g.group), selected: g.shown, total: g.total }))}" />
+      <span class="dd-group-name">${escapeHtml(L(g.group))}</span><span class="dd-num">${g.shown}/${g.total}</span></label>`).join('');
+  return `<div class="dd-side-title">${escapeHtml(L('Sets'))}</div><div class="dd-sets" role="group" aria-label="${escapeHtml(L('Sets'))}">${sets.join('')}${save}</div>
+    <div class="dd-side-title">${escapeHtml(L('Groups'))}</div><div class="dd-groups themed-scroll" role="group" aria-label="${escapeHtml(L('Groups'))}">${groups}</div>`;
+}
+
+/** Events of that part; redraw(focus) draws the whole menu again and puts the focus on the control named focus */
+function bindColumnSets(side: any, redraw: (focus?: string) => void): void {
+  const keep = (): void => {
+    const next = saveOwnSet(ownColumnSets, setNameDraft || '', shownColumns(menuColumns(), Array.from(state.hiddenCols)), `s${Date.now().toString(36)}`);
+    if (next === ownColumnSets) { redraw('name'); return; }
+    keepColumnSets(next);
+    setNameDraft = null;
+    redraw('save');
+  };
+  const cancel = (): void => { setNameDraft = null; redraw('save'); };
+  side.addEventListener('input', (event: any) => { if (event.target.dataset.k === 'name') setNameDraft = event.target.value; });
+  side.addEventListener('keydown', (event: any) => {
+    if (event.target.dataset.k !== 'name' || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Enter') keep(); else cancel();
+  });
+  side.addEventListener('change', (event: any) => {
+    const [kind, group] = String(event.target.dataset.k || '').split(':');
+    if (kind !== 'group') return;
+    hideColumns(toggleGroup(menuColumns(), Array.from(state.hiddenCols), group));
+    redraw();
+  });
+  side.addEventListener('click', (event: any) => {
+    const button = event.target.closest('button[data-k]');
+    if (!button) return;
+    const [kind, id] = String(button.dataset.k).split(':');
+    const set = kind === 'ready' ? READY_SETS.filter(s => s.id === id)[0] : kind === 'own' ? ownColumnSets.filter(s => s.id === id)[0] : undefined;
+    if (kind === 'all') hideColumns([]);
+    else if (set) hideColumns(hiddenForSet(menuColumns(), set.shown));
+    else if (kind === 'del') { keepColumnSets(removeOwnSet(ownColumnSets, id)); redraw('save'); return; }
+    else if (kind === 'save') { setNameDraft = ''; redraw('name'); return; }
+    else if (kind === 'keep') { keep(); return; }
+    else if (kind === 'cancel') { cancel(); return; }
+    redraw();
+  });
 }
 
 function filterSummary(selected: number, total: number): string {
@@ -2426,7 +2505,7 @@ function filterSummary(selected: number, total: number): string {
 
 function columnItems(): DropdownItem[] {
   // One row per column, first to last as in the table; the number is the position and the group name is searchable
-  return menuColumns().map((col, index) => ({ id: col.key, label: col.label, count: index + 1, selected: col.locked || !state.hiddenCols.has(col.key), locked: col.locked }));
+  return menuColumns().map((col, index) => ({ id: col.key, label: col.label, count: index + 1, selected: col.locked || !state.hiddenCols.has(col.key), locked: col.locked, tip: columnTipText(col.key) }));
 }
 
 function renderFilters(): void {
@@ -2472,7 +2551,7 @@ function renderFilters(): void {
 
 // ---- filter dropdowns: one reusable MultiSelect (exchanges, sectors, columns) -------
 
-type DropdownItem = { id: string; label: string; count: number; selected: boolean; badges?: string; locked?: boolean }; // locked: always selected, cannot be toggled
+type DropdownItem = { id: string; label: string; count: number; selected: boolean; badges?: string; locked?: boolean; tip?: string }; // locked: always selected, cannot be toggled
 
 type Dropdown = { refresh(): void; open(query?: string): void; close(restoreFocus?: boolean): void; isOpen(): boolean; relabel(): void };
 
@@ -2485,6 +2564,8 @@ type DropdownConfig = {
   getItems(): DropdownItem[];
   /** Receives the complete new selection; the owner persists it and re-renders. */
   onChange(selected: Set<string>): void;
+  /** Extra part of the panel (the sets and group switches of the Columns menu): drawn again with the list, bound once */
+  side?: { html(): string; bind(node: any, redraw: (focus?: string) => void): void; closed(): void };
 };
 
 const DD_TICK = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>';
@@ -2515,6 +2596,7 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
       <button type="button" class="dd-qclear" hidden tabindex="-1">${uiIcon('close', true)}</button>
       <button type="button" class="dd-close">${uiIcon('close')}</button>
     </div>
+    ${cfg.side ? '<div class="dd-side"></div>' : ''}
     <div class="dd-actions" role="group">
       <button type="button" class="dd-act" data-act="all"></button>
       <button type="button" class="dd-act" data-act="none"></button>
@@ -2593,7 +2675,25 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
     }
   }
 
+  const side: any = panel.querySelector('.dd-side');
+  /** Draws the extra part again; the focus and the scroll of its parts stay */
+  function drawSide(focus = ''): void {
+    if (!cfg.side || !side) return;
+    const key = focus || (side.contains(document.activeElement) ? (document.activeElement as any).dataset.k : '');
+    const parts = ['.dd-sets', '.dd-groups'];
+    const scrolls = parts.map(p => { const node = side.querySelector(p); return node ? [node.scrollLeft, node.scrollTop] : [0, 0]; });
+    side.innerHTML = cfg.side.html();
+    parts.forEach((p, i) => { const node = side.querySelector(p); if (node) { node.scrollLeft = scrolls[i][0]; node.scrollTop = scrolls[i][1]; } });
+    side.querySelectorAll('[data-state="mixed"]').forEach((input: any) => { input.indeterminate = true; });
+    if (key) (Array.from(side.querySelectorAll('[data-k]')) as any[]).filter(node => node.dataset.k === key).forEach(node => node.focus({ preventScroll: !focus }));
+  }
+  if (cfg.side && side) {
+    panel.classList.add('has-side');
+    cfg.side.bind(side, (focus = '') => { refresh(); if (focus) drawSide(focus); });
+  }
+
   function refresh(): void {
+    drawSide();
     const all = cfg.getItems();
     shown = all.filter(matches);
     if (!shown.some(item => item.id === activeId)) activeId = shown.length ? shown[0].id : null;
@@ -2602,7 +2702,7 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
       ? shown.map((item, i) => `
         <div class="dd-opt${item.count === 0 ? ' dd-zero' : ''}${item.locked ? ' dd-locked' : ''}" role="option" id="${optionId(i)}" data-id="${escapeHtml(item.id)}" aria-selected="${item.selected}"${item.locked ? ` aria-disabled="true" title="${escapeHtml(L('Always shown'))}"` : ''}>
           <span class="dd-check">${DD_TICK}</span>
-          <span class="dd-name" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>
+          <span class="dd-name" title="${escapeHtml(item.tip || item.label)}">${escapeHtml(item.label)}</span>
           ${item.badges || ''}
           <span class="dd-num" title="${escapeHtml(cfg.unit())}">${item.count}</span>
           ${item.locked ? `<span class="dd-only dd-only-ghost" aria-hidden="true">${escapeHtml(L('Only'))}</span>` : `<button type="button" class="dd-only" data-only tabindex="-1" aria-label="${escapeHtml(L('Only {name}', { name: item.label }))}">${escapeHtml(L('Only'))}</button>`}
@@ -2686,6 +2786,7 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
     panel.classList.remove('is-open');
     backdrop.classList.remove('is-open');
     trigger.setAttribute('aria-expanded', 'false');
+    cfg.side?.closed();
     if (restoreFocus) trigger.focus({ preventScroll: true });
     clearTimeout(closeTimer);
     closeTimer = setTimeout(() => { if (!isOpen) panel.hidden = true; }, reduceMotion() ? 0 : 200);
@@ -2783,7 +2884,7 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
     if (next) next.focus();
   });
 
-  return { refresh, open, close, isOpen: () => isOpen, relabel };
+  return { refresh, open, close, isOpen: () => isOpen, relabel: () => { relabel(); if (isOpen) refresh(); } };
 }
 
 // ---- one custom tooltip for the whole app (top layer) -------------------------
@@ -4349,7 +4450,8 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'tab', label: 'Open tab', keys: [SITE_STATE_KEY], reset: () => { state.activeTab = 'All'; } },
   { id: 'exchange-sector', label: 'Exchange and sector selection', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenExchanges = new Set(); state.hiddenSectors = new Set(); } },
   { id: 'members-filter', label: 'Members filter from the Sectors page (the columns come back)', keys: [MEMBERS_FILTER_KEY], reset: () => clearMembersFilter() },
-  { id: 'columns', label: 'Shown columns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenCols = new Set(BUY_HIDDEN_BY_DEFAULT); } },
+  { id: 'columns', label: 'Shown columns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hiddenCols = new Set(); } },
+  { id: 'column-sets', label: 'Own column sets', keys: [COLUMN_SETS_KEY], reset: () => { ownColumnSets = []; } },
   { id: 'stale', label: 'Hide stale returns', keys: [VIEW_FILTERS_KEY], reset: () => { state.hideStale = false; state.staleDays = DEFAULT_STALE_DAYS; } },
   { id: 'filters', label: 'Column filters and types', keys: [COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY], reset: () => { state.filters = {}; state.typeOverrides = {}; } },
   { id: 'filters-toggle', label: 'Filters on/off', keys: [SHOW_FILTERS_KEY], reset: () => { state.showFilters = true; } },
@@ -4707,7 +4809,7 @@ function persistViewFilters(): void {
     hiddenExchanges: Array.from(state.hiddenExchanges),
     hiddenSectors: Array.from(state.hiddenSectors),
     hiddenCols: Array.from(state.hiddenCols),
-    buyHidden: true,
+    allShown: true, // saved after every column became shown by default, see restoreViewFilters
     hideStale: state.hideStale,
     staleDays: state.staleDays,
   }));
@@ -4779,7 +4881,7 @@ function restoreSelectedStocks(): void {
 
 /** The buy criteria renamed on 2026-12-27 with their window (10 -> 5 years) keep the user's filters, columns, sort, chips and own presets */
 function renameSavedIds(): void {
-  [VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SORTS_KEY, SIMILAR_KEY, SCREENER_KEYS.screener, SCREENER_KEYS.own].forEach(key => {
+  [VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SORTS_KEY, SIMILAR_KEY, COLUMN_SETS_KEY, SCREENER_KEYS.screener, SCREENER_KEYS.own].forEach(key => {
     const saved = lsGet(key);
     const renamed = saved === null ? null : renameBuyIds(saved);
     if (renamed !== null && renamed !== saved) lsSet(key, renamed);
@@ -4796,7 +4898,7 @@ function restoreViewFilters(): void {
   if (Array.isArray(saved.hiddenExchanges)) state.hiddenExchanges = new Set(saved.hiddenExchanges.filter((name: unknown) => typeof name === 'string'));
   if (Array.isArray(saved.hiddenSectors)) state.hiddenSectors = new Set(saved.hiddenSectors.filter((name: unknown) => typeof name === 'string'));
   if (Array.isArray(saved.hiddenCols)) state.hiddenCols = new Set(saved.hiddenCols.filter((key: unknown) => typeof key === 'string' && menuColumns().some(col => col.key === key && !col.locked)));
-  if (saved.buyHidden !== true) BUY_HIDDEN_BY_DEFAULT.forEach(key => state.hiddenCols.add(key)); // a view saved before the buy columns existed
+  if (saved.allShown !== true) state.hiddenCols = new Set(withoutOldDefault(Array.from(state.hiddenCols)));
   state.hideStale = saved.hideStale === true;
   const days = Number(saved.staleDays);
   if (Number.isFinite(days) && days >= 1 && days <= 3650) state.staleDays = Math.floor(days);
@@ -4912,6 +5014,7 @@ function bindEvents(): void {
     unit: () => L('column position'),
     getItems: columnItems,
     onChange: applyColumnSelection,
+    side: { html: columnSetsHtml, bind: bindColumnSets, closed: () => { setNameDraft = null; } },
   });
   el.staleToggle.addEventListener('change', () => {
     state.hideStale = Boolean(el.staleToggle.checked);
@@ -5023,7 +5126,7 @@ function bindEvents(): void {
 // Stocks screens stocks only: ETFs are screened in the ETFs hub over its own brand feeds (owner 2026-11-16, hub plan H4)
 // =========================================================================
 
-const GUIDE_SECTIONS = ['search', 'tips', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
+const GUIDE_SECTIONS = ['search', 'columns', 'tips', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
 
 let stockCompanies: any[] = []; // rows of api/stocks/index.json
 let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
@@ -7233,6 +7336,7 @@ function membersPreset(): string[] {
 
 function restoreMembersFilter(): void {
   membersFilter = parseMembersFilter(lsGetJson(MEMBERS_FILTER_KEY, null));
+  if (membersFilter && (lsGetJson(VIEW_FILTERS_KEY, {}) || {}).allShown !== true) membersFilter = { ...membersFilter, colsBefore: withoutOldDefault(membersFilter.colsBefore) };
   renderMembersChip();
 }
 
@@ -7531,6 +7635,7 @@ function init(): void {
   restoreSelectedStocks();
   restoreBlacklist();
   restoreViewFilters();
+  restoreColumnSets();
   restoreColumnFilters();
   const savedTab = restoreSiteState();
   if (savedTab) state.activeTab = savedTab;
