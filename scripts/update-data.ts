@@ -16,6 +16,7 @@ import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from '.
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
 import { ANNUAL_DPS_YEARS, DIVIDEND_CUT_KEYS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
+import { ORDINARY_SHARES, shareKind, tickersByCompany } from './metrics/share-kind';
 import { changedGroups, type PublishedStock } from './metrics/changed';
 import { lostDivisor, publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
 import { oneUnit, publishedInUnit, unitStart } from './metrics/unit';
@@ -527,7 +528,8 @@ async function fetchJson(url: string, label: string, config: UpdaterConfig, head
 // ---------------------------------------------------------------------------
 // SEC universe
 
-export type Listing = { ticker: string; cik: number; name: string; exchange: string };
+/** ordinary: proven to be a stock (scripts/metrics/share-kind.ts), so it is published without a market cap too */
+export type Listing = { ticker: string; cik: number; name: string; exchange: string; ordinary?: true };
 
 export function parseSecTickers(payload: JsonRecord): Map<string, Listing> {
   const fields: string[] = payload?.fields ?? [];
@@ -1860,7 +1862,10 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
 
   // a security without a market cap is never published, so it asks the SEC nothing: a note or a preferred share carries the CIK of
   // its issuer, and the issuer's missing reports read for it were dropped with it and read again on every run
-  if (chart && numberOrNull(snapshot ? snapshot.marketCap : prevMeta?.market?.valuation?.marketCap) === null) return { skipped: NO_MARKET_CAP };
+  const freshCap = snapshot ? numberOrNull(snapshot.marketCap) : null;
+  const keptCap = numberOrNull(prevMeta?.market?.valuation?.marketCap);
+  const stockWithoutCap = !!listing.ordinary && (!!snapshot || !!prevMeta);
+  if (chart && (freshCap ?? keptCap) === null && !stockWithoutCap) return { skipped: NO_MARKET_CAP };
 
   // 2. SEC fundamentals
   let rows: AnnualRow[] = [];
@@ -2013,11 +2018,15 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // banks and insurers first, then the revenue sanity (owner 2026-11-15: no margin above 100% is published)
   const metrics = withRevenueSanity(withSectorExceptions(completeMetrics(withoutZeroMultiples(parts, ttmLayer, marketCap), market.asOfDate ?? null), industry)) as JsonRecord;
   metrics.franchiseChecks10y = franchiseChecks10y(metrics);
-  if (metrics.marketCap === null) return { skipped: NO_MARKET_CAP };
-  if (secMissing && !rows.length) return { skipped: 'no SEC company facts and no statements (fund, trust or non-filer)' };
+  if (metrics.marketCap === null && !stockWithoutCap) return { skipped: NO_MARKET_CAP };
+  // a registrant without XBRL facts: a company that has just listed (SMDS, a packaging maker) is a stock before its first report; a fund
+  // is in Asset Management at Yahoo or has no industry
+  const fundLike = !listing.ordinary && (!industry || industry === 'Asset Management');
+  if (secMissing && !prevMeta && fundLike) return { skipped: rows.length ? 'an asset manager without SEC company facts (a closed-end fund)' : 'no SEC company facts and no statements (fund, trust or non-filer)' };
+  if (secMissing && !rows.length && fundLike) return { skipped: 'no SEC company facts and no statements (fund, trust or non-filer)' };
 
   const row: JsonRecord = {
-    ticker, name: snapshot?.name || prevMeta?.name || listing.name, exchange: listing.exchange, sector: snapshot?.sector ?? prevMeta?.sector ?? null, industry: snapshot?.industry ?? prevMeta?.industry ?? null,
+    ticker, name: ORDINARY_SHARES[ticker]?.name || snapshot?.name || prevMeta?.name || listing.name, exchange: listing.exchange, sector: snapshot?.sector ?? prevMeta?.sector ?? null, industry: snapshot?.industry ?? prevMeta?.industry ?? null,
     cik: listing.cik, currency: snapshot?.currency || chart?.currency || prevMeta?.currency || null, financialCurrency: snapshot?.financialCurrency || prevMeta?.financialCurrency || null,
     dataFile: `./companies/${ticker}/meta.json`, price: market.price, asOfDate: market.asOfDate,
     // a failed SEC download reuses the previous annual rows, so their basis travels with them (a Yahoo-only stock stays Yahoo)
@@ -2940,6 +2949,9 @@ export async function run(controls: Record<string, string | undefined>, options:
   const kept = wanted.filter((ticker) => held.has(ticker)).sort();
   if (kept.length) console.log(`[ universe  ] published from TradingView under 60 minutes ago, kept as published: ${listNames(kept)}`);
   const universe: Listing[] = [];
+  const companyTickers = tickersByCompany(table.values());
+  const kindOf = (ticker: string, cik: unknown) => shareKind({ ticker, cik: Number(cik) }, companyTickers.get(Number(cik)) ?? []);
+  const notShares: Record<string, number> = {}; // left out before any request, by kind
   let failed = 0;
   const failedRows: string[] = []; // `TICKER (reason)` of every failed stock, for the step summary
   let heldStocks = 0; // held stocks this run would have fetched (runHealth)
@@ -2950,11 +2962,14 @@ export async function run(controls: Record<string, string | undefined>, options:
     if (!config.exchanges.has(listing.exchange.toUpperCase())) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, listed on ${listing.exchange}`); continue; }
     const removed = sameCompany(REMOVED_STOCKS, ticker, listing.cik);
     if (removed) { if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, ${removed.why} since ${removed.since} (${removed.now})`); continue; }
+    const kind = kindOf(ticker, listing.cik);
+    if (kind && kind !== 'ordinary') { notShares[kind] = (notShares[kind] ?? 0) + 1; if (config.tickers) console.warn(`[ universe  ] ${ticker}: skipped, not an ordinary share (${kind})`); continue; }
     // an explicit TICKERS list and the owner's watchlist always win over the preferred, warrant, right and unit filter
     if (!config.tickers && !(allowed && allowed.has(ticker)) && !isOperatingTicker(ticker)) continue;
     if (held.has(ticker)) { heldStocks += 1; continue; }
-    universe.push(listing);
+    universe.push(kind === 'ordinary' ? { ...listing, ordinary: true } : listing);
   }
+  if (Object.keys(notShares).length) console.log(`[ universe  ] not ordinary shares, left out: ${Object.keys(notShares).sort().map((kind) => `${notShares[kind]} ${kind}`).join(', ')}`);
   if (allowed) {
     const unlisted = Array.from(allowed).filter((t) => !table.has(t)).sort();
     if (unlisted.length) console.log(`[ universe  ] ${unlisted.length} watchlist tickers are not in the SEC exchange table (ETFs, funds): ${listNames(unlisted)}`);
@@ -3068,6 +3083,14 @@ export async function run(controls: Record<string, string | undefined>, options:
     }
     dropped.sort();
   }
+  // the stock list holds ordinary shares only: proven by a list and by the tickers of the company, so no guard either
+  const notStocks = new Map<string, string>();
+  if (!config.tickers) for (const [ticker, row] of Array.from(byTicker)) {
+    const kind = kindOf(ticker, row.cik);
+    if (!kind || kind === 'ordinary') continue;
+    notStocks.set(ticker, kind);
+    if (dropped.indexOf(ticker) < 0) dropped.push(ticker);
+  }
   for (const ticker of dropped) byTicker.delete(ticker);
   const refreshed = new Set(results.map((r) => String(r.ticker)));
   for (const [ticker, row] of Array.from(byTicker)) if (!refreshed.has(ticker)) byTicker.set(ticker, await withoutFrozenTtm(row));
@@ -3103,10 +3126,13 @@ export async function run(controls: Record<string, string | undefined>, options:
   if (spliced.length) console.log(`[ chart     ] spliced onto the published history (${spliced.length}): ${listNames(spliced.slice().sort())}`);
   if (stale.tickers.length) console.log(`[ stale     ] ${stale.tickers.length} stocks with a newest bar more than ${STALE_SESSIONS} weekdays before ${stale.asOf}: ${listNames(stale.tickers)}`);
   console.log(`[ health    ] ${health.line}`);
-  const droppedLines = Array.from(new Set(dropped.map((t) => offExchange.get(t) as string))).sort().map((why) => {
-    const tickers = dropped.filter((t) => offExchange.get(t) === why);
+  const droppedLines = Array.from(new Set(dropped.filter((t) => !notStocks.has(t)).map((t) => offExchange.get(t) as string))).sort().map((why) => {
+    const tickers = dropped.filter((t) => !notStocks.has(t) && offExchange.get(t) === why);
     return `OFF EXCHANGE (${why}, ${tickers.length}): ${listNames(tickers)}`;
-  });
+  }).concat(Array.from(new Set(Array.from(notStocks.values()))).sort().map((kind) => {
+    const tickers = Array.from(notStocks.keys()).filter((t) => notStocks.get(t) === kind).sort();
+    return `NOT AN ORDINARY SHARE (${kind}, ${tickers.length}): ${listNames(tickers, 500)}`;
+  }));
   for (const line of droppedLines) console.log(line);
   if (droppedLines.length && process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${droppedLines.join('\n\n')}\n\n`, 'utf8');
   if (delisted.length) console.log(`DELISTED (${delisted.length}): ${listNames(delisted)}`);
