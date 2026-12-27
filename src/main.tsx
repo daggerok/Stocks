@@ -1,32 +1,37 @@
 /// <reference types="bun" />
-import { format, getLocale, Params, pick, setLocale, showIn, t } from './core/i18n';
-import { groupMetrics, isNumericMetric, MetricDef, metricGroup, REGISTRY } from './core/metrics';
+import { getLocale, pick, setLocale, t } from './core/i18n';
+import { groupMetrics, isNumericMetric, MetricDef, REGISTRY } from './core/metrics';
 import {
-  createUniverse, normalizeTicker, ScreenerRow, isReitIndustry, stockRow, Universe, feedMineSet, businessType, dilutionFlags, isNotApplicable, notApplicableReason, BUSINESS_RULES,
-  cleanTickers, groupName, groupsOf, peersKey, setGroup,
-  COMPOUNDERS_ITEM, COMPOUNDERS_PARTS, COMPOUNDER_VALUE_FIELDS, CompoundersRows, compoundersRowsOf, mergeCompounders, presetReadsAny,
+  createUniverse, normalizeTicker, stockRow, Universe, feedMineSet, businessType, isNotApplicable, notApplicableReason, cleanTickers, groupName, groupsOf, peersKey,
+  setGroup, COMPOUNDERS_ITEM, COMPOUNDERS_PARTS, CompoundersRows, compoundersRowsOf, mergeCompounders, presetReadsAny,
 } from './core/screener';
 import { expandIndex } from './core/screener/feed-index';
 import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
-import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, screenerStorageKeys, uiIcon } from './core/screener-ui';
+import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
-import { groupStates, hiddenForSet, isSetActive, MenuColumn, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup, withoutOldDefault } from './core/columns/sets';
-import { CONTROL_TIPS } from './core/controls/tips';
+import {
+  groupStates, hiddenForSet, isSetActive, MenuColumn, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup,
+  withoutOldDefault,
+} from './core/columns/sets';
 import { KEYS_ATTR, trackKeys } from './core/focus/keys';
-import { gridTip } from './core/metrics/grid-tips';
 import { oldValuationDate } from './core/metrics/valuation-date';
-import { columnTip, tipText } from './core/metrics/tips';
-import { focusOpener, holdTableScroll, isPhone, setupPhoneMenu } from './core/phone-menu/phone-menu';
-import { phoneTableHeight } from './core/phone-menu/rules';
+import { tipText } from './core/metrics/tips';
+import { focusOpener, holdTableScroll, setupPhoneMenu } from './core/phone-menu/phone-menu';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
-  cents, dcf, DCF_DOC_FULL_VERSION, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfEdit, DcfFeedInputs, DcfFields, dcfFieldsOf, DcfInput, dcfInputsFromMeta, DcfNumberField, dcfOwnNumbers, DcfResult, editDcfDoc, EPS_SOURCES, FCF_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
+  cents, dcf, DCF_DOC_FULL_VERSION, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfEdit, DcfFeedInputs, DcfFields, dcfFieldsOf, DcfInput,
+  dcfInputsFromMeta, DcfNumberField, dcfOwnNumbers, DcfResult, editDcfDoc, EPS_SOURCES, FCF_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN,
+  marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
 } from './core/dcf';
+import { indexFiles, recordState, RESEARCH_KINDS, researchFileName, ResearchKind } from './core/research';
 import {
-  indexFiles, recordState, RESEARCH_KINDS, RESEARCH_SCHEMA_VERSION, researchFileName, ResearchKind,
-} from './core/research';
-import { activeAnchor, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedSwitches, fundHost, fundSet, FundSet, FundSwitches, switchesBy, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsTickers, hostAllowed, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, hasPayouts, historyPages, PRICE_PERIODS, PricePeriod, PricePoint, pricePoints, sectionOf, SectionId, shownIntervals, shownSections, STATEMENTS_VIEWS, StatementsSource, statementsSource, statementsView, StatementsView, tickerLink, toggleInterval, TvInterval, TV_INTERVALS, tvChartUrl, tvIntervals, tvSymbols } from './core/ticker';
+  activeAnchor, EDGE, EDGE_START, EdgePull, edgeTouch, edgeWheel, embedGo, embedMessage, embedScroll, embedSwitches, fundHost, fundSet, FundSet, FundSwitches,
+  switchesBy, embedTicker, embedState, EmbedState, embedTabs, FUNDAMENTALS_INDEX, FUNDAMENTALS_ORIGIN, fundamentalsTickers, hostAllowed, peerRow, peerTickers,
+  readFundamentalsMessage, readHostMessage, splitUnit, STATEMENT_TABS, StatementTab, hasPayouts, historyPages, PRICE_PERIODS, PricePoint, pricePoints, sectionOf,
+  SectionId, shownIntervals, shownSections, STATEMENTS_VIEWS, StatementsSource, statementsSource, statementsView, StatementsView, tickerLink, toggleInterval, TvInterval,
+  TV_INTERVALS, tvChartUrl, tvIntervals, tvSymbols,
+} from './core/ticker';
 import { pageTip, segHtml } from './core/ticker-page/html';
 import { payoutsHtml } from './core/ticker-page/dividends';
 import { feedStatementsHtml, hasStatements, viewSwitchHtml } from './core/ticker-page/statements';
@@ -34,23 +39,45 @@ import { createTvView } from './core/ticker-page/tv-view';
 import { closeZoom, restoreZoom, toggleZoom } from './core/ticker-page/zoom';
 import { tickersText } from './core/export/tickers';
 import {
-  archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText,
-  totalScoreText, validateScoringConfig, whyText, withScoreMetrics,
-  AppliedScores, applyScoresSnapshot, parseScoresSnapshot, presetHash, SCORES_FILE, ScoresSnapshot, snapshotPresetResult, stocksScoresKey,
+  archetypeText, computeScoring, flagTexts, RowScoring, SCORE_IDS, SCORE_METRICS, SCORING_CONFIG_URL, ScoringConfig, ScoringResult, statusText, totalScoreText,
+  validateScoringConfig, whyText, withScoreMetrics, AppliedScores, applyScoresSnapshot, parseScoresSnapshot, presetHash, SCORES_FILE, ScoresSnapshot,
+  snapshotPresetResult, stocksScoresKey,
 } from './core/scoring';
 import {
-  BUY_CRITERION_IDS, COMPOUNDER_CRITERION_IDS, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
-  renameBuyIds,
+  BUY_METRIC_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES, renameBuyIds,
 } from './core/scoring/buy-criteria';
 import {
   blockFields, buyConfigOf, isCriterion, labelRules, parseRules, presetWithRules, ruleBlocks, RuleField, RuleValues, scoringConfigOf, withoutBlock, withRule,
 } from './core/scoring/buy-settings';
 import { readRule, settingsGuideHtml, settingsHtml, syncSettings } from './core/scoring/buy-settings-view';
-import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
+import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
-  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, deepestFallAt, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap, quarterGapOf,
-  Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
+  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, deepestFallAt, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE,
+  parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap,
+  quarterGapOf, Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
 } from './core/sectors';
+import {
+  ActiveTab, SortDirection, TabInfo, CellFormat, Col, DASH, EMBED, CHART_HOST, SCORE_SETTINGS_KEY, SELECTED_KEY, BLACKLIST_KEY, CLEAR_CHOICES_KEY, ACTIVE_KEY,
+  FILTERS_KEY, SORTS_KEY, SITE_STATE_KEY, VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SHOW_FILTERS_KEY, STICKY_RANK_KEY, SCREENER_STORAGE_PREFIX,
+  SCREENER_KEYS, SIMILAR_KEY, SECTORS_VIEW_KEY, SECTORS_COLORS_KEY, MEMBERS_FILTER_KEY, COLUMN_SETS_KEY, RESEARCH_KEY, TICKER_PAGE_KEY, DCF_KEY, FILTER_DEBOUNCE_MS,
+  SEARCH_DEBOUNCE_MS, FONT_WAIT_MS, RESTORE_WAIT_MS, LOCAL_BASE, REMOTE_BASE, INDEX_TIMEOUT_MS, FETCH_TIMEOUT_MS, CATALOG_WINDOW, CATALOG_MARGIN, CATALOG_STEP,
+  DEFAULT_STALE_DAYS, IDB_NAME, IDB_STORE, DAY_MS, DETAIL_TABS, NUMERIC_HISTORY_HEADERS, BUY_SIGNED_KEYS, VIEW_KEY,
+} from './app/constants';
+import {
+  ColType, ALL_COL_TYPES, COL_TYPE_LABELS, COL_TYPE_NAMES, COL_TYPE_CLASSES, COL_TYPE_PLACEHOLDERS, COL_TYPE_HELP, TYPE_SAMPLE_SIZE, isEmptyCell, parseCellValue,
+  detectColType, compileFilter,
+} from './filter-engine';
+import { COLS, NUMERIC_KEYS, DATE_COLUMN_VALUE, DATE_KEYS, TEXT_KEYS, textColumnValue, dateColumnText, STRING_SORT_KEYS, ASC_FIRST_KEYS, CatalogColumn } from './app/columns';
+import {
+  app, el, state, SearchField, Store, collator, metaCache, metaInFlight, metaFailures, sheetState, ActiveFilter, DropdownItem, Dropdown, ViewAnchor, SavedView,
+  settledViewTabs, restoringViewTabs, filterTimers, tickerPage, signalsView, sectorsView,
+} from './app/state';
+import { wire } from './app/late';
+import {
+  lsGet, lsSet, lsRemove, lsGetJson, escapeHtml, numberCell, nanToNull, formatPercent, formatRatio, formatPoints, formatInteger, formatMoney, foreignCurrency,
+  formatPrice, sanitizeTicker, normalizeSearchText, parseDateTs, L, colLabel, columnTipText, gridTipText, scoreTipText, applyControlTips, copyText, downloadText,
+  exportFileName, setStatus, formatByFmt, fitTableHeight, secName,
+} from './app/helpers';
 
 /**
  * @file Stocks Application
@@ -67,435 +94,16 @@ import {
  * `!`, no interfaces or enums.
  */
 
-// =========================================================================
-// 1. Types, constants, column registry & tooltips
-// =========================================================================
+// The page is plain TypeScript in modules (src/app/), without React (owner 2026-12-26). This file keeps the startup, the wiring and the
+// shared ui-std blocks: their tools look for them here
 
-type ActiveTab = string;
-type SortDirection = 'asc' | 'desc';
-type TabInfo = { id: ActiveTab; label: string; count: number | string; disabled?: boolean };
-type CellFormat = 'pct' | 'x' | 'pp' | 'money' | 'price' | 'int' | 'basis' | 'date' | 'text';
-type Col = { key: string; label: string; group: string; fmt: CellFormat };
+// ---- the calls that go up between the modules (app/late.ts); first, before any of them can run ----
 
-const DASH = '–'; // placeholder for null / unavailable values, never 0
+wire({
+
+});
+
 const THEME_KEY = 'stocks-theme';
-// Embed mode (accounts' Fundamentals window, owner 2026-12-01: "make Stocks ticker page embed mode for the fundamentals
-// window"): ?embed=1 with #ticker=<T> shows only the ticker page over the whole frame, which never closes (the window
-// around it has its own ✕); ?theme=dark|light is its theme and ?lang=en|ru its language (owner 2026-12-02: "why we see
-// russian lang on opened modal when our lang is en?"), the saved theme and language are not changed
-const PAGE_QUERY = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
-const EMBED = PAGE_QUERY.get('embed') === '1';
-/** inside accounts' deck: the Stocks page may send its parent back to the Chart (?chart=1) */
-const CHART_HOST = EMBED && PAGE_QUERY.get('chart') === '1';
-if (EMBED && PAGE_QUERY.get('lang')) showIn(PAGE_QUERY.get('lang') ?? '');
-const SCORE_SETTINGS_KEY = 'stocks-score-settings'; // the user's own rules of the buy criteria and the scores, only values that differ from the defaults; Clear resets them
-const SELECTED_KEY = 'stocks-selected';
-const BLACKLIST_KEY = 'stocks-blacklisted';
-const CLEAR_CHOICES_KEY = 'stocks-clear-choices'; // what the Clear dialog had ticked at the last OK (not reset by Clear itself)
-const ACTIVE_KEY = 'stocks-active';
-const FILTERS_KEY = 'stocks-tab-filters';
-const SORTS_KEY = 'stocks-tab-sorts';
-const SITE_STATE_KEY = 'stocks-site-state';
-const VIEW_FILTERS_KEY = 'stocks-view-filters';
-const COLUMN_FILTERS_KEY = 'stocks-column-filters';
-const COLUMN_TYPES_KEY = 'stocks-column-types';
-const SHOW_FILTERS_KEY = 'stocks-show-filters';
-const STICKY_RANK_KEY = 'stocks-sticky-rank';
-const SCREENER_STORAGE_PREFIX = 'stocks';
-// stocks-screener (chosen chips and edits: Clear resets it), stocks-screener-variants (horizons) and stocks-screener-pickers (chip choices: Clear resets them),
-// stocks-own-presets and stocks-peers (data: Clear keeps them); written by the screener panel of src/core/screener-ui
-const SCREENER_KEYS = screenerStorageKeys(SCREENER_STORAGE_PREFIX);
-const SIMILAR_KEY = 'stocks-similar'; // the metric group and own set of Similar to X (a convenience: Clear keeps it)
-const SECTORS_VIEW_KEY = 'stocks-sectors-view'; // choices of the Sectors page (periods, date, two dates, sort, chart); Clear resets them
-const SECTORS_COLORS_KEY = 'stocks-sectors-colors'; // the colors the owner picked for the lookback bars of the Sectors page; Clear resets them
-const MEMBERS_FILTER_KEY = 'stocks-members-filter'; // the members filter of the table set from the Sectors page; Clear resets it
-const COLUMN_SETS_KEY = 'stocks-column-sets'; // the own sets of the Columns menu; Clear removes them
-const RESEARCH_KEY = 'stocks-research'; // DCF inputs saved in this browser (data: Clear keeps them)
-const TICKER_PAGE_KEY = 'stocks-ticker-page'; // choices of the ticker page: chart intervals, charts or table of the statements, period of the price history
-const DCF_KEY = 'stocks-dcf'; // DCF inputs of the first ticker page version, moved into the research data (kind dcf) on load
-const FILTER_DEBOUNCE_MS = 250;
-const SEARCH_DEBOUNCE_MS = 200;
-const FONT_WAIT_MS = 2500; // longest the first render waits for the web font
-const RESTORE_WAIT_MS = 3000; // longest the spinner waits for a saved view to be put back
-const LOCAL_BASE = './api/stocks/';
-const REMOTE_BASE = 'https://daggerok.github.io/Stocks/api/stocks/';
-const INDEX_TIMEOUT_MS = 30000;
-const FETCH_TIMEOUT_MS = 30000; // meta.json and history pages (headers and body)
-const CATALOG_WINDOW = 60; // catalog rows in the DOM at least (more on a tall viewport, see catalogWindowRows and the window block above catalogSpacerHtml)
-const CATALOG_MARGIN = 20; // rows between the viewport and an end of the window at which the window moves
-const CATALOG_STEP = 20; // the window moves in whole steps of this many rows
-const DEFAULT_STALE_DAYS = 10;
-const IDB_NAME = 'stocks';
-const IDB_STORE = 'indexes';
-const DAY_MS = 86400000;
-
-const DETAIL_TABS: Array<{ key: string; label: string }> = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'fundamentals', label: 'Fundamentals' },
-  { key: 'dividends', label: 'Dividends' },
-  { key: 'history', label: 'History' },
-];
-
-const NUMERIC_HISTORY_HEADERS = ['Close', 'Adj Close', 'Volume'];
-
-const GROWTH_NAMES: Array<[string, string]> = [
-  ['revenue', 'Revenue'],
-  ['eps', 'EPS'],
-  ['fcf', 'FCF'],
-  ['ebitda', 'EBITDA'],
-  ['capex', 'CapEx'],
-  ['assets', 'Assets'],
-  ['debt', 'Debt'],
-];
-const MARGIN_NAMES: Array<[string, string]> = [
-  ['netMargin', 'Net Margin'],
-  ['grossMargin', 'Gross Margin'],
-  ['ebitdaMargin', 'EBITDA Margin'],
-  ['fcfMargin', 'FCF Margin'],
-];
-
-// the buy criteria (src/core/scoring/buy-criteria.ts): integers, group sums, derived values and flags, computed per row by stockRow
-const BUY_FMT: Record<string, CellFormat> = {
-  payoutForType: 'pct', fcfPerShareGrowth5y: 'pct', divVsFcfGap5y: 'pp', chowder5y: 'pp', chowderMargin5y: 'pp',
-  redFlags: 'text', yieldTrap1Y5Y: 'text', balancedCompounder5Y: 'text', capitalAccelerator10Y: 'text', moatProxy3Y: 'text',
-};
-/** Columns that show a signed integer, green above 0 and red below it */
-const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRank'], COMPOUNDER_CRITERION_IDS);
-
-function buildColumns(): Col[] {
-  const cols: Col[] = [];
-  const add = (key: string, label: string, group: string, fmt: CellFormat) => { cols.push({ key, label, group, fmt }); };
-  // the five scores and the total score (src/core/scoring, plan stage 5): computed in the page, colored by the config thresholds
-  add('statusScore', 'Total score', 'Scores', 'int');
-  add('scoreCheap', 'Cheap', 'Scores', 'int');
-  add('scoreQuality', 'Quality', 'Scores', 'int');
-  add('scoreSafety', 'Safety', 'Scores', 'int');
-  add('scoreDividend', 'Dividend', 'Scores', 'int');
-  add('scoreEntry', 'Entry', 'Scores', 'int');
-  add('pe', 'P/E', 'Valuation', 'x');
-  add('forwardPe', 'Fwd P/E', 'Valuation', 'x');
-  add('ps', 'P/S', 'Valuation', 'x');
-  add('forwardPs', 'Fwd P/S', 'Valuation', 'x');
-  add('pFcf', 'P/FCF', 'Valuation', 'x');
-  add('evEbitda', 'EV/EBITDA', 'Valuation', 'x');
-  add('fcfToEbitda', 'FCF/EBITDA', 'Valuation', 'pct');
-  add('pb', 'P/B', 'Valuation', 'x');
-  add('dividendYield', 'Dividend Yield', 'Dividends', 'pct');
-  add('dividendGrowth', 'Div Growth 1Y', 'Dividends', 'pct');
-  add('dividendGrowth3y', 'Div Growth 3Y', 'Dividends', 'pct');
-  add('dividendGrowth5y', 'Div Growth 5Y', 'Dividends', 'pct');
-  add('payoutRatio', 'Payout Ratio', 'Dividends', 'pct');
-  add('fcfPayout', 'FCF Payout', 'Dividends', 'pct');
-  add('quickRatio', 'Quick Ratio', 'Balance sheet', 'x');
-  add('currentRatio', 'Current Ratio', 'Balance sheet', 'x');
-  add('debtToEquity', 'D/E', 'Balance sheet', 'x');
-  add('netDebtToEbitda', 'NetDebt/EBITDA', 'Balance sheet', 'x');
-  add('roic', 'ROIC', 'Balance sheet', 'pct');
-  [['Growth 1Y', '', '1Y'], ['Growth 3Y CAGR', '3y', '3Y'], ['Growth 5Y CAGR', '5y', '5Y']].forEach(([group, suffix, tag]) => {
-    GROWTH_NAMES.forEach(([name, label]) => add(`${name}Growth${suffix}`, `${label} ${tag}`, group, 'pct'));
-  });
-  MARGIN_NAMES.forEach(([key, label]) => add(key, label, 'Margins', 'pct'));
-  [['Margin change 1Y', '', '1Y'], ['Margin change 3Y', '3y', '3Y']].forEach(([group, suffix, tag]) => {
-    MARGIN_NAMES.forEach(([key, label]) => {
-      add(`${key}Delta${suffix.replace('y', 'y')}`, `${label.replace(' Margin', '')} Δ ${tag}`, group, 'pp');
-    });
-  });
-  [['perf1d', '1D'], ['perf3d', '3D'], ['perf1w', '1W'], ['perfWtd', 'WTD'], ['perf2w', '2W'], ['perf20d', '20D'], ['perf1m', '1M'], ['perfMtd', 'MTD'], ['perf40d', '40D'], ['perf60d', '60D'],
-    ['perf1q', '1Q'], ['perfQtd', 'QTD'], ['perf4m', '4M'], ['perf6m', '6M'], ['perf52w', '52W'],
-    ['perfYtd', 'YTD'], ['perf1y', '1Y'], ['perf3y', '3Y'], ['perf5y', '5Y'], ['perf10y', '10Y']].forEach(([key, tag]) => {
-    add(key, `Perf ${tag}`, 'Performance', 'pct');
-  });
-  [['ytd', 'YTD Return'], ['tr1y', 'TR 1Y'], ['tr3y', 'TR 3Y'], ['tr5y', 'TR 5Y'], ['tr10y', 'TR 10Y']].forEach(([key, label]) => {
-    add(key, label, 'Total return', 'pct');
-  });
-  [['cagr3y', 'CAGR 3Y'], ['cagr5y', 'CAGR 5Y'], ['cagr10y', 'CAGR 10Y'], ['siAnn', 'SI Ann.']].forEach(([key, label]) => {
-    add(key, label, 'Total return', 'pct');
-  });
-  add('enterpriseValue', 'EV', 'Market', 'money');
-  add('beta', 'Beta', 'Market', 'x');
-  add('range52w', '52W Range', 'Market', 'pct');
-  add('week52High', '52W High', 'Market', 'price');
-  add('week52Low', '52W Low', 'Market', 'price');
-  // price and swing metrics (scripts/metrics/swing.ts): split-adjusted, not dividend-adjusted daily closes
-  add('pctFrom52wHigh', 'From 52W High', 'Swings', 'pct');
-  add('pctFromAth', 'From ATH', 'Swings', 'pct');
-  add('athPrice', 'ATH', 'Swings', 'price');
-  add('volatility1y', 'Volatility 1Y', 'Swings', 'pct');
-  add('sigmaFromMean60d', 'Sigma 60D', 'Swings', 'x');
-  add('high60d', '60D High', 'Swings', 'price');
-  add('low60d', '60D Low', 'Swings', 'price');
-  add('sharesOutstanding', 'Shares', 'Market', 'int');
-  // every other registry metric of a stock is a column too (owner answers N8, N16, N23: no metric only in the screener; all visible):
-  // label from the registry, texts and flags as text columns, dates as date columns
-  const reg = (key: string, group: string, fmt: CellFormat, id = key) => {
-    const def = REGISTRY.byId[id];
-    add(key, def ? def.name.en : id, group, fmt);
-  };
-  [['revenueTtm', 'money'], ['netIncomeTtm', 'money'], ['fcfTtm', 'money'], ['peg', 'x'], ['pegHist', 'x'], ['pegGrowthSource', 'text'], ['forwardToTtmPe', 'x'],
-    ['epsGrowthNextYearEst', 'pct'], ['epsGrowth5yEst', 'pct'], ['epsRevision30d', 'pct'], ['pePct5y', 'pct'], ['pFcfPct5y', 'pct'], ['fcfYield', 'pct'], ['fcfAfterSbcYield', 'pct'], ['pbExAoci', 'x'], ['pFfo', 'x'], ['netBuybackYield', 'pct'], ['shareholderYield', 'pct'], ['impliedGrowth', 'pct'], ['impliedGrowthGap', 'pp'], ['pTbv', 'x'], ['navPerShare', 'price'], ['pNav', 'x']].forEach(([key, fmt]) => reg(key, 'Valuation', fmt as CellFormat));
-  [['roe', 'pct'], ['roa', 'pct'], ['operatingMargin', 'pct'], ['marginNote', 'text'], ['grossMarginSlope3y', 'pp'], ['operatingMarginSlope3y', 'pp'], ['cfoToNi', 'x'], ['fcfToNi', 'x'], ['niVolatility5y', 'pp'], ['fcfVolatility5y', 'pp'],
-    ['capexToCfo', 'pct'], ['capexToRevenue', 'pct'], ['capexToRevenueDelta3y', 'pp'], ['epsNiGrowthGap3y', 'pp'], ['sharesChange3y', 'pct'], ['sharesChange5y', 'pct'], ['dilutionOkSector', 'text'], ['dilutionOkPerShare', 'text'], ['dilutionOkStrict', 'text'], ['ffoApprox', 'money'],
-    ['sbcToFcf', 'pct'], ['sbcToRevenue', 'pct'], ['buybackToSbc', 'x'], ['acquisitionsToCfo3y', 'pct'], ['taxRate3y', 'pct'], ['roic3yTax', 'pct'], ['rotce', 'pct'], ['efficiencyRatio', 'pct']].forEach(([key, fmt]) => reg(key, 'Quality', fmt as CellFormat));
-  [['interestCoverage', 'x'], ['interestCoverageNote', 'text'], ['cashRunwayMonths', 'int'], ['altmanZ', 'x'], ['altmanVariant', 'text'], ['piotroskiF', 'int'], ['fcfNegativeYears', 'int'],
-    ['balanceYoyMaxChange', 'pct'], ['balanceYoyMaxLine', 'text'], ['leaseAdjNetDebtToEbitdar', 'x'], ['leasesToDebt', 'pct']].forEach(([key, fmt]) => reg(key, 'Safety', fmt as CellFormat));
-  [['dividendRate', 'price'], ['oneOffDividends12M', 'price'], ['ffoPayoutApprox', 'pct'], ['yieldVsAvg5y', 'x'], ['dividendStreak', 'int'], ['dividendCut10y', 'text'], ['dividendCut5y', 'text'], ['dividendCutYearsAgo', 'int'], ['dividendYearsKnown', 'int'], ['dividendIrregular', 'text'], ['paymentsPerYear', 'int'], ['payFrequency', 'text']].forEach(([key, fmt]) => reg(key, 'Dividends', fmt as CellFormat));
-  [['niGrowth3y', 'pct'], ['niGrowth5y', 'pct'], ['cfoGrowth3y', 'pct'], ['ffoGrowth3y', 'pct']].forEach(([key, fmt]) => reg(key, 'Growth', fmt as CellFormat));
-  reg('athDateTs', 'Swings', 'date', 'athDate');
-  reg('athBasis', 'Swings', 'text');
-  reg('flagCount', 'Scores', 'int');
-  [['isMine', 'text'], ['isAdr', 'text'], ['country', 'text'], ['isReit', 'text'], ['businessType', 'text'], ['ttmIsAnnual', 'text'], ['returnsBasis', 'text']].forEach(([key, fmt]) => reg(key, 'Data', fmt as CellFormat));
-  BUY_METRIC_IDS.forEach(id => reg(id, 'Buy criteria', BUY_FMT[id] ?? 'int'));
-  // the compounder measures and criteria of the data repo compounders-scores (plan compounder-tools S-C3), merged into the rows by loadCompounders
-  const UNIT_FMT: Record<string, CellFormat> = { percent: 'pct', pp: 'pp', ratio: 'x', count: 'int' };
-  const COMPOUNDER_COLUMN_GROUP: Record<string, string> = { valuation: 'Valuation', quality: 'Quality', growth: 'Growth' };
-  COMPOUNDER_VALUE_FIELDS.forEach(id => {
-    const def = REGISTRY.byId[id];
-    const group = def ? COMPOUNDER_COLUMN_GROUP[metricGroup(def)] || 'Quality' : 'Quality';
-    reg(id, group, (def && UNIT_FMT[def.unit]) || 'x');
-  });
-  COMPOUNDER_CRITERION_IDS.forEach(id => reg(id, 'Buy criteria', 'int'));
-  add('basisCls', 'Source', 'Data', 'basis');
-  add('fyTs', 'FY As Of', 'Data', 'date');
-  add('ttmTs', 'TTM As Of', 'Data', 'date');
-  add('perfTs', 'Return As Of', 'Data', 'date');
-  return cols;
-}
-
-const COLS: Col[] = buildColumns();
-const NUMERIC_KEYS = COLS.filter(col => col.fmt !== 'basis' && col.fmt !== 'date' && col.fmt !== 'text').map(col => col.key);
-/** Date columns: the row value each shows (sorted and filtered by its timestamp in store.num) */
-const DATE_COLUMN_VALUE: Record<string, (row: any, metrics: any) => unknown> = {
-  fyTs: row => row.fundamentalsAsOf, ttmTs: row => row.ttmAsOf, perfTs: (_row, metrics) => metrics.performanceAsOf, athDateTs: (_row, metrics) => metrics.athDate,
-};
-const DATE_KEYS = COLS.filter(col => col.fmt === 'date').map(col => col.key);
-const TEXT_KEYS = COLS.filter(col => col.fmt === 'text').map(col => col.key);
-/** The text a text column shows: booleans as Yes and No, row fields for isMine and isReit */
-function textColumnValue(key: string, row: any, metrics: any): string {
-  const industry = typeof row.industry === 'string' ? row.industry : null;
-  if (key === 'businessType') return BUSINESS_RULES[businessType(industry, metrics)].title.en; // shown through L() like the other texts
-  if (key === 'dilutionOkSector' || key === 'dilutionOkPerShare' || key === 'dilutionOkStrict') {
-    const flag = dilutionFlags(metrics, businessType(industry, metrics))[key];
-    return flag === null ? '' : flag ? 'Yes' : 'No';
-  }
-  const value = key === 'isMine' ? row.isMine : key === 'isReit' ? (metrics.isReit ?? isReitIndustry(typeof row.industry === 'string' ? row.industry : null)) : metrics[key];
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
-}
-function dateColumnText(key: string, row: any): string {
-  const get = DATE_COLUMN_VALUE[key];
-  const value = get ? get(row, row && row.metrics ? row.metrics : {}) : null;
-  return typeof value === 'string' ? value : '';
-}
-const STRING_SORT_KEYS = ['ticker', 'name', 'exchange', 'sector', 'industry'];
-const ASC_FIRST_KEYS = ['ticker', 'name', 'exchange', 'sector', 'industry', 'section', 'metric', 'kind'];
-
-
-// =========================================================================
-// 2. DOM references, application state & compact catalog store
-// =========================================================================
-
-function byId(id: string): any {
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`Missing element #${id}`);
-  return element;
-}
-
-const el = {
-  themeToggle: byId('theme-toggle'),
-  tickerCount: byId('ticker-count'),
-  subtitle: byId('app-subtitle'),
-  loadWarning: byId('load-warning'),
-  searchInput: byId('search-input'),
-  searchClearBtn: byId('search-clear-btn'),
-  searchSuggest: byId('search-suggest'),
-  tabsBar: byId('tabs-bar'),
-  selectedTabsPanel: byId('selected-tabs-panel'),
-  selectedTabsBar: byId('selected-tabs-bar'),
-  copyBtn: byId('copy-btn'),
-  exportCsvBtn: byId('export-csv-btn'),
-  exportTxtBtn: byId('export-txt-btn'),
-  resetBtn: byId('reset-btn'),
-  blacklistBtn: byId('blacklist-btn'),
-  blacklistPanel: byId('blacklist-panel'),
-  blacklistInput: byId('blacklist-input'),
-  blacklistAddBtn: byId('blacklist-add-btn'),
-  blacklistClearBtn: byId('blacklist-clear-btn'),
-  blacklistChips: byId('blacklist-chips'),
-  blacklistEmpty: byId('blacklist-empty'),
-  exchangeBtn: byId('exchange-btn'),
-  exchangePanel: byId('exchange-panel'),
-  exchangeSummary: byId('exchange-summary'),
-  exchangeBadge: byId('exchange-badge'),
-  sectorBtn: byId('sector-btn'),
-  sectorPanel: byId('sector-panel'),
-  sectorSummary: byId('sector-summary'),
-  sectorBadge: byId('sector-badge'),
-  columnsBtn: byId('columns-btn'),
-  columnsPanel: byId('columns-panel'),
-  columnsSummary: byId('columns-summary'),
-  columnsBadge: byId('columns-badge'),
-  filtersBtn: byId('filters-btn'),
-  filtersSummary: byId('filters-summary'),
-  filtersBadge: byId('filters-badge'),
-  clearFiltersBtn: byId('clear-filters-btn'),
-  rankBtn: byId('rank-btn'),
-  rankSummary: byId('rank-summary'),
-  staleToggle: byId('stale-toggle'),
-  staleDays: byId('stale-days'),
-  loadProgress: byId('load-progress'),
-  tableHead: byId('table-head'),
-  tableBody: byId('table-body'),
-  tableScroll: byId('table-scroll'),
-  busyOverlay: byId('busy-overlay'),
-  busyLabel: byId('busy-label'),
-  staticLoadSentinel: byId('static-load-sentinel'),
-  staticLoadStatus: byId('static-load-status'),
-  screenerPanel: byId('screener-panel'),
-  langSwitch: byId('lang-switch'),
-  settingsBtn: byId('settings-btn'),
-  settingsPanel: byId('settings-panel'),
-  settingsBody: byId('settings-body'),
-  settingsClose: byId('settings-close'),
-  guideBtn: byId('guide-btn'),
-  guidePanel: byId('guide-panel'),
-  guideTitle: byId('guide-title'),
-  guideSearch: byId('guide-search'),
-  guideClose: byId('guide-close'),
-  guideBody: byId('guide-body'),
-  signalsBtn: byId('signals-btn'),
-  signalsPage: byId('signals-page'),
-  signalsTitle: byId('signals-title'),
-  signalsClose: byId('signals-close'),
-  signalsBody: byId('signals-body'),
-  sectorsBtn: byId('sectors-btn'),
-  sectorsPage: byId('sectors-page'),
-  sectorsTitle: byId('sectors-title'),
-  sectorsClose: byId('sectors-close'),
-  sectorsBody: byId('sectors-body'),
-  sectorsZoom: byId('sectors-zoom'),
-  sectorsZoomTitle: byId('sectors-zoom-title'),
-  sectorsZoomClose: byId('sectors-zoom-close'),
-  sectorsZoomBody: byId('sectors-zoom-body'),
-  membersChip: byId('members-chip'),
-  membersChipName: byId('members-chip-name'),
-  tickerPage: byId('ticker-page'),
-  tickerPageTitle: byId('tp-title'),
-  tickerPageTabs: byId('tp-tabs'),
-  tickerPageClose: byId('tp-close'),
-  tickerPageBody: byId('tp-body'),
-  tickerPageEnd: byId('tp-end'),
-  tickerPageEndText: byId('tp-end-text'),
-  tickerPageEndBtn: byId('tp-end-btn'),
-  tickerPageEndBar: byId('tp-end-bar'),
-  tickerPageTopBar: byId('tp-top-bar'),
-  tickerPageContent: byId('tp-content'),
-  tickerPageNone: byId('tp-none'),
-  tickerPageTv: byId('tp-tv'),
-  tickerPageFundamentals: byId('tp-fundamentals'),
-  tickerPageFundamentalsLoading: byId('tp-fundamentals-loading'),
-  tickerPageFundamentalsFrame: byId('tp-fundamentals-frame'),
-  tickerPageSwitches: byId('tp-switches'),
-  tickerPageBusy: byId('tp-busy'),
-  tickerPageBusyLabel: byId('tp-busy-label'),
-};
-
-type AppState = {
-  selected: Set<string>; // tickers
-  blacklist: Set<string>;
-  hiddenExchanges: Set<string>;
-  hiddenSectors: Set<string>; // sectors unchecked in the sector filter ('' is the "no sector" bucket)
-  hiddenCols: Set<string>; // columns unchecked in the Columns menu (keys of COLS); empty by default = every column shown
-  hideStale: boolean;
-  staleDays: number;
-  filters: Record<string, Record<string, string>>; // scope (catalog, fundamentals, dividends, history) -> column key -> filter expression
-  typeOverrides: Record<string, Record<string, ColType>>; // scope -> column key -> type chosen with the header badge
-  showFilters: boolean;
-  stickyRank: boolean; // # = rank in the sorted table before the column filters (gaps when filters hide rows) instead of 1..N
-  activeTab: ActiveTab;
-  activeKey: string | null;
-  queryByTab: Record<string, string>;
-  sortKey: string;
-  sortDir: SortDirection;
-  sortByTab: Record<string, { key: string; dir: SortDirection }>;
-  loading: boolean;
-};
-
-const state: AppState = {
-  selected: new Set(),
-  blacklist: new Set(),
-  hiddenExchanges: new Set(),
-  hiddenSectors: new Set(),
-  hiddenCols: new Set(), // every column is shown until the user hides some (owner 2026-12-26)
-  hideStale: false,
-  staleDays: DEFAULT_STALE_DAYS,
-  filters: {},
-  typeOverrides: {},
-  showFilters: true,
-  stickyRank: false,
-  activeTab: 'All',
-  activeKey: null,
-  queryByTab: {},
-  sortKey: 'statusScore',
-  sortDir: 'desc',
-  sortByTab: {},
-  loading: true,
-};
-
-type SearchField = 'ticker' | 'name' | 'exchange' | 'sector' | 'industry' | 'basis';
-
-/**
- * Compact in-memory catalog. Sortable numerics live in Float64Arrays (NaN =
- * unavailable); exchange and sector are small integer dictionary ids. The raw
- * feed rows stay referenced only for the overview tab and display strings.
- */
-type Store = {
-  version: number;
-  n: number;
-  raw: any[];
-  exchangeId: Uint8Array;
-  exchanges: string[];
-  sectorId: Uint16Array;
-  sectors: string[];
-  num: Record<string, Float64Array>;
-  /** texts of the text columns (TEXT_KEYS) */
-  text: Record<string, string[]>;
-  ticker: string[];
-  name: string[];
-  exchangeText: string[];
-  sectorText: string[];
-  industryText: string[];
-  search: string[];
-  fields: Record<SearchField, string[]>;
-  keyIndex: Map<string, number>;
-  rankCache: Record<string, Float64Array>;
-  /** the engine rows of the raw rows, same order (a result index is a store id); they carry the buy criteria */
-  engine: ScreenerRow[];
-};
-
-let store: Store | null = null;
-let storeVersion = 0;
-let generatedAt = '';
-let usingRemote = false;
-let feedFailed = false; // the stock feed could not be read and no cached copy stood in (embed mode reports it as an error)
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-
-let catalogChunkSig = '';
-let catalogRenderedCount = 0; // end (exclusive) of the mounted window of catalogVisibleIds
-let catalogRenderedFrom = 0; // start of the mounted window: above it a spacer row stands for the rows that are not mounted
-let catalogRowHeight = 41; // px of one catalog row, measured after every render (the spacer is catalogRenderedFrom rows tall)
-let catalogViewRows = 14; // catalog rows the table viewport shows, read where the layout is read anyway (captureViewAnchor, scrolling)
-let catalogVisibleIds: number[] = [];
-let viewCache: { sig: string; ids: number[] } | null = null;
-let baselineCache: { sig: string; ids: number[]; rank: Int32Array } | null = null;
-let blacklistVersion = 0;
-let filtersSig = '';
-
-type SheetEntry = { headers: string[]; rows: string[][]; nextPage: number; manifest: any; loading: boolean };
-
-const metaCache: Map<string, any> = new Map();
-const metaInFlight: Map<string, Promise<any>> = new Map();
-const metaFailures = new Set<string>();
-const sheetState: Map<string, SheetEntry> = new Map();
 
 // =========================================================================
 // 3. Theme, storage & small helpers
@@ -628,183 +236,6 @@ function setupTheme(): void {
 }
 // ---- ui-std theme: end ----
 
-function lsGet(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-
-function lsSet(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch { /* quota, private mode or blocked storage */ }
-}
-
-function lsRemove(key: string): void {
-  try { localStorage.removeItem(key); } catch { /* blocked storage */ }
-}
-
-function lsGetJson(key: string, fallback: any): any {
-  try {
-    const raw = lsGet(key);
-    return raw === null ? fallback : JSON.parse(raw);
-  } catch {
-    return fallback;
-  }
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? '').replace(/[&<>"']/g, char => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;',
-  }[char] || char));
-}
-
-function numberCell(value: unknown): string {
-  const parsed = numberOrNull(value);
-  return parsed === null ? '' : String(parsed);
-}
-
-function nanToNull(value: number): number | null {
-  return Number.isFinite(value) ? value : null;
-}
-
-function formatPercent(value: unknown): string {
-  const parsed = numberOrNull(value);
-  return parsed === null ? DASH : `${parsed.toFixed(2)}%`;
-}
-
-function formatRatio(value: unknown): string {
-  const parsed = numberOrNull(value);
-  return parsed === null ? DASH : parsed.toFixed(2);
-}
-
-function formatPoints(value: unknown): string {
-  const parsed = numberOrNull(value);
-  return parsed === null ? DASH : `${parsed > 0 ? '+' : ''}${parsed.toFixed(2)} pp`;
-}
-
-function formatInteger(value: unknown): string {
-  const parsed = numberOrNull(value);
-  return parsed === null ? DASH : Math.round(parsed).toLocaleString('en-US');
-}
-
-/** `$` for USD or an unknown currency; any other currency prints the bare amount (named in the column header) so the column stays numeric. */
-function formatMoney(value: unknown, currency?: string | null): string {
-  const parsed = numberOrNull(value);
-  if (parsed === null) return DASH;
-  const sign = parsed < 0 ? '-' : '';
-  const unit = foreignCurrency(currency) ? '' : '$';
-  const abs = Math.abs(parsed);
-  if (abs >= 1e12) return `${sign}${unit}${(abs / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `${sign}${unit}${(abs / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${sign}${unit}${(abs / 1e6).toFixed(2)}M`;
-  if (abs >= 1e3) return `${sign}${unit}${(abs / 1e3).toFixed(2)}K`;
-  return `${sign}${unit}${abs.toFixed(2)}`;
-}
-
-/** The reporting currency when it is not USD (TSM: TWD, ASML: EUR), else an empty string. */
-function foreignCurrency(currency: unknown): string {
-  const code = String(currency ?? '').trim().toUpperCase();
-  return code && code !== 'USD' ? code : '';
-}
-
-function formatPrice(value: unknown): string {
-  const parsed = numberOrNull(value);
-  return parsed === null ? DASH : `$${parsed.toFixed(2)}`;
-}
-
-function sanitizeTicker(value: unknown): string {
-  return String(value ?? '').replace(/[^A-Za-z0-9.-]/g, '').toUpperCase().replace(/\./g, '-');
-}
-
-function normalizeSearchText(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function parseDateTs(value: unknown): number {
-  if (typeof value !== 'string' || !/\d/.test(value)) return NaN;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? NaN : parsed;
-}
-
-/**
- * A fixed English text of the page chrome in the current language: key `ui.<text>` of the dictionaries, `{name}` params filled.
- * English is the default; a text without an entry stays English (owner answer N7: the whole UI through t())
- */
-function L(text: string, params?: Params): string {
-  const key = `ui.${text}`;
-  const out = t(key, params);
-  return out === key ? format(text, params) : out;
-}
-
-/** Header of a metric column: the registry name in the current language, else the translated fixed label */
-function colLabel(col: Col): string {
-  const def = REGISTRY.byId[col.key === 'athDateTs' ? 'athDate' : col.key];
-  return def ? pick(def.name) : L(col.label);
-}
-
-/** The one shape of every quick guide: the head, then what it is, an example and how to read or use it */
-function quickTip(head: string, meaning: string, example: string, read: string, readLabel = 'How to read'): string {
-  return tipText(head, [meaning, example && `${L('Example')}: ${example}`, read && `${L(readLabel)}: ${read}`]);
-}
-
-/** Tooltip of a table column by its key: header, Columns menu row and score badge show the same one (src/core/metrics/tips.ts) */
-function columnTipText(key: string): string {
-  const tip = columnTip(key);
-  return tip ? quickTip(pick(tip.name), pick(tip.meaning), pick(tip.example), pick(tip.read)) : key;
-}
-
-/** Tooltip of a sheet header of one stock by its English label (src/core/metrics/grid-tips.ts); Source and the like are table columns too */
-function gridTipText(header: string): string {
-  const tip = gridTip(header);
-  if (tip) return quickTip(L(header), pick(tip.meaning), pick(tip.example), pick(tip.read));
-  return header === '#' ? columnTipText('#') : L(header);
-}
-
-/** Tooltip of a score badge: the score of this stock, what it means and where good and weak start */
-function scoreTipText(key: string, value: number, details = ''): string {
-  const tip = columnTip(key);
-  if (!tip || !Number.isFinite(value)) return '';
-  const colors = scoringConfig ? scoringConfig.colors : { good: 70, bad: 40 };
-  return tipText(`${pick(tip.name)}: ${formatInteger(value)}`, [pick(tip.meaning), L('How to read: from {good} is good (green), below {bad} is weak (red)', colors), details]);
-}
-
-/** The tooltips of the toolbar and the top panel in the current language (src/core/controls/tips.ts) */
-function applyControlTips(): void {
-  Object.keys(CONTROL_TIPS).forEach(id => {
-    const node = document.getElementById(id), tip = CONTROL_TIPS[id];
-    if (node) node.title = quickTip(pick(tip.name), pick(tip.does), pick(tip.example), pick(tip.use), 'How to use');
-  });
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // Fall through to the legacy path.
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch { ok = false; }
-  textarea.remove();
-  return ok;
-}
-
-function downloadText(text: string, fileName: string, mime: string): void {
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000); // revoking at once can abort the download in Safari and Firefox
-}
-
 const PLAIN_NUMBER = /^[+-]?[$€£¥]?(\d[\d,]*\.?\d*|\.\d+)(e[+-]?\d+)?[%x]?$/i; // -5, -1,234.50, -$1,234.50, -9.28E-7, +1.2%, -2x
 
 /** Spreadsheet formula injection guard: a text cell that starts with = + - @ TAB or CR gets a leading apostrophe (plain numbers and the - or -- of an empty cell are left alone). */
@@ -819,558 +250,6 @@ function toCsv(rows: string[][]): string {
       return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
     }).join(','))
     .join('\r\n');
-}
-
-function exportFileName(scope: string, extension: string): string {
-  const stamp = new Date().toISOString().slice(0, 10);
-  return `stocks-${scope.toLowerCase().replace(/\s+/g, '-')}-${stamp}.${extension}`;
-}
-
-function setStatus(message: string, tone: 'info' | 'success' | 'error'): void {
-  console.debug(`[${tone}] ${message}`);
-}
-
-// =========================================================================
-// 3b. Column types, auto-detection and the column filter engine (pure, no DOM)
-// =========================================================================
-
-/**
- * Every column of a table has a type that decides how its cells are compared:
- * text, number, percentage, money, date, date and time, or time of day. The type
- * is detected from a sample of the cell texts (80% of the filled cells must
- * agree) and can be overridden per column with the badge in the header.
- *
- * Filter expressions (one input under every column header):
- *   - the same grammar in every mode: space = AND, comma = OR, a leading ! = NOT,
- *     the words and, && = AND and or, || = OR between conditions (owner 2026-12-08; "or" in quotes is the word),
- *     ? = the value is empty or unavailable, !? = it has a value
- *   - text: word (contains), "two words", =exact, ^starts, ends$, /regex/
- *   - number, percentage, money: ranges 10..50 / ..50 / 10.. (both ends included; the short form of
- *     >=10 <=50), an end left out with > before the start or < before the end: >10..50, 10..<50,
- *     >10..<50 (= >10 <50), ..<50 (owner 2026-12-08); a trailing + or - is an open range with its end
- *     included: 10+ = 10.., 50- = ..50, so 10+ 50- = 10..50 (owner 2026-12-08); >10 >=10 <50 <=50 =22 !=22,
- *     K M B T suffixes (>10B), an optional $ or %
- *   - date, date and time: the same operators and ranges over dates written as 2024,
- *     2024-06, 2024-06-15 or 2024-06-15T14:30; a partial date is the whole period
- *     (=2024 is the whole year), keywords today, yesterday, tomorrow, now and relative
- *     offsets -7d, +2w, -3m, -1y
- *   - time: >09:30, 09:30..16:00, =12:00 (ranges of dates and times take > and <, + and - the same way)
- *   Values that are unavailable match only ? and negated conditions.
- */
-type ColType = 'string' | 'number' | 'percent' | 'currency' | 'date' | 'datetime' | 'time';
-
-const ALL_COL_TYPES: ColType[] = ['string', 'number', 'percent', 'currency', 'date', 'datetime', 'time'];
-
-const COL_TYPE_LABELS: Record<ColType, string> = { string: 'ABC', number: '123', percent: '%', currency: '$', date: 'D', datetime: 'DT', time: 'T' };
-
-const COL_TYPE_NAMES: Record<ColType, string> = { string: 'text', number: 'number', percent: 'percentage', currency: 'money', date: 'date', datetime: 'date and time', time: 'time of day' };
-
-const COL_TYPE_CLASSES: Record<ColType, string> = {
-  string: 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300',
-  number: 'bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300',
-  percent: 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300',
-  currency: 'bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300',
-  date: 'bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300',
-  datetime: 'bg-fuchsia-100 dark:bg-fuchsia-900/50 text-fuchsia-700 dark:text-fuchsia-300',
-  time: 'bg-sky-100 dark:bg-sky-900/50 text-sky-700 dark:text-sky-300',
-};
-
-const COL_TYPE_PLACEHOLDERS: Record<ColType, string> = {
-  string: 'apple !pie', number: '10..50', percent: '5..20', currency: '>1B', date: '>2024-06', datetime: '>2024-06-01T09:30', time: '09:30..16:00',
-};
-
-/**
- * The help of a filter (the title of its input and the Guide), one example a line with what it does after " - "
- * (owner 2026-12-07: "each example we can put as a separate line in tooltip, so it will be clean that comma is not a
- * divider for filter examples"): a comma appears only inside an example, where it is part of that one filter (OR)
- */
-const COL_TYPE_HELP: Record<ColType, string> = {
-  string: [
-    'Text filter, one example a line:',
-    'apple pie - a space = AND: both words',
-    'apple,pear - a comma = OR: either word',
-    'apple and pie - and or && = a space (AND)',
-    'apple or pear - or or || = a comma (OR)',
-    '"or" - the word or itself (quoted)',
-    '!apple - without the word (NOT)',
-    '"apple pie" - the exact phrase',
-    '=apple - exactly this text',
-    '^app - starts with',
-    'pie$ - ends with',
-    '/^a.*e$/ - a regular expression',
-    '? - empty',
-    '!? - has a value',
-  ].join('\n'),
-  number: [
-    'Number filter, one example a line:',
-    '10..50 - from 10 to 50 (10 and 50 included)',
-    '..50 - up to 50 (50 included)',
-    '10.. - from 10 (10 included)',
-    '10+ - 10 and above (same as 10..)',
-    '50- - 50 and below (same as ..50)',
-    '10+ 50- - a space = AND: same as 10..50',
-    '>10..50 - above 10 up to 50 (10 left out)',
-    '10..<50 - from 10 below 50 (50 left out)',
-    '..<50 - below 50',
-    '>10 - above 10 (also >= < <= =22 !=22)',
-    '>1.5K - suffixes K M B T',
-    '>10 <50 - a space = AND: above 10 and below 50 (10 and 50 excluded)',
-    '<10,>50 - a comma = OR: below 10 or above 50',
-    '>10 and <50 - and or && = a space (AND)',
-    '<10 or >50 - or or || = a comma (OR)',
-    '!10..50 - NOT: outside 10 to 50',
-    '? - unavailable',
-    '!? - available',
-  ].join('\n'),
-  percent: [
-    'Percentage filter, one example a line:',
-    '10..15 - from 10% to 15% (10% and 15% included)',
-    '>10..15 - above 10% up to 15% (10% left out)',
-    '5+ - 5% and above (5% included)',
-    '0- - 0% and below (0% included)',
-    '..<0 - below 0%',
-    '>5 - above 5%',
-    '=12.5 - rounds like the shown value',
-    '>5 <20 - a space = AND: above 5% and below 20% (5% and 20% excluded)',
-    '<0,>10 - a comma = OR: below 0% or above 10%',
-    '!10..15 - NOT: outside 10% to 15%',
-    '? - unavailable',
-    '!? - available',
-  ].join('\n'),
-  currency: [
-    'Money filter, one example a line:',
-    '10..20 - from $10 to $20 ($10 and $20 included)',
-    '>10..<20 - above $10 and below $20 (both left out)',
-    '..500M - up to 500 million (500 million included)',
-    '1B+ - 1 billion and above (1 billion included)',
-    '500M- - 500 million and below (same as ..500M)',
-    '>1B - above 1 billion (suffixes K M B T)',
-    '>$1B - the same: the $ is optional',
-    '>10 <50 - a space = AND: above $10 and below $50 ($10 and $50 excluded)',
-    '<10,>50 - a comma = OR: below $10 or above $50',
-    '!10..20 - NOT: outside $10 to $20',
-    '? - unavailable',
-    '!? - available',
-  ].join('\n'),
-  date: [
-    'Date filter, one example a line:',
-    '>2024-06-01 - after the day',
-    '2024 - the whole year',
-    '2024-06 - the whole month',
-    '2024-01..2024-06 - from January to June 2024',
-    '2024-01..<2024-06 - from January until June 2024 (June left out)',
-    '2024-06+ - from June 2024 on (June included)',
-    '2024- - up to the end of 2024',
-    'today - also yesterday',
-    '-7d.. - the last 7 days (d w m y = days weeks months years; + ahead)',
-    '>2024-01 <2024-07 - a space = AND: both hold',
-    '2024-01,2024-03 - a comma = OR: January or March',
-    '!2024 - NOT: outside 2024',
-    '? - empty',
-  ].join('\n'),
-  datetime: [
-    'Date and time filter, one example a line:',
-    '>2024-06-01T09:30 - after that minute',
-    '2024-06-01 - the whole day',
-    '2024-01..2024-06 - from January to June 2024',
-    '2024-06-01+ - from that day on (the day included)',
-    'today - the whole day of today',
-    '-7d.. - the last 7 days',
-    '>2024-06-01T09:30 <2024-06-01T16:00 - a space = AND: both hold',
-    '2024-06-01,2024-06-03 - a comma = OR: either day',
-    '!today - NOT: any day but today',
-    '? - empty',
-  ].join('\n'),
-  time: [
-    'Time filter, one example a line:',
-    '09:30..16:00 - from 09:30 to 16:00 (both minutes included)',
-    '09:30..<16:00 - from 09:30 until 16:00 (16:00 left out)',
-    '16:00+ - from 16:00 on (16:00 included)',
-    '09:30- - up to 09:30 (09:30 included)',
-    '>09:30 - after 09:30',
-    '=12:00 - the whole minute',
-    '>09:30 <16:00 - a space = AND: both hold',
-    '<09:30,>16:00 - a comma = OR: before 09:30 or after 16:00',
-    '!12:00 - NOT: any minute but 12:00',
-    '? - empty',
-  ].join('\n'),
-};
-
-const EMPTY_CELLS = new Set(['', '-', '--', '–', '—', 'n/a', 'na', 'null', 'none', 'nan']);
-const TYPE_SAMPLE_SIZE = 60;
-const TYPE_AGREEMENT = 0.8;
-const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MONTH_FULL = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const MAGNITUDES: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
-
-function isEmptyCell(value: string): boolean {
-  return EMPTY_CELLS.has(value.trim().toLowerCase());
-}
-
-function monthFromName(name: string): number {
-  const lower = name.toLowerCase().replace(/\.$/, '');
-  const abbr = MONTH_ABBR.indexOf(lower === 'sept' ? 'sep' : lower);
-  return abbr >= 0 ? abbr : MONTH_FULL.indexOf(lower);
-}
-
-/** UTC milliseconds of a calendar date; NaN when the date does not exist (2024-02-30). */
-function utcMs(year: number, month: number, day: number): number {
-  const time = Date.UTC(year, month - 1, day);
-  const date = new Date(time);
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? time : NaN;
-}
-
-/** Date in one of the common written forms, as UTC midnight milliseconds; NaN when the text is not a date. */
-function parseDatePart(text: string): number {
-  const value = text.trim();
-  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(value);
-  if (m) return utcMs(Number(m[1]), Number(m[2]), Number(m[3]));
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(value); // US month/day/year unless the first number cannot be a month
-  if (m) {
-    const first = Number(m[1]);
-    const second = Number(m[2]);
-    const year = m[3].length === 2 ? (Number(m[3]) < 70 ? 2000 : 1900) + Number(m[3]) : Number(m[3]);
-    return first > 12 ? utcMs(year, second, first) : utcMs(year, first, second);
-  }
-  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(value);
-  if (m) return utcMs(Number(m[3]), Number(m[2]), Number(m[1]));
-  m = /^(\d{1,2})[-\s]([A-Za-z]{3,9})\.?[-\s,]*(\d{4})$/.exec(value);
-  if (m && monthFromName(m[2]) >= 0) return utcMs(Number(m[3]), monthFromName(m[2]) + 1, Number(m[1]));
-  m = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/.exec(value);
-  if (m && monthFromName(m[1]) >= 0) return utcMs(Number(m[3]), monthFromName(m[1]) + 1, Number(m[2]));
-  return NaN;
-}
-
-/** Time of day in seconds since midnight (24-hour or AM/PM); NaN when the text is not a time. */
-function parseTimePart(text: string): number {
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*([AaPp][Mm])?$/.exec(text.trim());
-  if (!m) return NaN;
-  let hours = Number(m[1]);
-  const minutes = Number(m[2]);
-  const seconds = m[3] === undefined ? 0 : Number(m[3]);
-  if (m[5]) {
-    if (hours < 1 || hours > 12) return NaN;
-    hours = (hours % 12) + (m[5].toLowerCase() === 'pm' ? 12 : 0);
-  }
-  if (hours > 23 || minutes > 59 || seconds > 59) return NaN;
-  return hours * 3600 + minutes * 60 + seconds + (m[4] ? Number(`0.${m[4]}`) : 0);
-}
-
-type Temporal = { kind: 'date' | 'datetime' | 'time'; value: number };
-
-/** A date (UTC midnight ms), a date with a time (UTC ms, an offset such as Z or +02:00 is honored) or a time of day (seconds). */
-function parseTemporal(raw: string): Temporal | null {
-  const text = raw.trim();
-  if (!text) return null;
-  const time = parseTimePart(text);
-  if (Number.isFinite(time)) return { kind: 'time', value: time };
-  const date = parseDatePart(text);
-  if (Number.isFinite(date)) return { kind: 'date', value: date };
-  const m = /^(.+?)(?:T|\s+)(\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s*[AaPp][Mm])?)\s*(Z|[+-]\d{2}:?\d{2})?$/.exec(text);
-  if (!m) return null;
-  const day = parseDatePart(m[1]);
-  const clock = parseTimePart(m[2]);
-  if (!Number.isFinite(day) || !Number.isFinite(clock)) return null;
-  let ms = day + clock * 1000;
-  if (m[3] && m[3] !== 'Z') {
-    const digits = m[3].slice(1).replace(':', '');
-    ms -= (m[3][0] === '-' ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2))) * 60000;
-  }
-  return { kind: 'datetime', value: ms };
-}
-
-type Magnitude = { value: number; decimals: number; scale: number; percent: boolean; currency: boolean };
-
-/** $1,234.50, (12.5), -3.2%, 5B, +1.2 pp, 12x: the number with the precision and the unit it was written with. */
-function parseMagnitude(raw: string): Magnitude | null {
-  let text = raw.trim();
-  let negative = false;
-  const paren = /^\((.*)\)$/.exec(text);
-  if (paren) { negative = true; text = paren[1].trim(); }
-  // scientific notation has one digit before the point and a short exponent, so a CUSIP such as 03783E100 stays text
-  const m = /^([+-]?)\s*([$€£¥]?)\s*([+-]?)\s*(?:(\d(?:\.\d+)?)e([+-]?\d{1,2})|(\d[\d,]*(?:\.\d*)?|\.\d+)\s*([kmbt])?)\s*(%|pp|bp|x)?$/i.exec(text);
-  if (!m) return null;
-  if (m[1] === '-' || m[3] === '-') negative = !negative;
-  const digits = m[4] ?? m[6].replace(/,/g, '');
-  const scale = m[5] ? 10 ** Number(m[5]) : m[7] ? MAGNITUDES[m[7].toLowerCase()] : 1;
-  const value = m[5] ? Number(`${digits}e${m[5]}`) : Number(digits) * scale;
-  if (!Number.isFinite(value)) return null;
-  return { value: negative ? -value : value, decimals: digits.includes('.') ? digits.length - digits.indexOf('.') - 1 : 0, scale, percent: m[8] === '%', currency: m[2] !== '' };
-}
-
-/** The sortable and filterable number behind a cell text for its column type; NaN when there is none. */
-function parseCellValue(text: string, type: ColType): number {
-  if (type === 'string') return NaN;
-  if (type === 'number' || type === 'percent' || type === 'currency') {
-    const magnitude = parseMagnitude(text);
-    return magnitude ? magnitude.value : NaN;
-  }
-  const temporal = parseTemporal(text);
-  if (!temporal) return NaN;
-  if (type === 'time') return temporal.kind === 'time' ? temporal.value : NaN;
-  if (temporal.kind === 'time') return NaN;
-  if (type === 'date') return Math.floor(temporal.value / 86400000) * 86400000;
-  return temporal.value;
-}
-
-/** Detects the type of a column from sample cell texts: 80% of the filled cells must agree, otherwise text. */
-function detectColType(samples: string[]): ColType {
-  const values = samples.map(sample => String(sample ?? '').trim()).filter(value => !isEmptyCell(value)).slice(0, TYPE_SAMPLE_SIZE);
-  if (!values.length) return 'string';
-  const need = Math.ceil(values.length * TYPE_AGREEMENT);
-  const count = { date: 0, datetime: 0, time: 0, percent: 0, currency: 0, number: 0 };
-  values.forEach(value => {
-    const temporal = parseTemporal(value);
-    if (temporal) { count[temporal.kind] += 1; return; }
-    const magnitude = parseMagnitude(value);
-    if (!magnitude) return;
-    if (magnitude.percent) count.percent += 1;
-    else if (magnitude.currency) count.currency += 1;
-    else count.number += 1;
-  });
-  if (count.date + count.datetime >= need) return count.datetime > 0 ? 'datetime' : 'date';
-  if (count.time >= need) return 'time';
-  if (count.percent >= need) return 'percent';
-  if (count.currency >= need || count.currency + count.number >= need && count.currency > 0) return 'currency';
-  if (count.number >= need) return 'number';
-  return 'string';
-}
-
-// ---- filter expressions ---------------------------------------------------------
-
-/**
- * A comma inside a number of a numeric column, 1,000 or $1,234.50, is part of it, not an OR: one to three digits before, three after.
- * `5, 100` with a space is still 5 or 100, and `10..50,100..200` two ranges
- */
-function isThousandsComma(before: string, rest: string): boolean {
-  if (!/(^|\.\.|[^\d.,])[1-9]\d{0,2}(,\d{3})*$/.test(before) || !/^,\d{3}(?!\d)/.test(rest)) return false;
-  return !(before.includes('..') && /^[\d,.]*?\.\./.test(rest));
-}
-
-type FilterToken = { op: string; text: string; neg: boolean; quoted: boolean; regex: boolean; flags: string };
-
-/**
- * Splits an expression into AND tokens grouped by commas (OR groups); quotes keep spaces, !/>= prefixes may precede a quote.
- * A bare and or && is a space (AND), a bare or or || a comma (OR), any case (owner 2026-12-08: "instead of ' ' just
- * space ' and ' or ' && ' and instead of ', ' just ' or ' or ' || '"); quoted ("or") they are the words themselves
- */
-function tokenizeFilter(input: string, type: ColType = 'string'): FilterToken[][] {
-  const numeric = type === 'number' || type === 'percent' || type === 'currency';
-  const groups: FilterToken[][] = [[]];
-  let i = 0;
-  const length = input.length;
-  while (i < length) {
-    const char = input[i];
-    if (char === ' ' || char === '\t') { i += 1; continue; }
-    if (char === ',') { groups.push([]); i += 1; continue; }
-    let neg = false;
-    if (char === '!') { neg = true; i += 1; }
-    let prefix = '';
-    const op = /^(>=|<=|!=|==|=|>|<|\^)/.exec(input.slice(i));
-    if (op) { prefix = op[1]; i += prefix.length; }
-    let text = '';
-    let quoted = false;
-    let regex = false;
-    let flags = '';
-    if (input[i] === '"' || input[i] === "'") {
-      const quote = input[i];
-      quoted = true;
-      i += 1;
-      while (i < length && input[i] !== quote) { text += input[i]; i += 1; }
-      if (i < length) i += 1;
-    } else if (input[i] === '/' && prefix === '') {
-      const end = input.indexOf('/', i + 1);
-      if (end > i) {
-        regex = true;
-        text = input.slice(i + 1, end);
-        i = end + 1;
-        while (i < length && /[a-z]/i.test(input[i])) { flags += input[i]; i += 1; }
-      }
-    }
-    if (!quoted && !regex) {
-      while (i < length && input[i] !== ' ' && input[i] !== '\t' && (input[i] !== ',' || numeric && isThousandsComma(text, input.slice(i)))) { text += input[i]; i += 1; }
-    }
-    const word = !neg && prefix === '' && !quoted && !regex ? text.toLowerCase() : '';
-    if (word === 'and' || word === '&&') continue;
-    if (word === 'or' || word === '||') { groups.push([]); continue; }
-    const token = { op: prefix, text, neg, quoted, regex, flags };
-    if (token.text !== '' || token.op !== '' || token.neg || token.quoted || token.regex) groups[groups.length - 1].push(token);
-  }
-  return groups.filter(group => group.length > 0);
-}
-
-type Interval = { lo: number; hi: number };
-type Condition =
-  | { kind: 'empty'; neg: boolean }
-  | { kind: 'text'; mode: 'contains' | 'exact' | 'starts' | 'ends' | 'regex'; value: string; re: RegExp | null; neg: boolean }
-  | { kind: 'cmp'; op: '=' | '>' | '>=' | '<' | '<=' | 'range'; a: Interval | null; b: Interval | null; aOpen: boolean; bOpen: boolean; temporal: boolean; neg: boolean };
-
-type CompiledFilter = { ok: true; test: (num: number, text: string) => boolean } | { ok: false; error: string };
-
-function startOfUtcDay(ms: number): number {
-  return Math.floor(ms / DAY_MS) * DAY_MS;
-}
-
-/**
- * The wall clock of the browser as UTC milliseconds, the way a written date or time is read: at 20:30 in New York the
- * words today, yesterday and now mean the New York day and hour, not the UTC ones (already tomorrow there)
- */
-function wallClockNow(at: Date = new Date()): number {
-  return at.getTime() - at.getTimezoneOffset() * 60000;
-}
-
-/** A UTC midnight moved by whole months; a day the month does not have is its last day (March 31 minus 1 month is February 28). */
-function shiftMonths(ms: number, months: number): number {
-  const date = new Date(ms);
-  const day = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-  date.setUTCDate(Math.min(day, lastDay));
-  return date.getTime();
-}
-
-/** A written date or time as the half-open interval [lo, hi) it denotes (2024 is the whole year); null when it is not valid for the column type. */
-function temporalInterval(text: string, type: ColType, now: number): Interval | null {
-  const word = text.trim().toLowerCase();
-  if (type === 'time') {
-    if (word === 'now') { const t = (now % DAY_MS) / 1000; return { lo: t, hi: t + 1 }; }
-    const t = parseTimePart(word);
-    if (!Number.isFinite(t)) return null;
-    return { lo: t, hi: t + (/^\d{1,2}:\d{2}(?:\s*[ap]m)?$/.test(word) ? 60 : 1) };
-  }
-  const today = startOfUtcDay(now);
-  if (word === 'now') return { lo: now, hi: now + 1 };
-  if (word === 'today') return { lo: today, hi: today + DAY_MS };
-  if (word === 'yesterday') return { lo: today - DAY_MS, hi: today };
-  if (word === 'tomorrow') return { lo: today + DAY_MS, hi: today + 2 * DAY_MS };
-  const relative = /^([+-]?)(\d+)\s*([dwmy])$/.exec(word);
-  if (relative) {
-    const amount = (relative[1] === '-' ? -1 : 1) * Number(relative[2]);
-    const unit = relative[3];
-    const lo = unit === 'd' ? today + amount * DAY_MS : unit === 'w' ? today + amount * 7 * DAY_MS : shiftMonths(today, unit === 'm' ? amount : amount * 12);
-    return { lo, hi: lo + DAY_MS };
-  }
-  let m = /^(\d{4})$/.exec(word);
-  if (m) return { lo: utcMs(Number(m[1]), 1, 1), hi: utcMs(Number(m[1]) + 1, 1, 1) };
-  m = /^(\d{4})[-/.](\d{1,2})$/.exec(word);
-  if (m) {
-    const year = Number(m[1]);
-    const month = Number(m[2]);
-    if (month < 1 || month > 12) return null;
-    return { lo: utcMs(year, month, 1), hi: month === 12 ? utcMs(year + 1, 1, 1) : utcMs(year, month + 1, 1) };
-  }
-  const temporal = parseTemporal(text);
-  if (!temporal || temporal.kind === 'time') return null;
-  if (temporal.kind === 'date') return { lo: temporal.value, hi: temporal.value + DAY_MS };
-  if (type === 'date') { const day = startOfUtcDay(temporal.value); return { lo: day, hi: day + DAY_MS }; }
-  return { lo: temporal.value, hi: temporal.value + (/\d{1,2}:\d{2}:\d{2}/.test(text) ? 1000 : 60000) };
-}
-
-/** A written number as an interval: [value - half, value + half) for equality (matches the precision it was written with), the exact point otherwise. */
-function numericInterval(text: string): Interval | null {
-  const magnitude = parseMagnitude(text);
-  if (!magnitude) return null;
-  const half = 0.5 * 10 ** -magnitude.decimals * magnitude.scale;
-  return { lo: magnitude.value - half, hi: magnitude.value + half };
-}
-
-function pointOf(interval: Interval): number {
-  return (interval.lo + interval.hi) / 2;
-}
-
-function compileCondition(token: FilterToken, type: ColType, now: number): Condition | string {
-  const text = token.text;
-  if (!token.quoted && !token.regex && token.op === '' && text === '?') return { kind: 'empty', neg: token.neg };
-  if (type === 'string') {
-    if (token.regex) {
-      const flags = token.flags.replace(/[gy]/g, ''); // g and y keep a position between cells and skip matches
-      try { return { kind: 'text', mode: 'regex', value: text, re: new RegExp(text, flags === '' ? 'i' : flags), neg: token.neg }; } catch { return `invalid regular expression /${text}/`; }
-    }
-    const lower = text.toLowerCase();
-    if (token.op === '=' || token.op === '==') return { kind: 'text', mode: 'exact', value: lower, re: null, neg: token.neg };
-    if (token.op === '^') return { kind: 'text', mode: 'starts', value: lower, re: null, neg: token.neg };
-    if (token.op === '' && !token.quoted && lower.length > 1 && lower.endsWith('$')) return { kind: 'text', mode: 'ends', value: lower.slice(0, -1), re: null, neg: token.neg };
-    return { kind: 'text', mode: 'contains', value: token.op + lower, re: null, neg: token.neg };
-  }
-  const temporal = type === 'date' || type === 'datetime' || type === 'time';
-  const literal = (value: string): Interval | null => (temporal ? temporalInterval(value, type, now) : numericInterval(value));
-  // a trailing + or - is an open range with its end included (owner 2026-12-08: "for 10.. should be 10+ and for <10
-  // should be 10-", then 10- = ..10 so + and - differ only in direction): 10+ = 10.., 10- = ..10; with .. it is a range end
-  const open = token.op === '' && !text.includes('..') ? /^(.+?)([+-])$/.exec(text) : null;
-  if (open) {
-    const end = literal(open[1]);
-    if (!end) return `cannot read "${open[1]}" as ${COL_TYPE_NAMES[type]}`;
-    return { kind: 'cmp', op: 'range', a: open[2] === '+' ? end : null, b: open[2] === '-' ? end : null, aOpen: false, bOpen: false, temporal, neg: token.neg };
-  }
-  // a range: both ends included, > before the start or < before the end leaves that end out (owner 2026-12-08:
-  // ">5..9 ... more than 5 to 9 including or ..<6 ... until 6"); >= and <= are the included ends written out
-  const range = token.op === '' || token.op === '>' || token.op === '>=' ? /^(.*?)\.\.(.*)$/.exec(text) : null;
-  if (range && (range[1] !== '' || range[2] !== '')) {
-    if (token.op !== '' && range[1] === '') return `"${token.op}" needs a start before ..`;
-    const endOp = /^(<=|<)/.exec(range[2]);
-    const end = endOp ? range[2].slice(endOp[1].length) : range[2];
-    if (endOp && end === '') return `"${endOp[1]}" needs an end after ..`;
-    const a = range[1] === '' ? null : literal(range[1]);
-    const b = end === '' ? null : literal(end);
-    if (range[1] !== '' && !a) return `cannot read "${range[1]}" as ${COL_TYPE_NAMES[type]}`;
-    if (end !== '' && !b) return `cannot read "${end}" as ${COL_TYPE_NAMES[type]}`;
-    return { kind: 'cmp', op: 'range', a, b, aOpen: token.op === '>', bOpen: endOp !== null && endOp[1] === '<', temporal, neg: token.neg };
-  }
-  const interval = literal(text);
-  if (!interval) return `cannot read "${text}" as ${COL_TYPE_NAMES[type]}`;
-  const op = token.op === '' || token.op === '==' ? '=' : token.op;
-  if (op === '=' || op === '>' || op === '>=' || op === '<' || op === '<=') return { kind: 'cmp', op, a: interval, b: null, aOpen: false, bOpen: false, temporal, neg: token.neg };
-  return `unknown operator "${token.op}"`;
-}
-
-function evalCondition(condition: Condition, type: ColType, num: number, text: string): boolean {
-  if (condition.kind === 'empty') {
-    const empty = type === 'string' ? isEmptyCell(text) : Number.isNaN(num);
-    return condition.neg ? !empty : empty;
-  }
-  if (condition.kind === 'text') {
-    let hit: boolean;
-    if (condition.mode === 'exact') hit = text === condition.value;
-    else if (condition.mode === 'starts') hit = text.startsWith(condition.value);
-    else if (condition.mode === 'ends') hit = text.endsWith(condition.value);
-    else if (condition.mode === 'regex' && condition.re) hit = condition.re.test(text);
-    else hit = text.includes(condition.value);
-    return condition.neg ? !hit : hit;
-  }
-  if (Number.isNaN(num)) return condition.neg;
-  const a = condition.a;
-  const b = condition.b;
-  let hit = false;
-  if (condition.op === 'range') {
-    // a date or time end is a whole period: an included start counts from its first moment, a left out one after its last
-    const afterStart = a === null || (condition.temporal ? num >= (condition.aOpen ? a.hi : a.lo) : condition.aOpen ? num > pointOf(a) : num >= pointOf(a));
-    const beforeEnd = b === null || (condition.temporal ? num < (condition.bOpen ? b.lo : b.hi) : condition.bOpen ? num < pointOf(b) : num <= pointOf(b));
-    hit = afterStart && beforeEnd;
-  } else if (a) {
-    if (condition.op === '=') hit = num >= a.lo && num < a.hi;
-    else if (condition.temporal) hit = condition.op === '>' ? num >= a.hi : condition.op === '>=' ? num >= a.lo : condition.op === '<' ? num < a.lo : num < a.hi;
-    else hit = condition.op === '>' ? num > pointOf(a) : condition.op === '>=' ? num >= pointOf(a) : condition.op === '<' ? num < pointOf(a) : num <= pointOf(a);
-  }
-  return condition.neg ? !hit : hit;
-}
-
-/** Compiles a filter expression for a column type. `text` passed to test() must be lower-case; `num` is NaN when unavailable. Null for an empty expression. */
-function compileFilter(input: string, type: ColType, now: number = wallClockNow()): CompiledFilter | null {
-  if (input.trim() === '') return null;
-  const groups = tokenizeFilter(input, type);
-  if (!groups.length) return null;
-  const compiled: Condition[][] = [];
-  for (const group of groups) {
-    const conditions: Condition[] = [];
-    for (const token of group) {
-      const condition = compileCondition(token, type, now);
-      if (typeof condition === 'string') return { ok: false, error: condition };
-      conditions.push(condition);
-    }
-    compiled.push(conditions);
-  }
-  return { ok: true, test: (num: number, text: string) => compiled.some(group => group.every(condition => evalCondition(condition, type, num, text))) };
 }
 
 // =========================================================================
@@ -1397,7 +276,7 @@ function resolveApiMode(): 'remote' | 'local' | 'auto' {
 const API_MODE = resolveApiMode();
 
 function feedBase(): string {
-  return API_MODE === 'remote' || usingRemote ? REMOTE_BASE : LOCAL_BASE;
+  return API_MODE === 'remote' || app.usingRemote ? REMOTE_BASE : LOCAL_BASE;
 }
 
 async function fetchJson(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<any> {
@@ -1532,7 +411,7 @@ function buildStore(rows: any[]): Store {
   const exchangeDict = new Map<string, number>();
   const sectorDict = new Map<string, number>();
   const result: Store = {
-    version: ++storeVersion,
+    version: ++app.storeVersion,
     n,
     raw: items,
     exchangeId: new Uint8Array(n),
@@ -1612,7 +491,7 @@ function mergeCompounderColumns(s: Store): void {
 
 /** `data`: index.json as served or cached, with or without its empty values (feed-index.ts) */
 function applyIndex(data: any): void {
-  generatedAt = data.generatedAt || '';
+  app.generatedAt = data.generatedAt || '';
   const companies = expandIndex(data).companies;
   stockCompanies = Array.isArray(companies) ? companies : [];
   mineTickers = Array.isArray(data.mineTickers) ? data.mineTickers.map(String) : null;
@@ -1620,9 +499,9 @@ function applyIndex(data: any): void {
 }
 
 function onStoreChanged(): void {
-  if (!store) return;
+  if (!app.store) return;
   const active = state.activeKey;
-  if (!active || !state.selected.has(active) || !store.keyIndex.has(active)) state.activeKey = selectedKeys()[0] || null;
+  if (!active || !state.selected.has(active) || !app.store.keyIndex.has(active)) state.activeKey = selectedKeys()[0] || null;
   el.searchInput.disabled = false;
   [el.copyBtn, el.exportCsvBtn, el.exportTxtBtn, el.resetBtn].forEach(button => { button.disabled = false; });
   applyRestoredTab();
@@ -1650,14 +529,14 @@ async function loadCompounders(): Promise<void> {
     if (!rows) return;
     compounderRows = rows;
     console.info(`compounders-scores: ${rows.byTicker.size} stocks, ${rows.fields.length} fields, prices of ${price}`);
-    const s = store;
+    const s = app.store;
     if (!s) return; // buildStore merges them when the feed arrives
     // merged into the rows in place (no second stockRow and buy criteria pass over every stock), then a new store version
     mergeCompounderColumns(s);
-    s.version = ++storeVersion;
+    s.version = ++app.storeVersion;
     screenUniverse = null;
-    viewCache = null;
-    baselineCache = null;
+    app.viewCache = null;
+    app.baselineCache = null;
     renderScreener();
     render();
   } catch (error) {
@@ -1728,9 +607,9 @@ function nonLatinText(): string {
   const chars = new Set<string>();
   // the column headers carry glyphs such as the Greek delta of the year-over-year columns
   for (const col of COLS) for (const ch of `${col.group}${col.label}`) if (ch.charCodeAt(0) > 0xff) chars.add(ch);
-  if (store) {
-    for (let id = 0; id < store.n; id++) {
-      for (const ch of `${store.name[id]}${store.industryText[id]}${store.sectorText[id]}`) if (ch.charCodeAt(0) > 0xff) chars.add(ch);
+  if (app.store) {
+    for (let id = 0; id < app.store.n; id++) {
+      for (const ch of `${app.store.name[id]}${app.store.industryText[id]}${app.store.sectorText[id]}`) if (ch.charCodeAt(0) > 0xff) chars.add(ch);
     }
   }
   return Array.from(chars).join('');
@@ -1762,7 +641,7 @@ async function loadCatalog(): Promise<void> {
   ]);
   const hasCache = Boolean(cached && cached.data && Array.isArray(cached.data.companies));
   if (hasCache) {
-    usingRemote = cached.remote === true;
+    app.usingRemote = cached.remote === true;
     applyIndex(cached.data);
   }
   renderLoadProgress();
@@ -1774,15 +653,15 @@ async function loadCatalog(): Promise<void> {
     } else {
       try {
         data = await readIndex(LOCAL_BASE);
-        usingRemote = false;
+        app.usingRemote = false;
       } catch (localError) {
         if (API_MODE === 'local') throw localError;
         data = await readIndex(REMOTE_BASE);
-        usingRemote = true;
+        app.usingRemote = true;
       }
     }
     if (!(hasCache && cached.data.generatedAt && cached.data.generatedAt === data.generatedAt)) {
-      void idbPut(cacheKey(), { generatedAt: data.generatedAt || null, savedAt: Date.now(), remote: usingRemote, data });
+      void idbPut(cacheKey(), { generatedAt: data.generatedAt || null, savedAt: Date.now(), remote: app.usingRemote, data });
       applyIndex(data);
     }
     el.loadWarning.hidden = true;
@@ -1793,14 +672,14 @@ async function loadCatalog(): Promise<void> {
     el.loadWarning.textContent = hasCache ? L('showing cached data') : L('feed unavailable');
     el.loadWarning.title = message;
     if (!hasCache) {
-      feedFailed = true;
+      app.feedFailed = true;
       state.loading = false;
       el.tickerCount.textContent = L('Error');
       el.tableBody.innerHTML = `<tr><td colspan="10" class="py-12 text-center text-rose-500 dark:text-rose-300">${escapeHtml(L('Unable to load the stock feed: {message}. Serve this folder (bunx serve . -p 1234) after running ./scripts/update-data.ts, or open the published site.', { message }))}</td></tr>`;
     }
   }
   state.loading = false;
-  if (!store) onStoreChanged();
+  if (!app.store) onStoreChanged();
   if (tickerPage.ticker && !el.tickerPageNone.hidden) renderTickerPage(); // not in the feed: the page says so once the feed is in
   reportEmbed();
   renderLoadProgress();
@@ -1815,8 +694,8 @@ async function loadCatalog(): Promise<void> {
 }
 
 function renderLoadProgress(): void {
-  if (state.loading) el.loadProgress.textContent = `${L('Loading the stock feed…')}${store ? ` ${L('{count} stocks from cache', { count: store.n.toLocaleString('en-US') })}` : ''}`;
-  else el.loadProgress.textContent = usingRemote ? L('remote (github.io)') : '';
+  if (state.loading) el.loadProgress.textContent = `${L('Loading the stock feed…')}${app.store ? ` ${L('{count} stocks from cache', { count: app.store.n.toLocaleString('en-US') })}` : ''}`;
+  else el.loadProgress.textContent = app.usingRemote ? L('remote (github.io)') : '';
   el.loadProgress.hidden = !el.loadProgress.textContent;
 }
 
@@ -1825,14 +704,14 @@ function renderLoadProgress(): void {
 // =========================================================================
 
 function stockRaw(key: string): any {
-  if (!store) return null;
-  const id = store.keyIndex.get(key);
-  return id === undefined ? null : store.raw[id];
+  if (!app.store) return null;
+  const id = app.store.keyIndex.get(key);
+  return id === undefined ? null : app.store.raw[id];
 }
 
 function selectedKeys(): string[] {
-  if (!store) return [];
-  const present = store.keyIndex;
+  if (!app.store) return [];
+  const present = app.store.keyIndex;
   return Array.from(state.selected).filter(key => present.has(key));
 }
 
@@ -1926,14 +805,14 @@ function renderStaticLoadSentinel(): void {
 type StockRef = { key: string; id: number; ticker: string; name: string; raw: any };
 
 function stockRefById(id: number): StockRef | null {
-  if (!store) return null;
-  return { key: store.ticker[id], id, ticker: store.ticker[id], name: store.name[id], raw: store.raw[id] };
+  if (!app.store) return null;
+  return { key: app.store.ticker[id], id, ticker: app.store.ticker[id], name: app.store.name[id], raw: app.store.raw[id] };
 }
 
 function getActiveStock(): StockRef | null {
   const key = state.activeKey;
-  if (!key || !store || !state.selected.has(key)) return null;
-  const id = store.keyIndex.get(key);
+  if (!key || !app.store || !state.selected.has(key)) return null;
+  const id = app.store.keyIndex.get(key);
   return id === undefined ? null : stockRefById(id);
 }
 
@@ -1958,33 +837,29 @@ function hiddenColsSig(): string {
 }
 
 function isStaleId(id: number): boolean {
-  if (!store) return true;
-  const ts = store.num.perfTs[id];
+  if (!app.store) return true;
+  const ts = app.store.num.perfTs[id];
   return !(ts >= Date.now() - state.staleDays * DAY_MS); // NaN (unknown date) counts as stale
 }
 
 /** Exchange filter + blacklist only: the scope of the sector counts. */
 function baseIds(): number[] {
-  if (!store) return [];
+  if (!app.store) return [];
   const out: number[] = [];
-  for (let i = 0; i < store.n; i++) {
-    if (state.hiddenExchanges.has(store.exchangeText[i])) continue;
-    if (state.blacklist.has(store.ticker[i])) continue;
+  for (let i = 0; i < app.store.n; i++) {
+    if (state.hiddenExchanges.has(app.store.exchangeText[i])) continue;
+    if (state.blacklist.has(app.store.ticker[i])) continue;
     out.push(i);
   }
   return out;
 }
 
 function nonBlacklistedIds(): number[] {
-  if (!store) return [];
+  if (!app.store) return [];
   const out: number[] = [];
-  for (let i = 0; i < store.n; i++) if (!state.blacklist.has(store.ticker[i])) out.push(i);
+  for (let i = 0; i < app.store.n; i++) if (!state.blacklist.has(app.store.ticker[i])) out.push(i);
   return out;
 }
-
-// ---- column filters of the catalog: column model, detected types, compiled expressions -------
-
-type CatalogColumn = { key: string; label: string; kind: 'text' | 'num' | 'basis' | 'date'; fmt: CellFormat | 'text' };
 
 const BASE_FILTER_COLUMNS: CatalogColumn[] = [
   { key: 'ticker', label: 'Ticker', kind: 'text', fmt: 'text' },
@@ -2034,7 +909,7 @@ function catalogFilterColumns(): CatalogColumn[] {
 
 /** Lower-case text of a catalog cell, exactly what the table shows. */
 function catalogCellText(col: CatalogColumn, id: number): string {
-  const s = store;
+  const s = app.store;
   if (!s) return '';
   if (col.key === 'presets') return passedPresets(id).map(p => pick(p.title)).join(' ').toLowerCase();
   if (SCORING_TEXT_KEYS.includes(col.key)) return scoringText(col.key, id).toLowerCase();
@@ -2050,7 +925,7 @@ let catalogTypeCache: { version: number; types: Map<string, ColType> } | null = 
 
 /** Type of a catalog column detected from the texts the table shows. */
 function detectedCatalogType(col: CatalogColumn): ColType {
-  const s = store;
+  const s = app.store;
   if (!s) return 'string';
   if (!catalogTypeCache || catalogTypeCache.version !== s.version) catalogTypeCache = { version: s.version, types: new Map() };
   const cached = catalogTypeCache.types.get(col.key);
@@ -2079,12 +954,10 @@ function catalogColumnType(col: CatalogColumn): ColType {
   return typeOverrideFor('catalog', col.key) || detectedCatalogType(col);
 }
 
-type ActiveFilter = { col: CatalogColumn; type: ColType; test: (num: number, text: string) => boolean };
-
 let catalogFilterCache: { sig: string; list: ActiveFilter[] } | null = null;
 
 function catalogFilterSig(): string {
-  return [store ? store.version : 0, JSON.stringify(state.filters.catalog || {}), JSON.stringify(state.typeOverrides.catalog || {}), Math.floor(Date.now() / DAY_MS)].join('|');
+  return [app.store ? app.store.version : 0, JSON.stringify(state.filters.catalog || {}), JSON.stringify(state.typeOverrides.catalog || {}), Math.floor(Date.now() / DAY_MS)].join('|');
 }
 
 /** Compiled filters of all catalog columns, also the hidden ones; an expression that does not parse is ignored (the input shows the error). */
@@ -2108,8 +981,8 @@ function activeCatalogFilters(): ActiveFilter[] {
 
 /** Ids that pass the top panel (Watchlist, exchanges, sectors, blacklist, hide stale, search): the baseline of the sticky rank. */
 function filterCatalogIds(): number[] {
-  if (!store) return [];
-  const s = store;
+  if (!app.store) return [];
+  const s = app.store;
   const terms = parseSearchTerms(catalogQuery());
   const watchlist = state.activeTab === 'watchlist';
   const staleCut = Date.now() - state.staleDays * DAY_MS;
@@ -2139,7 +1012,7 @@ function filterCatalogIds(): number[] {
 }
 
 function passesCatalogFilters(id: number, columnFilters: ActiveFilter[]): boolean {
-  const s = store;
+  const s = app.store;
   if (!s) return false;
   for (let f = 0; f < columnFilters.length; f++) {
     const filter = columnFilters[f];
@@ -2151,8 +1024,8 @@ function passesCatalogFilters(id: number, columnFilters: ActiveFilter[]): boolea
 
 /** Sort key -> Float64Array (numeric columns directly, text columns via cached ranks); NaN sorts last. */
 function sortArrayFor(key: string): Float64Array | null {
-  if (!store) return null;
-  const s = store;
+  if (!app.store) return null;
+  const s = app.store;
   if (SCORE_COLUMN_KEYS.includes(key)) screenerUniverse(); // the score columns are filled by the scoring of the current store
   if (s.num[key]) return s.num[key];
   if (key === 'presets') return presetCountArray(); // number of presets passed, moves with every screener edit (never in rankCache)
@@ -2197,39 +1070,39 @@ function sortIds(ids: number[], key: string, dir: SortDirection): number[] {
  * rank[id] = 1-based position of the stock in it (0 = not in the baseline).
  */
 function catalogBaseline(): { ids: number[]; rank: Int32Array } {
-  const s = store;
+  const s = app.store;
   if (!s) return { ids: [], rank: new Int32Array(0) };
   const sig = [
-    s.version, state.activeTab, hiddenExchangesSig(), hiddenSectorsSig(), blacklistVersion, catalogQuery(),
+    s.version, state.activeTab, hiddenExchangesSig(), hiddenSectorsSig(), app.blacklistVersion, catalogQuery(),
     state.hideStale ? state.staleDays : 'off', state.sortKey, state.sortDir,
     state.activeTab === 'watchlist' ? Array.from(state.selected).sort().join(',') : '',
     state.hideStale ? Math.floor(Date.now() / DAY_MS) : '',
     screener.sig(), scr.type,
     membersSig(),
   ].join('|');
-  if (baselineCache && baselineCache.sig === sig) return baselineCache;
+  if (app.baselineCache && app.baselineCache.sig === sig) return app.baselineCache;
   const ids = sortIds(filterCatalogIds(), state.sortKey, state.sortDir);
   const rank = new Int32Array(s.n);
   for (let i = 0; i < ids.length; i++) rank[ids[i]] = i + 1;
-  baselineCache = { sig, ids, rank };
-  return baselineCache;
+  app.baselineCache = { sig, ids, rank };
+  return app.baselineCache;
 }
 
 /** Filtered + sorted catalog ids: the column filters only drop ids from the sorted baseline (order kept, no re-sort). */
 function catalogIds(): number[] {
-  if (!store) return [];
+  if (!app.store) return [];
   const base = catalogBaseline();
-  const sig = `${baselineCache ? baselineCache.sig : ''}|${catalogFilterSig()}`;
-  if (viewCache && viewCache.sig === sig) return viewCache.ids;
+  const sig = `${app.baselineCache ? app.baselineCache.sig : ''}|${catalogFilterSig()}`;
+  if (app.viewCache && app.viewCache.sig === sig) return app.viewCache.ids;
   const columnFilters = activeCatalogFilters();
   const ids = columnFilters.length ? base.ids.filter(id => passesCatalogFilters(id, columnFilters)) : base.ids;
-  viewCache = { sig, ids };
+  app.viewCache = { sig, ids };
   return ids;
 }
 
 /** Number shown in the # column: the sticky rank (of the baseline catalogIds() just used), or the row number of the shown rows. */
 function catalogRowNumber(id: number, index: number): number {
-  return state.stickyRank && baselineCache ? baselineCache.rank[id] : index + 1;
+  return state.stickyRank && app.baselineCache ? app.baselineCache.rank[id] : index + 1;
 }
 
 function getTabs(): TabInfo[] {
@@ -2315,7 +1188,7 @@ function renderTabButtons(container: any, tabs: TabInfo[], alwaysShow: boolean):
   container.classList.toggle('hidden', !alwaysShow && tabs.length <= 1);
   // All Stocks pill switch: on iff EVERY non-blacklisted stock is selected.
   const everyone = nonBlacklistedIds();
-  const allSelected = store !== null && everyone.length > 0 && everyone.every(id => state.selected.has(store ? store.ticker[id] : ''));
+  const allSelected = app.store !== null && everyone.length > 0 && everyone.every(id => state.selected.has(app.store ? app.store.ticker[id] : ''));
   container.innerHTML = tabs.map(tab => {
     const isActive = tab.id === state.activeTab;
     if (tab.id === 'All') {
@@ -2337,7 +1210,7 @@ function renderTabButtons(container: any, tabs: TabInfo[], alwaysShow: boolean):
       </button>
     `;
   }).join('');
-  syncAllSwitch(container, store === null ? 0 : everyone.filter(id => state.selected.has(store ? store.ticker[id] : '')).length, everyone.length);
+  syncAllSwitch(container, app.store === null ? 0 : everyone.filter(id => state.selected.has(app.store ? app.store.ticker[id] : '')).length, everyone.length);
 
   container.querySelectorAll('button[data-tab]').forEach((button: any) => {
     button.addEventListener('click', () => {
@@ -2534,21 +1407,21 @@ function renderFilters(): void {
   el.columnsBadge.textContent = `${colsShown}/${colsTotal}`;
   el.columnsBtn.classList.toggle('is-filtered', colsShown < colsTotal);
 
-  const sig = [store ? store.version : 0, hiddenExchangesSig(), blacklistVersion, hiddenSectorsSig()].join('|');
-  if (sig === filtersSig) return;
-  filtersSig = sig;
+  const sig = [app.store ? app.store.version : 0, hiddenExchangesSig(), app.blacklistVersion, hiddenSectorsSig()].join('|');
+  if (sig === app.filtersSig) return;
+  app.filtersSig = sig;
   const exchangeCounts = new Map<string, number>();
   const sectorCounts = new Map<string, number>();
-  if (store) {
-    for (let i = 0; i < store.n; i++) {
-      if (state.blacklist.has(store.ticker[i])) continue;
-      exchangeCounts.set(store.exchangeText[i], (exchangeCounts.get(store.exchangeText[i]) || 0) + 1);
-      if (!state.hiddenExchanges.has(store.exchangeText[i])) sectorCounts.set(store.sectorText[i], (sectorCounts.get(store.sectorText[i]) || 0) + 1);
+  if (app.store) {
+    for (let i = 0; i < app.store.n; i++) {
+      if (state.blacklist.has(app.store.ticker[i])) continue;
+      exchangeCounts.set(app.store.exchangeText[i], (exchangeCounts.get(app.store.exchangeText[i]) || 0) + 1);
+      if (!state.hiddenExchanges.has(app.store.exchangeText[i])) sectorCounts.set(app.store.sectorText[i], (sectorCounts.get(app.store.sectorText[i]) || 0) + 1);
     }
   }
-  exchangeItems = store ? store.exchanges.map(name => ({ id: name, label: name || L('(no exchange)'), count: exchangeCounts.get(name) || 0, selected: !state.hiddenExchanges.has(name) })) : [];
+  exchangeItems = app.store ? app.store.exchanges.map(name => ({ id: name, label: name || L('(no exchange)'), count: exchangeCounts.get(name) || 0, selected: !state.hiddenExchanges.has(name) })) : [];
   exchangeItems.sort((a, b) => collator.compare(a.id || '~', b.id || '~'));
-  sectorItems = store ? store.sectors.map(name => ({ id: name, label: name || L('(no sector)'), count: sectorCounts.get(name) || 0, selected: !state.hiddenSectors.has(name) })) : [];
+  sectorItems = app.store ? app.store.sectors.map(name => ({ id: name, label: name || L('(no sector)'), count: sectorCounts.get(name) || 0, selected: !state.hiddenSectors.has(name) })) : [];
   sectorItems.sort((a, b) => collator.compare(a.id || '~', b.id || '~'));
   const paint = (items: DropdownItem[], button: any, badge: any, summary: any): void => {
     const selected = items.filter(item => item.selected);
@@ -2563,12 +1436,6 @@ function renderFilters(): void {
   exchangeDd?.refresh();
   sectorDd?.refresh();
 }
-
-// ---- filter dropdowns: one reusable MultiSelect (exchanges, sectors, columns) -------
-
-type DropdownItem = { id: string; label: string; count: number; selected: boolean; badges?: string; locked?: boolean; tip?: string }; // locked: always selected, cannot be toggled
-
-type Dropdown = { refresh(): void; open(query?: string): void; close(restoreFocus?: boolean): void; isOpen(): boolean; relabel(): void };
 
 type DropdownConfig = {
   trigger: any;
@@ -3064,7 +1931,7 @@ function initSearchSuggest(): void {
 
   function update(): void {
     close();
-    if (!isCatalogTab(state.activeTab) || !store || document.activeElement !== input) return;
+    if (!isCatalogTab(state.activeTab) || !app.store || document.activeElement !== input) return;
     const terms = parseSearchTerms(input.value);
     const last = terms[terms.length - 1];
     if (!last || last.end !== input.value.trimEnd().length) return; // only the word being typed
@@ -3161,10 +2028,6 @@ function animateTableUpdate(): void {
   void el.tableBody.offsetWidth; // reflow to restart the animation
   el.tableBody.classList.add('table-content-enter');
 }
-
-// ---- keep the view where it was across re-renders (filter or search removed, columns changed) ----
-
-type ViewAnchor = { tab: string; top: number; left: number; cols: number; col: number; colOffset: number; rows: { key: string; offset: number }[] };
 let lastRenderedTab = '';
 
 /** The refresh animation of the table body moves every row by a few px for a moment: measure without it. */
@@ -3191,7 +2054,7 @@ function captureViewAnchor(): ViewAnchor {
   const boxRect = box.getBoundingClientRect();
   const headBottom = el.tableHead.getBoundingClientRect().bottom;
   const anchor: ViewAnchor = { tab: lastRenderedTab, top: box.scrollTop, left: box.scrollLeft, cols: 0, col: -1, colOffset: 0, rows: [] };
-  catalogViewRows = Math.max(1, Math.ceil(box.clientHeight / catalogRowHeight));
+  app.catalogViewRows = Math.max(1, Math.ceil(box.clientHeight / app.catalogRowHeight));
   const shift = tbodyShift();
   for (const tr of Array.from(el.tableBody.rows) as any[]) {
     const rect = tr.getBoundingClientRect();
@@ -3216,7 +2079,7 @@ function restoreViewAnchor(anchor: ViewAnchor, keepRows: boolean): void {
     // the anchor row may sit outside the mounted window (a saved view): mount a window around it (not every row above it).
     // render() already mounted its window around the anchor, so there this finds the row mounted and mounts nothing
     const at = catalogAnchorIndex(anchor);
-    if (at >= 0 && (at >= catalogRenderedCount || at < catalogRenderedFrom)) mountCatalogWindow(catalogAnchorTop(anchor, at));
+    if (at >= 0 && (at >= app.catalogRenderedCount || at < app.catalogRenderedFrom)) mountCatalogWindow(catalogAnchorTop(anchor, at));
   }
   const headBottom = el.tableHead.getBoundingClientRect().bottom;
   if (keepRows && anchor.rows.length) {
@@ -3232,25 +2095,12 @@ function restoreViewAnchor(anchor: ViewAnchor, keepRows: boolean): void {
   if (anchor.col >= 0 && cells.length === anchor.cols) box.scrollLeft += cells[anchor.col].getBoundingClientRect().left - stickyEdge() - anchor.colOffset;
   else box.scrollLeft = anchor.left;
 }
-
-// ---- remember the view per tab across page loads and tab switches ----
-
-const VIEW_KEY = THEME_KEY.replace(/-theme$/, '') + '-view';
-type SavedView = Pick<ViewAnchor, 'rows' | 'col' | 'colOffset' | 'cols'>;
 let savedViews: Record<string, SavedView> = {};
 try {
   const stored = JSON.parse(lsGet(VIEW_KEY) || '{}');
   if (stored && typeof stored === 'object') savedViews = stored;
 } catch { /* unreadable storage: start from the top */ }
-const settledViewTabs = new Set<string>();
 let saveViewTimer: any = 0;
-
-/**
- * A tab is restored once its rows exist and the feed is loaded
- * and their height has stopped changing for a few frames: right after the first render the CDN styles are not applied yet,
- * so positions measured then would be wrong.
- */
-const restoringViewTabs = new Set<string>();
 
 /**
  * Resolves when the saved view of the tab being rendered has been put back (or at once when there is nothing to restore).
@@ -3403,7 +2253,7 @@ function indexHeader(): string {
 
 function useHeader(): string {
   const ids = catalogIds();
-  const keys = store ? store.ticker : [];
+  const keys = app.store ? app.store.ticker : [];
   const allSelected = ids.length > 0 && ids.every(id => state.selected.has(keys[id]));
   return `<th class="catalog-sticky-col catalog-sticky-use py-3.5 px-4 w-20 text-center" title="${escapeHtml(columnTipText('use'))}">
     <div class="inline-flex items-center justify-center gap-1">
@@ -3439,17 +2289,12 @@ function bindSelectAllCheckbox(): void {
 }
 
 function sourceBadge(id: number): string {
-  if (!store) return '';
-  const cls = store.num.basisCls[id];
+  if (!app.store) return '';
+  const cls = app.store.num.basisCls[id];
   const badge = BASIS_BADGES[Number.isFinite(cls) ? String(cls) : 'none'];
-  const row = store.raw[id];
+  const row = app.store.raw[id];
   const title = `${row.fundamentalsBasis || L('unavailable')}${row.fundamentalsAsOf ? ` (${L('fiscal year ended {date}', { date: row.fundamentalsAsOf })})` : ''}`;
   return `<span class="src-badge ${badge.cls}" title="${escapeHtml(title)}">${badge.label}</span>`;
-}
-
-function formatByFmt(fmt: CellFormat | 'text', value: number): string {
-  return fmt === 'pct' ? formatPercent(value) : fmt === 'x' ? formatRatio(value) : fmt === 'pp' ? formatPoints(value)
-    : fmt === 'money' ? formatMoney(value) : fmt === 'price' ? formatPrice(value) : formatInteger(value);
 }
 
 /** The day of a kept market cap or multiple beside its value; empty when it is as new as the price */
@@ -3463,7 +2308,7 @@ function visibleCols(): Col[] {
 }
 
 function cellHtml(col: Col, id: number): string {
-  const s = store;
+  const s = app.store;
   if (!s) return '';
   const numCls = 'py-2.5 px-4 text-right font-mono text-slate-700 dark:text-slate-300';
   if (col.key === 'redFlags') {
@@ -3501,7 +2346,7 @@ function cellHtml(col: Col, id: number): string {
 }
 
 function stockRowHtml(id: number, index: number, cols: Col[]): string {
-  const s = store;
+  const s = app.store;
   if (!s) return '';
   const key = s.ticker[id];
   const selected = state.selected.has(key);
@@ -3542,11 +2387,11 @@ function catalogColspan(): number {
  * rebuild) gets slower the further the reader scrolls; a fixed window costs the same at row 50 and at row 5000.
  */
 function catalogSpacerHtml(side: 'top' | 'bottom', rows: number): string {
-  return `<tr id="catalog-${side}-spacer" aria-hidden="true"><td colspan="${catalogColspan()}" style="height:${Math.round(rows * catalogRowHeight)}px;padding:0;border:0"></td></tr>`;
+  return `<tr id="catalog-${side}-spacer" aria-hidden="true"><td colspan="${catalogColspan()}" style="height:${Math.round(rows * app.catalogRowHeight)}px;padding:0;border:0"></td></tr>`;
 }
 
 function catalogWindowHtml(from: number, to: number, cols: Col[]): string {
-  const ids = catalogVisibleIds;
+  const ids = app.catalogVisibleIds;
   let html = from > 0 ? catalogSpacerHtml('top', from) : '';
   for (let i = from; i < to; i++) html += stockRowHtml(ids[i], i, cols);
   if (to < ids.length) html += catalogSpacerHtml('bottom', ids.length - to);
@@ -3560,21 +2405,21 @@ function catalogWindowHtml(from: number, to: number, cols: Col[]): string {
 function measureCatalogRowHeight(): void {
   const heights = (Array.from(el.tableBody.querySelectorAll('tr[data-key]')) as HTMLElement[]).map(row => row.getBoundingClientRect().height).sort((a, b) => a - b);
   const height = heights.length ? heights[Math.floor(heights.length / 2)] : 0;
-  if (height <= 10 || Math.abs(height - catalogRowHeight) < 0.5) return;
-  catalogRowHeight = height;
+  if (height <= 10 || Math.abs(height - app.catalogRowHeight) < 0.5) return;
+  app.catalogRowHeight = height;
   // the spacers were sized with the old height (another list, a language with longer texts): resize them, or the scroll offset
   // would point at rows far from the mounted window and the next scroll would jump
-  const len = catalogVisibleIds.length;
+  const len = app.catalogVisibleIds.length;
   const top = el.tableBody.querySelector('#catalog-top-spacer td') as HTMLElement | null;
   const bottom = el.tableBody.querySelector('#catalog-bottom-spacer td') as HTMLElement | null;
-  if (top) top.style.height = `${Math.round(catalogRenderedFrom * height)}px`;
-  if (bottom) bottom.style.height = `${Math.round(Math.max(0, len - catalogRenderedCount) * height)}px`;
+  if (top) top.style.height = `${Math.round(app.catalogRenderedFrom * height)}px`;
+  if (bottom) bottom.style.height = `${Math.round(Math.max(0, len - app.catalogRenderedCount) * height)}px`;
 }
 
 /** Replaces the mounted rows with [from, to) from scratch (a jump, a new sort or filter, a restored position). */
 function mountCatalogRows(from: number, to: number): void {
-  catalogRenderedFrom = from;
-  catalogRenderedCount = to;
+  app.catalogRenderedFrom = from;
+  app.catalogRenderedCount = to;
   el.tableBody.innerHTML = catalogWindowHtml(from, to, visibleCols());
   measureCatalogRowHeight();
   rememberCatalogColumnWidths();
@@ -3585,26 +2430,26 @@ function mountCatalogRows(from: number, to: number): void {
  * (the viewport plus a margin on both sides must fit with room to spare).
  */
 function catalogWindowRows(): number {
-  return Math.max(CATALOG_WINDOW, Math.ceil((catalogViewRows + 2 * CATALOG_MARGIN + 2) / CATALOG_STEP) * CATALOG_STEP);
+  return Math.max(CATALOG_WINDOW, Math.ceil((app.catalogViewRows + 2 * CATALOG_MARGIN + 2) / CATALOG_STEP) * CATALOG_STEP);
 }
 
 /** Start of the window that puts row `at` at the top of a viewport in the middle of the window (what ensureCatalogWindow keeps while scrolling). */
 function catalogWindowFrom(at: number): number {
   const size = catalogWindowRows();
-  const around = Math.max(0, Math.floor((size - catalogViewRows) / 2));
-  return Math.max(0, Math.min(catalogVisibleIds.length - size, at - around));
+  const around = Math.max(0, Math.floor((size - app.catalogViewRows) / 2));
+  return Math.max(0, Math.min(app.catalogVisibleIds.length - size, at - around));
 }
 
 /** Position in catalogVisibleIds of the first remembered row of the anchor that is still listed, -1 when none is. */
 function catalogAnchorIndex(anchor: ViewAnchor): number {
-  if (!store || !anchor.rows.length) return -1;
+  if (!app.store || !anchor.rows.length) return -1;
   const wanted = new Map<string, number>();
   anchor.rows.forEach((row, i) => { if (!wanted.has(row.key)) wanted.set(row.key, i); });
   let best = -1;
   let bestRank = Infinity;
-  const ids = catalogVisibleIds;
+  const ids = app.catalogVisibleIds;
   for (let i = 0; i < ids.length; i++) {
-    const rank = wanted.get(store.ticker[ids[i]]);
+    const rank = wanted.get(app.store.ticker[ids[i]]);
     if (rank !== undefined && rank < bestRank) { best = i; bestRank = rank; if (rank === 0) break; }
   }
   return best;
@@ -3612,15 +2457,15 @@ function catalogAnchorIndex(anchor: ViewAnchor): number {
 
 /** Position of the row that will stand at the top of the viewport once row `at` is back at its remembered offset: the rows above it may have left the list. */
 function catalogAnchorTop(anchor: ViewAnchor, at: number): number {
-  const key = store ? store.ticker[catalogVisibleIds[at]] : '';
+  const key = app.store ? app.store.ticker[app.catalogVisibleIds[at]] : '';
   const row = anchor.rows.find(item => item.key === key);
-  return row ? Math.max(0, at - Math.max(0, Math.ceil(row.offset / catalogRowHeight))) : at;
+  return row ? Math.max(0, at - Math.max(0, Math.ceil(row.offset / app.catalogRowHeight))) : at;
 }
 
 /** Mounts the window around one row of the catalog (a saved scroll position). */
 function mountCatalogWindow(center: number): void {
   const from = catalogWindowFrom(center);
-  mountCatalogRows(from, Math.min(catalogVisibleIds.length, from + catalogWindowRows()));
+  mountCatalogRows(from, Math.min(app.catalogVisibleIds.length, from + catalogWindowRows()));
 }
 
 /**
@@ -3628,11 +2473,11 @@ function mountCatalogWindow(center: number): void {
  * between stay (no rebuild); the row at the top of the viewport is kept at the same place on the screen.
  */
 function slideCatalogWindow(newFrom: number, newTo: number): void {
-  const oldFrom = catalogRenderedFrom;
-  const oldTo = catalogRenderedCount;
+  const oldFrom = app.catalogRenderedFrom;
+  const oldTo = app.catalogRenderedCount;
   if (newFrom === oldFrom && newTo === oldTo) return;
   if (newTo <= oldFrom || newFrom >= oldTo) { mountCatalogRows(newFrom, newTo); return; } // nothing in common: a jump
-  const ids = catalogVisibleIds;
+  const ids = app.catalogVisibleIds;
   const cols = visibleCols();
   const tbody = el.tableBody;
   const rows = Array.from(tbody.querySelectorAll('tr[data-key]')) as HTMLElement[]; // rows[k] is the row oldFrom + k
@@ -3656,15 +2501,15 @@ function slideCatalogWindow(newFrom: number, newTo: number): void {
   const top = tbody.querySelector('#catalog-top-spacer') as HTMLElement | null;
   const bottom = tbody.querySelector('#catalog-bottom-spacer') as HTMLElement | null;
   if (newFrom > 0) {
-    if (top) (top.firstElementChild as HTMLElement).style.height = `${Math.round(newFrom * catalogRowHeight)}px`;
+    if (top) (top.firstElementChild as HTMLElement).style.height = `${Math.round(newFrom * app.catalogRowHeight)}px`;
     else tbody.insertAdjacentHTML('afterbegin', catalogSpacerHtml('top', newFrom));
   } else if (top) top.remove();
   if (newTo < ids.length) {
-    if (bottom) (bottom.firstElementChild as HTMLElement).style.height = `${Math.round((ids.length - newTo) * catalogRowHeight)}px`;
+    if (bottom) (bottom.firstElementChild as HTMLElement).style.height = `${Math.round((ids.length - newTo) * app.catalogRowHeight)}px`;
     else tbody.insertAdjacentHTML('beforeend', catalogSpacerHtml('bottom', ids.length - newTo));
   } else if (bottom) bottom.remove();
-  catalogRenderedFrom = newFrom;
-  catalogRenderedCount = newTo;
+  app.catalogRenderedFrom = newFrom;
+  app.catalogRenderedCount = newTo;
   el.tableScroll.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
   rememberCatalogColumnWidths();
 }
@@ -3684,24 +2529,24 @@ function catalogTopRow(): number {
       if (rows[middle].getBoundingClientRect().bottom > headBottom + 1) high = middle;
       else low = middle + 1;
     }
-    return catalogRenderedFrom + low;
+    return app.catalogRenderedFrom + low;
   }
-  return Math.max(0, Math.min(catalogVisibleIds.length - 1, Math.floor(el.tableScroll.scrollTop / catalogRowHeight)));
+  return Math.max(0, Math.min(app.catalogVisibleIds.length - 1, Math.floor(el.tableScroll.scrollTop / app.catalogRowHeight)));
 }
 
 /** Called while scrolling: when the viewport gets within CATALOG_MARGIN rows of an end of the window, the window moves (in steps) to keep the viewport in its middle. */
 function ensureCatalogWindow(): void {
   if (!isCatalogTab(state.activeTab)) return;
-  const len = catalogVisibleIds.length;
+  const len = app.catalogVisibleIds.length;
   if (!len) return;
   const box = el.tableScroll;
   const first = catalogTopRow();
-  const visible = Math.ceil(box.clientHeight / catalogRowHeight);
-  catalogViewRows = Math.max(1, visible);
+  const visible = Math.ceil(box.clientHeight / app.catalogRowHeight);
+  app.catalogViewRows = Math.max(1, visible);
   const size = catalogWindowRows();
   const last = Math.min(len - 1, first + visible);
-  const needAbove = catalogRenderedFrom > 0 && first - CATALOG_MARGIN < catalogRenderedFrom;
-  const needBelow = catalogRenderedCount < len && last + CATALOG_MARGIN >= catalogRenderedCount;
+  const needAbove = app.catalogRenderedFrom > 0 && first - CATALOG_MARGIN < app.catalogRenderedFrom;
+  const needBelow = app.catalogRenderedCount < len && last + CATALOG_MARGIN >= app.catalogRenderedCount;
   if (!needAbove && !needBelow) return;
   const around = Math.floor((size - visible) / 2);
   let newFrom = Math.max(0, Math.floor((first - around) / CATALOG_STEP) * CATALOG_STEP);
@@ -3766,25 +2611,25 @@ function scrolledShare(): number {
 /** `anchor`: the view render() keeps; a new list mounts its window around the anchor row at once (one mount per render, not a second one in restoreViewAnchor). */
 function renderCatalogTable(anchor: ViewAnchor | null = null): void {
   const ids = catalogIds();
-  catalogVisibleIds = ids;
+  app.catalogVisibleIds = ids;
   const cols = visibleCols();
-  const sig = [state.activeTab, state.sortKey, state.sortDir, catalogQuery(), hiddenSectorsSig(), hiddenExchangesSig(), hiddenColsSig(), state.hideStale, state.staleDays, store ? store.version : 0, blacklistVersion, catalogFilterSig(), screener.sig(), scr.type].join('|');
-  const fresh = sig !== catalogChunkSig;
+  const sig = [state.activeTab, state.sortKey, state.sortDir, catalogQuery(), hiddenSectorsSig(), hiddenExchangesSig(), hiddenColsSig(), state.hideStale, state.staleDays, app.store ? app.store.version : 0, app.blacklistVersion, catalogFilterSig(), screener.sig(), scr.type].join('|');
+  const fresh = sig !== app.catalogChunkSig;
   if (fresh) {
-    catalogChunkSig = sig;
-    catalogRenderedFrom = 0;
-    catalogRenderedCount = catalogWindowRows();
+    app.catalogChunkSig = sig;
+    app.catalogRenderedFrom = 0;
+    app.catalogRenderedCount = catalogWindowRows();
   }
   if (anchor) {
     // a new list puts the window around the anchor row, so the scroll that brings the row back does not move the window again
     const at = catalogAnchorIndex(anchor);
-    if (at >= 0 && (fresh || at < catalogRenderedFrom || at >= Math.min(ids.length, catalogRenderedCount))) {
-      catalogRenderedFrom = catalogWindowFrom(catalogAnchorTop(anchor, at));
-      catalogRenderedCount = catalogRenderedFrom + catalogWindowRows();
+    if (at >= 0 && (fresh || at < app.catalogRenderedFrom || at >= Math.min(ids.length, app.catalogRenderedCount))) {
+      app.catalogRenderedFrom = catalogWindowFrom(catalogAnchorTop(anchor, at));
+      app.catalogRenderedCount = app.catalogRenderedFrom + catalogWindowRows();
     }
   }
-  const mounted = Math.min(ids.length, catalogRenderedCount);
-  const mountedFrom = Math.min(catalogRenderedFrom, mounted);
+  const mounted = Math.min(ids.length, app.catalogRenderedCount);
+  const mountedFrom = Math.min(app.catalogRenderedFrom, mounted);
 
   const filterColumns = catalogFilterColumns();
   const badgeFor = (col: CatalogColumn): string => typeBadgeHtml('catalog', col.key, catalogColumnType(col), detectedCatalogType(col));
@@ -3807,9 +2652,9 @@ function renderCatalogTable(anchor: ViewAnchor | null = null): void {
   bindSelectAllCheckbox();
 
   if (!ids.length) {
-    const message = !store || (store.n === 0 && state.loading)
+    const message = !app.store || (app.store.n === 0 && state.loading)
       ? L('Loading the stock catalog…')
-      : store.n === 0
+      : app.store.n === 0
         ? L('The stock feed is empty. Run ./scripts/update-data.ts first.')
         : state.activeTab === 'watchlist' ? L('No selected stocks match your search and filters.')
           : Object.keys(scr.chips).length ? L('No {what} match your search, screener presets and filters.', { what: L('stocks') })
@@ -3839,7 +2684,7 @@ function renderCatalogStatus(ids: number[]): void {
  * rebuilding and re-laying-out every mounted row. Returns false when a full render is needed.
  */
 function patchSelectionInPlace(key: string): boolean {
-  if (!isCatalogTab(state.activeTab) || state.activeTab === 'watchlist' || !store) return false;
+  if (!isCatalogTab(state.activeTab) || state.activeTab === 'watchlist' || !app.store) return false;
   const tab = state.activeTab;
   ensureValidTab();
   if (state.activeTab !== tab) return false;
@@ -3852,11 +2697,11 @@ function patchSelectionInPlace(key: string): boolean {
   }
   const useAll = el.tableHead.querySelector('#select-all-checkbox') as HTMLInputElement | null;
   if (useAll) {
-    const keys = store.ticker;
-    useAll.checked = catalogVisibleIds.length > 0 && catalogVisibleIds.every(id => state.selected.has(keys[id]));
+    const keys = app.store.ticker;
+    useAll.checked = app.catalogVisibleIds.length > 0 && app.catalogVisibleIds.every(id => state.selected.has(keys[id]));
   }
   renderTabs();
-  renderCatalogStatus(catalogVisibleIds);
+  renderCatalogStatus(app.catalogVisibleIds);
   renderSubtitle();
   return true;
 }
@@ -3932,8 +2777,6 @@ function rerenderKeepingFilterFocusNow(): void {
   const next: any = Array.from(el.tableHead.querySelectorAll('input[data-filter-col]')).find((node: any) => node.dataset.filterCol === key && node.dataset.filterScope === scope);
   if (next) { next.focus(); try { next.setSelectionRange(caret, caret); } catch { /* not a text input */ } }
 }
-
-const filterTimers: Map<string, any> = new Map();
 
 function setFilter(scope: string, key: string, value: string, busy = false): void {
   const next = { ...(state.filters[scope] || {}) };
@@ -4231,11 +3074,11 @@ function overviewRows(stock: StockRef): Array<{ section: string; metric: string;
   const FIXED_OVERVIEW_ROWS = rows.length;
   COLS.forEach(col => {
     const id = stock.id;
-    const value = store && store.num[col.key] ? store.num[col.key][id] : NaN;
+    const value = app.store && app.store.num[col.key] ? app.store.num[col.key][id] : NaN;
     let shown: string;
     if (col.fmt === 'basis') shown = String(raw.fundamentalsBasis || DASH);
     else if (col.fmt === 'date') shown = dateColumnText(col.key, raw) || DASH;
-    else if (col.fmt === 'text') shown = (store ? store.text[col.key][id] : '') || DASH;
+    else if (col.fmt === 'text') shown = (app.store ? app.store.text[col.key][id] : '') || DASH;
     else shown = col.fmt === 'pct' ? formatPercent(value) : col.fmt === 'x' ? formatRatio(value) : col.fmt === 'pp' ? formatPoints(value)
       : col.fmt === 'money' ? formatMoney(value) : col.fmt === 'price' ? formatPrice(value) : formatInteger(value);
     rows.push({ section: L(col.group), metric: colLabel(col), value: col.fmt === 'text' && shown !== DASH ? L(shown) : shown });
@@ -4356,9 +3199,9 @@ function renderSubtitleDetails(text?: string): void {
   const contextText = text ? baseText : `${baseText} ${tabLabel(state.activeTab)}: ${el.tickerCount.textContent || ''}.`;
   const keys = selectedKeys();
   let selectionItem = '';
-  if (keys.length > 0 && store) {
+  if (keys.length > 0 && app.store) {
     const everyone = nonBlacklistedIds();
-    if (everyone.length === keys.length && everyone.every(id => state.selected.has(store ? store.ticker[id] : ''))) {
+    if (everyone.length === keys.length && everyone.every(id => state.selected.has(app.store ? app.store.ticker[id] : ''))) {
       selectionItem = ` · ${L('All {count} stocks selected', { count: everyone.length })}`;
     } else if (keys.length <= 12) {
       const badges = keys.sort((a, b) => collator.compare(a, b)).map(key => {
@@ -4370,9 +3213,9 @@ function renderSubtitleDetails(text?: string): void {
       selectionItem = ` · ${escapeHtml(L('{selected} selected', { selected: keys.length }))}`;
     }
   }
-  const generated = generatedAt ? new Date(generatedAt).toLocaleString() : '';
-  const total = store ? store.n : 0;
-  const where = API_MODE === 'remote' || usingRemote ? L('read from GitHub Pages ({url})', { url: REMOTE_BASE }) : L('read from ./api/stocks/ next to this page, falling back to GitHub Pages when the folder is missing');
+  const generated = app.generatedAt ? new Date(app.generatedAt).toLocaleString() : '';
+  const total = app.store ? app.store.n : 0;
+  const where = API_MODE === 'remote' || app.usingRemote ? L('read from GitHub Pages ({url})', { url: REMOTE_BASE }) : L('read from ./api/stocks/ next to this page, falling back to GitHub Pages when the folder is missing');
   el.subtitle.innerHTML = `
     <span class="block sm:inline">${escapeHtml(contextText)}${selectionItem}</span>
     <span class="block sm:inline">· ${escapeHtml(L('{count} stocks', { count: total.toLocaleString('en-US') }))}${generated ? ` · ${escapeHtml(L('feed updated {date}', { date: generated }))}` : ''}. ${escapeHtml(L('Data: static feed, {where}, generated from SEC EDGAR XBRL filings and Yahoo Finance. Independent, unofficial tool; not affiliated with any exchange or issuer.', { where }))}</span>
@@ -4412,7 +3255,7 @@ function prefetchActiveMeta(): void {
 }
 
 function toggleStock(key: string): void {
-  if (!store || !store.keyIndex.has(key)) return;
+  if (!app.store || !app.store.keyIndex.has(key)) return;
   if (state.selected.has(key)) {
     state.selected.delete(key);
   } else {
@@ -4432,9 +3275,9 @@ function toggleStock(key: string): void {
 }
 
 function toggleVisibleSelection(selectAll: boolean): void {
-  if (!store) return;
+  if (!app.store) return;
   catalogIds().forEach(id => {
-    const key = store ? store.ticker[id] : '';
+    const key = app.store ? app.store.ticker[id] : '';
     if (selectAll) state.selected.add(key);
     else state.selected.delete(key);
   });
@@ -4443,9 +3286,9 @@ function toggleVisibleSelection(selectAll: boolean): void {
 
 /** All Stocks pill checkbox: every non-blacklisted stock, from any tab. */
 function toggleAllStocks(selectAll: boolean): void {
-  if (!store) return;
+  if (!app.store) return;
   nonBlacklistedIds().forEach(id => {
-    const key = store ? store.ticker[id] : '';
+    const key = app.store ? app.store.ticker[id] : '';
     if (selectAll) state.selected.add(key);
     else state.selected.delete(key);
   });
@@ -4480,7 +3323,7 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'filters-toggle', label: 'Filters on/off', keys: [SHOW_FILTERS_KEY], reset: () => { state.showFilters = true; } },
   { id: 'sticky-rank', label: 'Sticky #', keys: [STICKY_RANK_KEY], reset: () => { state.stickyRank = false; } },
   { id: 'views', label: 'Scroll positions (remembered table views)', keys: [VIEW_KEY], reset: () => { savedViews = {}; settledViewTabs.clear(); restoringViewTabs.clear(); clearTimeout(saveViewTimer); } },
-  { id: 'blacklist', label: 'Blacklist', keys: [BLACKLIST_KEY], reset: () => { state.blacklist.clear(); blacklistVersion += 1; } },
+  { id: 'blacklist', label: 'Blacklist', keys: [BLACKLIST_KEY], reset: () => { state.blacklist.clear(); app.blacklistVersion += 1; } },
   { id: 'screener', label: 'Screener: chosen presets and edits (own presets are kept)', keys: [SCREENER_KEYS.screener], reset: () => screener.reset() },
   { id: 'screener-variants', label: 'Screener horizons (Stable growth 1Y to 10Y)', keys: [SCREENER_KEYS.variants], reset: () => screener.resetVariants() },
   { id: 'screener-pickers', label: 'Screener chip choices (benchmark, horizon, level)', keys: [SCREENER_KEYS.pickers], reset: () => screener.resetPickers() },
@@ -4514,12 +3357,12 @@ function applyClear(ids: Set<string>): void {
   filterTimers.forEach(timer => clearTimeout(timer));
   filterTimers.clear();
   // caches keyed by the state that was just reset: rebuilt on the next render
-  viewCache = null;
-  baselineCache = null;
+  app.viewCache = null;
+  app.baselineCache = null;
   gridBaselineCache = null;
   catalogFilterCache = null;
-  catalogChunkSig = '';
-  filtersSig = '';
+  app.catalogChunkSig = '';
+  app.filtersSig = '';
   applySortForTab(state.activeTab);
   if (ids.has('searches')) el.searchInput.value = '';
   syncSearchInput();
@@ -4607,13 +3450,13 @@ function clearSelectionAndSearch(): void {
 }
 
 function blacklistTickers(rawTickers: string[]): void {
-  if (!store) return;
+  if (!app.store) return;
   rawTickers
     .flatMap(raw => String(raw || '').split(/[\s,;]+/))
     .map(sanitizeTicker)
     .filter(Boolean)
-    .forEach(ticker => { if (store && store.keyIndex.has(ticker)) state.blacklist.add(ticker); });
-  blacklistVersion += 1;
+    .forEach(ticker => { if (app.store && app.store.keyIndex.has(ticker)) state.blacklist.add(ticker); });
+  app.blacklistVersion += 1;
   Array.from(state.selected).forEach(key => { if (state.blacklist.has(key)) state.selected.delete(key); });
   if (state.activeKey && state.blacklist.has(state.activeKey)) state.activeKey = selectedKeys()[0] || null;
   persistBlacklist();
@@ -4630,14 +3473,14 @@ function submitBlacklistInput(): void {
 
 function unblacklistKey(key: string): void {
   state.blacklist.delete(key);
-  blacklistVersion += 1;
+  app.blacklistVersion += 1;
   persistBlacklist();
   render();
 }
 
 function clearBlacklist(): void {
   state.blacklist.clear();
-  blacklistVersion += 1;
+  app.blacklistVersion += 1;
   persistBlacklist();
   render();
 }
@@ -4648,8 +3491,8 @@ function renderBlacklistPanel(): void {
   keys.forEach(key => {
     const chip = document.createElement('span');
     chip.className = 'ui-chip is-danger';
-    const id = store ? store.keyIndex.get(key) : undefined;
-    chip.title = id !== undefined && store ? store.name[id] : key;
+    const id = app.store ? app.store.keyIndex.get(key) : undefined;
+    chip.title = id !== undefined && app.store ? app.store.name[id] : key;
     chip.innerHTML = `${escapeHtml(key)}<button data-unblacklist="${escapeHtml(key)}" class="ui-x" title="${escapeHtml(L('Remove {ticker} from blacklist', { ticker: key }))}">${uiIcon('close', true)}</button>`;
     el.blacklistChips.appendChild(chip);
   });
@@ -4671,7 +3514,7 @@ function syncBlacklistPanelHeight(): void {
 // =========================================================================
 
 function exportCell(col: Col, id: number): string {
-  const s = store;
+  const s = app.store;
   if (!s) return '';
   if (col.fmt === 'basis') return String(s.raw[id].fundamentalsBasis || '');
   if (col.fmt === 'date') return dateColumnText(col.key, s.raw[id]);
@@ -4713,7 +3556,7 @@ function currentExportRows(): { headers: string[]; rows: string[][]; scope: stri
     return { headers: [], rows: [], scope: 'history' };
   }
 
-  const s = store;
+  const s = app.store;
   const ids = catalogIds();
   return {
     headers: ['#', L('Selected'), L('Ticker'), L('Company'), L('Exchange'), L('Sector'), L('Industry'), `${L('Price')} ($)`, `${L('Market Cap')} ($)`, t('screener.badges'), ...SCORING_TEXT_KEYS.map(key => t(`scoring.col.${key}`)), ...COLS.map(col => (col.fmt === 'pct' ? `${colLabel(col)} (%)` : col.fmt === 'pp' ? `${colLabel(col)} (${L('pp')})` : colLabel(col)))],
@@ -4738,7 +3581,7 @@ function currentExportRows(): { headers: string[]; rows: string[][]; scope: stri
 function copyTickers(): void {
   let values: string[] = [];
   if (isDetailTab(state.activeTab)) { const stock = getActiveStock(); values = stock ? [stock.ticker] : []; } // detail sheets have no ticker column: copy the shown stock's ticker
-  else values = catalogIds().map(id => (store ? store.ticker[id] : ''));
+  else values = catalogIds().map(id => (app.store ? app.store.ticker[id] : ''));
   values = values.sort((a, b) => collator.compare(a, b));
   if (!values.length) return;
   void copyText(values.join(', ')).then(ok => {
@@ -4793,25 +3636,9 @@ function tableActionNote(message: string): void {
 
 function exportTxt(): void {
   if (isDetailTab(state.activeTab)) return;
-  const text = tickersText(catalogIds().map(id => (store ? store.ticker[id] : '')));
+  const text = tickersText(catalogIds().map(id => (app.store ? app.store.ticker[id] : '')));
   if (!text) { tableActionNote(L('The shown rows have no tickers, so nothing was saved.')); return; }
   downloadText(text, exportFileName(state.activeTab === 'watchlist' ? 'watchlist' : 'stocks', 'txt'), 'text/plain;charset=utf-8;');
-}
-
-// =========================================================================
-// 11. Scroll fix: only the table scrolls
-// =========================================================================
-
-function fitTableHeight(): void {
-  const rect = el.tableScroll.getBoundingClientRect();
-  // below the table: the border of its card, the bottom padding of main (one gutter) and the footer, so the footer ends at the bottom of the window
-  const card = el.tableScroll.parentElement;
-  const main = document.querySelector('main');
-  const footer = document.querySelector('footer');
-  const below = (card ? parseFloat(getComputedStyle(card).borderBottomWidth) : 0) + (main ? parseFloat(getComputedStyle(main).paddingBottom) : 0) + (footer ? footer.getBoundingClientRect().height : 0);
-  const max = isPhone() ? phoneTableHeight(window.innerHeight, below) : Math.max(240, window.innerHeight - rect.top - below);
-  el.tableScroll.style.maxHeight = `${max}px`;
-  holdTableScroll(el.tableScroll);
 }
 
 // =========================================================================
@@ -5156,7 +3983,6 @@ let stockCompanies: any[] = []; // rows of api/stocks/index.json
 let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
 let screenUniverse: { version: number; universe: Universe } | null = null;
 let baseScoringConfig: ScoringConfig | null = null; // src/core/scoring/config.json as dist/scoring.json, null until loaded or when invalid
-let scoringConfig: ScoringConfig | null = null; // the same with the user's rules over it (Settings); the same object without them, so scores.json stays usable
 let ruleValues: RuleValues = {}; // the user's rules, only what differs from the defaults
 let buyRules = buyConfigOf(ruleValues); // the rules of the buy criteria the rows, the ticker page and the presets use
 let settingsOpen = false;
@@ -5186,12 +4012,12 @@ const screener = createScreenerUi({
   storageSet: lsSet,
   fetchJson: url => fetchJson(url),
   universe: () => screenerUniverse(),
-  rowsVersion: () => (store ? store.version : 0),
-  rowCount: () => (store ? store.n : 0),
+  rowsVersion: () => (app.store ? app.store.version : 0),
+  rowCount: () => (app.store ? app.store.n : 0),
   presetRules: p => presetWithRules(p, buyRules),
   snapshotResult: (universe, p) => {
     if (Object.keys(ruleValues).some(id => id.indexOf('s.') !== 0)) return null; // its bits were computed with the default buy rules
-    const s = store;
+    const s = app.store;
     const used = scoresApplied && s && scoresApplied.version === s.version ? scoresApplied.applied : null;
     const pass = used ? used.pass[p.id] : undefined;
     if (compounderRows && presetReadsAny(p, compounderRows.fields)) return null; // scores.json bits were computed without compounders-scores
@@ -5213,22 +4039,22 @@ const {
 
 /** Stock tickers of the loaded feed (an unknown peer ticker is kept with a warning) */
 function knownStockTickers(): string[] {
-  const s = store;
+  const s = app.store;
   if (!s) return [];
   return s.ticker.slice();
 }
 
 function rebuildStore(): void {
-  store = buildStore(stockCompanies);
-  viewCache = null;
-  baselineCache = null;
+  app.store = buildStore(stockCompanies);
+  app.viewCache = null;
+  app.baselineCache = null;
   renderScreener(); // chip counts and the funnel read the new rows (before the table, whose Presets column needs the results)
   onStoreChanged();
 }
 
 /** The engine's universe over the store rows (same order, so a result index is a store id); rebuilt when the store changes */
 function screenerUniverse(): Universe | null {
-  const s = store;
+  const s = app.store;
   if (!s) return null;
   if (screenUniverse && screenUniverse.version === s.version) return screenUniverse.universe;
   // Mine: the feed's isMine flags and mineTickers once the updater publishes them; before that the stock feed IS the owner's list
@@ -5237,7 +4063,7 @@ function screenerUniverse(): Universe | null {
   scoringResult = null;
   scoresApplied = null;
   scoringRows = rows;
-  const config = scoringConfig;
+  const config = app.scoringConfig;
   if (config) {
     try {
       // scores, archetype, status and flags of every row (from scores.json when its key matches, else computed here), then a
@@ -5262,10 +4088,10 @@ function screenerUniverse(): Universe | null {
 /** The key of the stock part of scores.json for what the page loaded: config, effective peer groups, index generatedAt and size */
 function stocksKeyNow(config: ScoringConfig): string {
   const peers = peersKey(scr.peers);
-  const feed = `${generatedAt}|${stockCompanies.length}`;
+  const feed = `${app.generatedAt}|${stockCompanies.length}`;
   const c = scoresKeyCache;
   if (c && c.config === config && c.peers === peers && c.feed === feed) return c.key;
-  const key = stocksScoresKey(config, scr.peers, { generatedAt, companies: stockCompanies.length });
+  const key = stocksScoresKey(config, scr.peers, { generatedAt: app.generatedAt, companies: stockCompanies.length });
   scoresKeyCache = { config, peers, feed, key };
   return key;
 }
@@ -5281,16 +4107,16 @@ function scoresFromSnapshot(rows: any[], config: ScoringConfig): AppliedScores |
 /** The screener chips keep this store id */
 /** The status line of the panel next to SCREENER: how many stocks pass the chosen chips (before the exchange, sector, search and column filters), as in the ETFs hub */
 function screenerStatusParts(): string[] {
-  if (!store || !Object.keys(scr.chips).length) return [];
+  if (!app.store || !Object.keys(scr.chips).length) return [];
   const mask = screenMask();
   if (!mask) return [];
   let passed = 0;
-  for (let i = 0; i < store.n; i++) passed += mask[i] === 1 ? 1 : 0;
-  return [L('{passed} of {total} stocks pass', { passed: passed.toLocaleString('en-US'), total: store.n.toLocaleString('en-US') })];
+  for (let i = 0; i < app.store.n; i++) passed += mask[i] === 1 ? 1 : 0;
+  return [L('{passed} of {total} stocks pass', { passed: passed.toLocaleString('en-US'), total: app.store.n.toLocaleString('en-US') })];
 }
 
 function passesScreener(id: number, mask: Uint8Array | null): boolean {
-  return !!store && (!mask || mask[id] === 1);
+  return !!app.store && (!mask || mask[id] === 1);
 }
 
 /** A sheet header (fundamentals, dividends, history) in the current language; "Revenue (EUR)" keeps the currency */
@@ -5310,8 +4136,8 @@ function scoringRowOf(id: number): RowScoring | null {
 /** Texts, tooltips and sort keys of the scoring text columns for every row, cached per store and language */
 function scoringTexts(): { texts: Record<string, string[]>; tips: Record<string, string[]>; sorts: Record<string, Float64Array> } {
   screenerUniverse();
-  const s = store;
-  const config = scoringConfig;
+  const s = app.store;
+  const config = app.scoringConfig;
   const result = scoringResult;
   const locale = getLocale();
   const sig = `${s ? s.version : 0}|${locale}|${result ? 1 : 0}`;
@@ -5354,10 +4180,10 @@ function scoringSortArray(key: string): Float64Array {
 
 /** A score 0-100 colored by the thresholds of the config: green from colors.good, red below colors.bad */
 function scoreBadgeHtml(key: string, id: number): string {
-  const value = store && store.num[key] ? store.num[key][id] : NaN;
+  const value = app.store && app.store.num[key] ? app.store.num[key][id] : NaN;
   if (!Number.isFinite(value)) return DASH;
   const tip = scoreTipText(key, value, key === 'statusScore' ? scoringTexts().tips.statusScore[id] || '' : '');
-  const colors = scoringConfig ? scoringConfig.colors : { good: 70, bad: 40 };
+  const colors = app.scoringConfig ? app.scoringConfig.colors : { good: 70, bad: 40 };
   const cls = value >= colors.good ? 'is-good' : value < colors.bad ? 'is-bad' : 'is-mid';
   return `<span class="scr-score ${cls}" title="${escapeHtml(tip)}">${formatInteger(value)}</span>`;
 }
@@ -5394,13 +4220,13 @@ async function loadScoringConfig(before: Promise<unknown> = Promise.resolve()): 
     if (problems.length) throw new Error(problems.slice(0, 5).join('; '));
     baseScoringConfig = config;
     ruleValues = parseRules(ruleValues, baseScoringConfig);
-    scoringConfig = scoringConfigOf(config, ruleValues);
+    app.scoringConfig = scoringConfigOf(config, ruleValues);
     renderSettings();
   } catch (error) {
     console.warn(`Scoring config unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }
   screenUniverse = null;
-  if (store) rebuildStore(); // new store version: the score columns are filled and their types detected again
+  if (app.store) rebuildStore(); // new store version: the score columns are filled and their types detected again
 }
 
 /** The Similar to X config next to the page; an invalid or missing one leaves the Similar section with a notice */
@@ -5431,26 +4257,6 @@ function onHashChange(): void {
   if (!message) return;
   screener.changed(message);
 }
-
-// ---- ticker page: an overlay opened from the ticker cell of the table (plan stages 6 and 7) ----
-
-type TickerPageState = {
-  ticker: string | null;
-  tab: string;
-  group: string; // a similar.json group id or 'custom'
-  custom: string[];
-  picked: Record<string, boolean>; // hits ticked for "Add to peer group"
-  message: string;
-  messageAt: string; // the pane the message belongs to
-  usd: boolean; // statements and charts of a foreign issuer in USD
-  view: StatementsView | null; // the statements as charts or as a table; null: the fuller one of the company
-  period: PricePeriod; // of the price history
-  intervals: TvInterval[]; // of the TradingView charts, in the order they were clicked
-};
-
-// One long page (sections and their order: core/ticker/sections.ts): the jump links follow the scroll and a link scrolls to its
-// section. The panes stand in index.html and keep their place, each redraw fills only what changed, so no frame loads again
-const tickerPage: TickerPageState = { ticker: null, tab: 'chart', group: 'business', custom: [], picked: {}, message: '', messageAt: '', usd: false, view: null, period: '5Y', intervals: ['D'] };
 const narrowPage = typeof matchMedia === 'function' ? matchMedia('(max-width:639.98px)') : null;
 const priceHistory: Record<string, PricePoint[] | 'failed'> = {}; // closes by ticker, read when the section comes near the screen
 const priceLoads = new Set<string>();
@@ -5666,7 +4472,7 @@ function statementsNow(): { source: StatementsSource; view: StatementsView } {
 
 /** The frame holds the statements on the page now */
 function fundamentalsShown(): boolean {
-  const s = store;
+  const s = app.store;
   if (!tickerPage.ticker || !s || !s.keyIndex.has(tickerPage.ticker)) return false;
   const now = statementsNow();
   return now.source.kind === 'frame' && now.view === 'charts';
@@ -5770,9 +4576,9 @@ const EMBED_GIVE_UP_MS = 15000;
 let embedPosted = '';
 
 function tickerPageEmbedState(ticker: string): EmbedState {
-  const s = store;
+  const s = app.store;
   const inFeed = !!(s && s.keyIndex.has(ticker));
-  return embedState({ feed: state.loading ? 'loading' : feedFailed ? 'failed' : 'loaded', inFeed });
+  return embedState({ feed: state.loading ? 'loading' : app.feedFailed ? 'failed' : 'loaded', inFeed });
 }
 
 let tickerPosted = '';
@@ -5781,8 +4587,8 @@ function reportEmbed(): void {
   const ticker = tickerPage.ticker;
   if (!EMBED || !ticker) return;
   // the host window follows a company opened from inside the page: the ticker, and its name once the feed has it
-  const known = store ? store.keyIndex.get(ticker) : undefined;
-  const said = embedTicker(ticker, store && known !== undefined ? String(store.name[known] ?? '') : '');
+  const known = app.store ? app.store.keyIndex.get(ticker) : undefined;
+  const said = embedTicker(ticker, app.store && known !== undefined ? String(app.store.name[known] ?? '') : '');
   const saidKey = JSON.stringify(said);
   if (saidKey !== tickerPosted) { tickerPosted = saidKey; postToParent(said); }
   const now = tickerPageEmbedState(ticker);
@@ -5899,7 +4705,7 @@ function reportTabs(): void {
     if (!bars) embedScrollLast = null;
   }
   if (bars) queueScroll();
-  const s = store;
+  const s = app.store;
   const index = s ? s.keyIndex.get(ticker) : undefined;
   const known = !!s && index !== undefined;
   const message = embedTabs(ticker, known ? String(s.name[index] ?? '') : '', known ? tickerPageTabs().map(id => ({ id, label: t(`tp.tab.${id}`) })) : [], tickerPage.tab, hosted);
@@ -5972,7 +4778,7 @@ function similarTabHtml(ticker: string, index: number): string {
   const info = result.usable.length
     ? `${scopeText}; ${t('similar.using', { count: result.usable.length, metrics: result.usable.map(metricLabel).join(', ') })}; ${t('similar.needed', { count: result.needed })}${result.skipped.length ? `; ${t('similar.skipped', { ticker, metrics: result.skipped.map(metricLabel).join(', ') })}` : ''}`
     : scopeText;
-  const s = store;
+  const s = app.store;
   const rows = result.hits.map((hit, k) => `<tr data-hit="${escapeHtml(hit.ticker)}">
       <td><input type="checkbox" class="ui-check" data-tp-pick="${escapeHtml(hit.ticker)}" ${tickerPage.picked[hit.ticker] ? 'checked' : ''} aria-label="${escapeHtml(`${t('similar.col.pick')} ${hit.ticker}`)}" /></td>
       <td class="tp-num">${k + 1}</td>
@@ -6025,7 +4831,7 @@ function holdTickerPlace(): () => void {
 function renderTickerPage(): void {
   const ticker = tickerPage.ticker;
   if (!ticker) return;
-  const s = store;
+  const s = app.store;
   const index = s ? s.keyIndex.get(ticker) : undefined;
   el.tickerPageTitle.textContent = index === undefined || !s ? ticker : `${ticker} · ${s.name[index]}`;
   el.tickerPageClose.title = t('tp.close');
@@ -6120,7 +4926,7 @@ function figureOf(metrics: any, key: string): string {
 }
 
 function payoutsPaneHtml(ticker: string, index: number, meta: any): string {
-  const metrics = (store && store.raw[index].metrics) || {};
+  const metrics = (app.store && app.store.raw[index].metrics) || {};
   const points = priceHistory[ticker] ?? null;
   if (points === null && historyPages(meta).length) watchPayouts();
   return payoutsHtml({ ticker, meta, metrics, points, period: tickerPage.period, narrow: !!narrowPage && narrowPage.matches, figure: key => figureOf(metrics, key), price: formatPrice });
@@ -6170,7 +4976,7 @@ function addSimilarToPeers(): string[] {
 /** "Make a filter from X": a new own preset, chosen and opened in the screener; the page closes so the table shows it */
 function makeFilterFromTicker(): string {
   const ticker = tickerPage.ticker;
-  const s = store;
+  const s = app.store;
   const universe = screenerUniverse();
   const index = ticker && s ? s.keyIndex.get(ticker) : undefined;
   if (!ticker || !universe || index === undefined) return '';
@@ -6516,7 +5322,7 @@ function buyCriteriaHtml(raw: any): string {
 }
 
 function overviewTabHtml(ticker: string, id: number): string {
-  const s = store;
+  const s = app.store;
   if (!s) return '';
   const raw = s.raw[id];
   const metrics = raw.metrics || {};
@@ -6546,7 +5352,7 @@ function overviewTabHtml(ticker: string, id: number): string {
 // ---- peers table ----
 
 function peersTabHtml(ticker: string, id: number): string {
-  const s = store;
+  const s = app.store;
   if (!s) return '';
   const chosen = peerTickers(ticker, scr.peers, s.raw);
   const basis = chosen.basis === 'group' ? t('tp.peers.basis.group', { name: chosen.group || '' }) : chosen.basis === 'industry' ? t('tp.peers.basis.industry', { industry: s.raw[id].industry || '' }) : t('tp.peers.basis.none');
@@ -6568,7 +5374,7 @@ function peersTabHtml(ticker: string, id: number): string {
 
 /** What the feed gives a ticker today: the inputs read from meta.json and the metrics behind the starting growth */
 function dcfFeedOf(id: number, meta: any): { feed: DcfFeedInputs; metrics: any } {
-  const raw = store ? store.raw[id] ?? null : null;
+  const raw = app.store ? app.store.raw[id] ?? null : null;
   return { feed: dcfInputsFromMeta(meta, raw), metrics: raw ? raw.metrics : null };
 }
 
@@ -6594,7 +5400,7 @@ function dcfInputOf(fields: DcfFields, kind: 'fcf' | 'eps'): DcfInput {
 
 /** The DCF of the open ticker as the page shows it: both flows, base and scenarios (the browser test reads it) */
 function dcfView(ticker: string): { fcf: DcfResult; eps: DcfResult; scenarios: Record<string, { fcf: number | null; eps: number | null }>; price: number | null; gap: { gap: number | null; flagged: boolean } } | null {
-  const s = store;
+  const s = app.store;
   const id = s ? s.keyIndex.get(ticker) : undefined;
   if (!s || id === undefined) return null;
   const meta = metaCache.get(ticker);
@@ -6652,7 +5458,7 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
     return `<tr data-scenario="${name}"><td>${escapeHtml(t(`dcf.scenario.${name}`))}</td><td class="tp-num">${cell(sc.fcf)}</td><td class="tp-num">${mos(sc.fcf)}</td><td class="tp-num">${cell(sc.eps)}</td><td class="tp-num">${mos(sc.eps)}</td></tr>`;
   }).join('');
   // the reverse DCF: what growth the market cap asks for, FCF after SBC, with the WACC and terminal growth of this tab (read only)
-  const implied = impliedGrowthOfFeed(feed, numberOrNull(store ? store.raw[id].metrics.marketCap : null), fields.wacc, fields.terminalGrowth);
+  const implied = impliedGrowthOfFeed(feed, numberOrNull(app.store ? app.store.raw[id].metrics.marketCap : null), fields.wacc, fields.terminalGrowth);
   const impliedParams = { wacc: String(fields.wacc), tg: String(fields.terminalGrowth), min: String(REVERSE_DCF_MIN), max: String(REVERSE_DCF_MAX) };
   const impliedLine = implied.g1 !== null ? t('dcf.implied', { ...impliedParams, g1: String(implied.g1) }) : implied.bound === 'above' ? t('dcf.implied.above', impliedParams) : implied.bound === 'below' ? t('dcf.implied.below', impliedParams) : t('dcf.implied.none');
   const sbcShare = feed.sbc !== null && feed.fcf !== null && feed.fcf > 0 ? (feed.sbc / feed.fcf) * 100 : null;
@@ -6692,7 +5498,7 @@ function dcfTabHtml(ticker: string, id: number, meta: any): string {
 
 function onDcfInput(target: any): void {
   const ticker = tickerPage.ticker;
-  const s = store;
+  const s = app.store;
   const id = ticker && s ? s.keyIndex.get(ticker) : undefined;
   if (!ticker || id === undefined) return;
   const meta = metaCache.get(ticker);
@@ -6731,11 +5537,6 @@ function paneReady(ticker: string, pane: string): boolean {
     : Object.prototype.hasOwnProperty.call(research.repo[part], ticker)));
 }
 
-// ---- signals (plan stage 8): api/stocks/signals.json written by the updater, filtered by date and type, tickers open their page ----
-
-type SignalsView = { open: boolean; status: 'idle' | 'loading' | 'ready' | 'missing' | 'failed'; doc: SignalsDoc | null; error: string; date: string; type: string };
-const signalsView: SignalsView = { open: false, status: 'idle', doc: null, error: '', date: '', type: '' };
-
 async function loadSignals(): Promise<void> {
   if (signalsView.status === 'loading' || signalsView.status === 'ready') return;
   signalsView.status = 'loading';
@@ -6768,7 +5569,7 @@ function renderSignals(): void {
   }
   const dates = signalDates(doc);
   if (signalsView.date && dates.indexOf(signalsView.date) < 0) signalsView.date = '';
-  const names = signalNames(scr.base.concat(scr.repoOwn), scoringConfig);
+  const names = signalNames(scr.base.concat(scr.repoOwn), app.scoringConfig);
   const shown = filterSignals(doc.signals, { date: signalsView.date, type: signalsView.type });
   const filters = `<div class="sig-filters">
     <label class="scr-label">${escapeHtml(t('signals.date'))} ${signalsSelect('signals-date', signalsView.date, t('signals.allDates'), dates.map(d => ({ value: d, label: d })))}</label>
@@ -6819,23 +5620,6 @@ function bindSignalsEvents(): void {
   // registered before the ticker page's handler: Esc closes the ticker page first, then the Signals view
   document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && signalsView.open && !tickerPage.ticker && !guideOpen) setSignalsOpen(false); });
 }
-
-// ---- sectors page (sector P/E plan step 4): api/stocks/sectors.json, drawn from src/core/sectors/view.ts ----
-
-type SectorsViewState = {
-  open: boolean;
-  status: 'idle' | 'loading' | 'ready' | 'missing' | 'failed' | 'unknown';
-  doc: SectorsDoc | null;
-  error: string;            // message of a failed load
-  reason: string;           // 'shape' | 'schema' | 'method' of an unknown document
-  value: string;            // the schema or method value that was not understood
-  choices: Choices;         // as stored; the page draws effectiveChoices(choices, doc)
-  colors: Record<string, string>;    // period -> #rrggbb picked by the owner (stored apart, SECTORS_COLORS_KEY)
-  colorPop: string | null;  // period whose color popover is open (not stored)
-  expanded: Record<string, boolean>; // group id -> the top members are shown (not stored)
-  zoom: string | null;      // group id of the open history chart
-};
-const sectorsView: SectorsViewState = { open: false, status: 'idle', doc: null, error: '', reason: '', value: '', choices: parseChoices(null), colors: {}, colorPop: null, expanded: {}, zoom: null };
 const SECTORS_LOOKBACKS_PLACEHOLDER = ['1Q', '1Y', '2Y', '3Y', '5Y', '10Y']; // chips shown before the document is loaded; afterwards doc.config.lookbacks
 let membersFilter: MembersFilter | null = null; // { group, colsBefore }: the group the table is narrowed to and the hidden columns from before it
 let membersSet: Set<string> | null = null;      // tickers of that group once sectors.json is loaded; null = the filter does not narrow anything
@@ -6847,10 +5631,6 @@ function secPct(v: number | null | undefined): string { return v == null ? DASH 
 function secSigned(v: number | null | undefined): string { return v == null ? DASH : (v > 0 ? '+' : '') + v.toFixed(1) + '%'; }
 function secCoverage(v: number): string { return String(Math.floor(v * 1000 + 1e-6) / 10); }
 function secGain(v: number | null | undefined): string { return v == null || v === 0 ? '' : v > 0 ? 'tp-good' : 'tp-bad'; }
-function secName(doc: SectorsDoc, id: string): string {
-  const group = doc.sectors[id] ?? doc.indexes[id];
-  return group ? pick(group.name) : id;
-}
 /** The color of a lookback bar and swatch: the picked one, else its default; the other date of the two dates mode has its own */
 function secColor(periods: string[], key: string): string {
   return key === 'compare' ? COMPARE_COLOR : colorOf(sectorsView.colors, key, Math.max(periods.indexOf(key), 0));
@@ -7607,7 +6387,7 @@ function applyLanguage(): void {
   document.querySelectorAll('[data-i18n-aria]').forEach((node: any) => { node.setAttribute('aria-label', L(node.dataset.i18nAria)); });
   [exchangeDd, sectorDd, columnsDd].forEach(dd => dd?.relabel());
   syncSearchInput();
-  filtersSig = ''; // the exchange and sector summaries are texts of the current language
+  app.filtersSig = ''; // the exchange and sector summaries are texts of the current language
   applyTheme(); // the theme button's title is a text of the current language
 }
 
@@ -7662,11 +6442,11 @@ function setRules(next: RuleValues): void {
   else lsRemove(SCORE_SETTINGS_KEY);
   buyRules = buyConfigOf(next);
   labelRules(buyRules);
-  if (baseScoringConfig) scoringConfig = scoringConfigOf(baseScoringConfig, next);
+  if (baseScoringConfig) app.scoringConfig = scoringConfigOf(baseScoringConfig, next);
   if (settingsOpen) syncSettings(el.settingsBody, ruleBlocks(baseScoringConfig), ruleValues);
   screener.rulesChanged();
   screenUniverse = null;
-  if (store) rebuildStore();
+  if (app.store) rebuildStore();
   renderGuide();
 }
 
@@ -7786,7 +6566,7 @@ function init(): void {
   void loadCatalog().then(() => { if (membersFilter) void loadSectors(); }).catch(error => {
     const message = error instanceof Error ? error.message : String(error);
     state.loading = false;
-    feedFailed = !store;
+    app.feedFailed = !app.store;
     reportEmbed();
     busyCount = 0;
     el.busyOverlay.hidden = true;
@@ -8393,7 +7173,7 @@ Object.assign(window, { scr, screener, exportPreset: screener.exportPreset, impo
 Object.assign(window, { tickerPage, openTickerPage, closeTickerPage, exportPeers: screener.exportPeers, importPeersText: screener.importPeersText, addSimilarToPeers, makeFilterFromTicker, screenerUniverse });
 Object.assign(window, { embedLog, wrapTickerPage, renderTickerPage, dcfView, dcfFields, exportResearch, importResearchText, research, metaCache, tickerSpy });
 Object.defineProperty(window, 'lastSimilar', { get: () => lastSimilar });
-Object.defineProperty(window, 'store', { get: () => store });
+Object.defineProperty(window, 'store', { get: () => app.store });
 // scoring hooks (plan stage 5)
 Object.assign(window, { scoringText, scoringSortArray, sortIds });
 // signals hooks (plan stage 8)
@@ -8402,6 +7182,6 @@ Object.assign(window, { signalsView, setSignalsOpen, renderSignals });
 Object.assign(window, { sectorsView, setSectorsOpen, setSectorsZoom, renderSectors, openMembersInTable, clearMembersFilter });
 Object.defineProperty(window, 'membersFilter', { get: () => membersFilter });
 Object.defineProperty(window, 'membersSet', { get: () => membersSet });
-Object.defineProperty(window, 'scoringConfig', { get: () => scoringConfig });
+Object.defineProperty(window, 'scoringConfig', { get: () => app.scoringConfig });
 Object.defineProperty(window, 'scoringResult', { get: () => scoringResult });
 Object.defineProperty(window, 'scoresApplied', { get: () => scoresApplied }); // scores.json used for this store version (perf plan stage 2)
