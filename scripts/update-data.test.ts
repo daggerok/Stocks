@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CLOSED_END_FUNDS } from './metrics/share-kind';
 import {
-  MOVED_STOCKS, REMOVED_STOCKS, MAX_PERIOD1,
+  MOVED_STOCKS, REMOVED_STOCKS, MAX_PERIOD1, keptValuation,
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, takeHeld, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
@@ -931,7 +931,7 @@ describe('pipeline', () => {
       secTable([[70, 'VIKING', 'VII', 'NYSE'], [70, 'VIKING', 'VII-UN', 'NYSE'], [71, 'NOTES', 'EEEN', 'NYSE']]);
       await run(controls());
       const row = (await readIndex()).companies.find((c: any) => c.ticker === 'VII');
-      expect([row.metrics.marketCap, row.price > 0]).toEqual([null, true]);
+      expect([row.metrics.marketCap, row.price > 0, row.valuationAsOf]).toEqual([null, true, null]);
       expect(await tickers()).toEqual(['AAA', 'BBB', 'VII']);
     });
 
@@ -1237,6 +1237,29 @@ describe('pipeline', () => {
     await run(controls());
     const scaled = await read();
     expect([scaled.meta.market, scaled.history, scaled.ranges, scaled.candles]).toEqual([right.meta.market, right.history, right.ranges, right.candles]);
+  });
+
+  test('no market cap at Yahoo: the published valuation stays with its date, the price goes on', async () => {
+    await run(controls());
+    const first = (await readIndex()).companies[0];
+    expect([first.ticker, first.valuationAsOf]).toEqual(['AAA', null]); // as new as the price
+    for (const source of ['cap', 'summary']) {
+      noCapFor = source === 'cap' ? 'AAA' : '';
+      failSummaryFor = source === 'summary' ? 'AAA' : '';
+      chartLength += 1;
+      await run(controls());
+      const row = (await readIndex()).companies[0];
+      expect([row.valuationAsOf, row.metrics.marketCap, row.metrics.pe]).toEqual([first.asOfDate, 2e9, 15]);
+      expect(row.asOfDate > first.asOfDate).toBe(true);
+    }
+    failSummaryFor = '';
+    await run(controls());
+    const row = (await readIndex()).companies[0];
+    expect(row.valuationAsOf).toBeNull();
+    // only the share count depends on a split, and only on one after the published day: the next run changes nothing
+    const split = [{ date: '2026-06-01', ratio: 4 }];
+    expect(keptValuation({ marketCap: 100, sharesOutstanding: 10 }, split, '2026-05-29')).toEqual({ marketCap: 100, sharesOutstanding: 40 });
+    expect(keptValuation({ marketCap: 100, sharesOutstanding: 40 }, split, '2026-06-01')).toEqual({ marketCap: 100, sharesOutstanding: 40 });
   });
 
   test('a trimmed Yahoo chart is asked again from the published start, then spliced onto the published rows and updated', async () => {

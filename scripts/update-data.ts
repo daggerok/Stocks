@@ -1338,7 +1338,7 @@ async function readJson(file: URL): Promise<JsonRecord | null> {
 /** Version of the feed layout in index.json and every meta.json; the feed only ever gains fields (plan 0, 1.8) */
 export const FEED_SCHEMA_VERSION = 1;
 // fundamentalsAsOf: end of the latest fiscal year of the annual rows; ttmAsOf: end of the latest quarter behind the TTM metrics
-const ROW_KEYS = ['ticker', 'name', 'exchange', 'sector', 'industry', 'cik', 'currency', 'financialCurrency', 'dataFile', 'price', 'asOfDate', 'fundamentalsAsOf', 'ttmAsOf', 'fundamentalsBasis', 'metrics'];
+const ROW_KEYS = ['ticker', 'name', 'exchange', 'sector', 'industry', 'cik', 'currency', 'financialCurrency', 'dataFile', 'price', 'asOfDate', 'valuationAsOf', 'fundamentalsAsOf', 'ttmAsOf', 'fundamentalsBasis', 'metrics'];
 export const rowFromMeta = (meta: JsonRecord): JsonRecord => Object.fromEntries(ROW_KEYS.map((k) => [k, meta[k] ?? null]));
 
 const METRIC_KEYS = [
@@ -1807,6 +1807,16 @@ function publishedSecSources(prevMeta: JsonRecord | null): JsonRecord {
   return out;
 }
 
+/** The day of the published valuation: valuationAsOf when it is older than the price, else the day of the price */
+const publishedValuationDate = (prevMeta: JsonRecord | null): string | null => prevMeta?.valuationAsOf ?? prevMeta?.asOfDate ?? null;
+
+/** The published valuation when Yahoo gives none: as it was, only the share count follows the splits since the last published day */
+export function keptValuation(valuation: JsonRecord | undefined, splits: Split[], publishedDay: string): JsonRecord {
+  const shares = numberOrNull(valuation?.sharesOutstanding);
+  const times = splits.filter((s) => s.date > publishedDay).reduce((all, s) => all * s.ratio, 1);
+  return { ...(valuation ?? {}), ...(shares !== null && times !== 1 ? { sharesOutstanding: Math.round(shares * times) } : {}) };
+}
+
 const NO_MARKET_CAP = 'no market cap (unit, warrant, preferred share or note)';
 
 export async function processCompany(listing: Listing, config: UpdaterConfig, previous: JsonRecord | null): Promise<Outcome> {
@@ -1860,7 +1870,9 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     unitDays = unit.from ? unit.days.slice(unit.from) : unit.days;
   }
 
-  // a security without a market cap is never published, so it asks the SEC nothing: a note or a preferred share carries the CIK of
+  // Yahoo leaves the market cap out for new listings (VII) and at times for old ones (BDL, BLX): a published stock keeps its old
+  // valuation with the date it is from, a new one is published without a cap only when it is proven to be a stock.
+  // Any other security without a market cap is never published, so it asks the SEC nothing: a note or a preferred share carries the CIK of
   // its issuer, and the issuer's missing reports read for it were dropped with it and read again on every run
   const freshCap = snapshot ? numberOrNull(snapshot.marketCap) : null;
   const keptCap = numberOrNull(prevMeta?.market?.valuation?.marketCap);
@@ -1918,7 +1930,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // compared in one currency: Yahoo's revenue is in its financialCurrency, the SEC layer in its reporting currency
   const sameCurrency = !sec || !snapshot?.financialCurrency || snapshot.financialCurrency === sec.currency;
   // the witness needs one currency on both sides: the market cap is in the price currency
-  const book = sec && snapshot && snapshot.currency === sec.currency ? bookRatio(sec.ttm?.equity, snapshot.marketCap, snapshot.pb) : null;
+  const book = sec && snapshot && snapshot.currency === sec.currency ? bookRatio(sec.ttm?.equity, freshCap ?? keptCap, snapshot.pb) : null;
   const scale = secFailed || !sameCurrency ? null : scaleCheck(sec?.ttm?.revenue, snapshot?.totalRevenue, sec?.ttmIsAnnual ? SCALE_TOLERANCE_ANNUAL_PCT : SCALE_TOLERANCE_PCT, book);
   let withheld = false;
   if (scale && scale.scaleError) {
@@ -1952,14 +1964,17 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // 3. assemble the company completely in memory
   const prevMarket = prevMeta?.market ?? null;
   let market: JsonRecord;
+  let valuationAsOf: string | null; // the day the market cap and the multiples are from, published only when it is before asOfDate: Yahoo gave none since
   let history: JsonRecord;
   let historyFiles: Array<{ path: string; page: JsonRecord }> = [];
   if (chart) {
     const last = chart.days[chart.days.length - 1];
     const price = chart.price ?? last.close;
     const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date);
-    const valuation = snapshot ? valuationMetrics(snapshot) : (prevMarket?.valuation ?? {});
-    if (snapshot && mixesCurrencies(snapshot)) valuation.forwardPe = await foreignForward(ticker, snapshot, price, last.date, numberOrNull(prevMarket?.valuation?.forwardPe), config);
+    const kept = freshCap === null && keptCap !== null;
+    const valuation = snapshot && !kept ? valuationMetrics(snapshot) : keptValuation(prevMarket?.valuation, chart.splits, String(prevMeta?.asOfDate ?? last.date));
+    valuationAsOf = snapshot && !kept ? last.date : publishedValuationDate(prevMeta);
+    if (snapshot && !kept && mixesCurrencies(snapshot)) valuation.forwardPe = await foreignForward(ticker, snapshot, price, last.date, numberOrNull(prevMarket?.valuation?.forwardPe), config);
     const range = closeRange52w(unitDays); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
     market = {
       price, asOfDate: last.date, valuation, returns: priceReturns(chart.days, chart.splits), dividends: div.metrics, annualDps: div.annual,
@@ -1971,6 +1986,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   } else {
     if (!prevMarket) throw new Error(`${ticker}: SKIP_YAHOO is set and no previous market data exists`);
     market = prevMarket;
+    valuationAsOf = publishedValuationDate(prevMeta);
     history = prevMeta?.history ?? {};
   }
 
@@ -2028,7 +2044,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   const row: JsonRecord = {
     ticker, name: ORDINARY_SHARES[ticker]?.name || snapshot?.name || prevMeta?.name || listing.name, exchange: listing.exchange, sector: snapshot?.sector ?? prevMeta?.sector ?? null, industry: snapshot?.industry ?? prevMeta?.industry ?? null,
     cik: listing.cik, currency: snapshot?.currency || chart?.currency || prevMeta?.currency || null, financialCurrency: snapshot?.financialCurrency || prevMeta?.financialCurrency || null,
-    dataFile: `./companies/${ticker}/meta.json`, price: market.price, asOfDate: market.asOfDate,
+    dataFile: `./companies/${ticker}/meta.json`, price: market.price, asOfDate: market.asOfDate, valuationAsOf: valuationAsOf !== null && valuationAsOf < String(market.asOfDate) ? valuationAsOf : null,
     // a failed SEC download reuses the previous annual rows, so their basis travels with them (a Yahoo-only stock stays Yahoo)
     fundamentalsAsOf: rows[0]?.end ?? null, ttmAsOf: typeof secLayer?.ttm?.end === 'string' ? secLayer.ttm.end : null,
     fundamentalsBasis: (keepPublished ? prevMeta?.fundamentalsBasis : null) ?? (rows.length ? FUNDAMENTALS_BASIS[fundamentalsSource] : fundamentalsNote), metrics,
@@ -3119,6 +3135,8 @@ export async function run(controls: Record<string, string | undefined>, options:
   const health = runHealth({ refreshed: results.length, failed, degraded: degradedRows, held: heldStocks });
   const sourceCounts = Object.keys(degradedBy).map((source) => `${source} ${degradedBy[source].length}`).join(', ');
   const stale = staleTickers(companies);
+  const oldValuation = results.filter((r) => r.valuationAsOf).map((r) => `${r.ticker} (${r.valuationAsOf})`).sort();
+  if (oldValuation.length) console.log(`[ valuation ] no market cap at Yahoo, kept with its date (${oldValuation.length}): ${listNames(oldValuation)}`);
   console.log(`[ done      ] ${updated} updated, ${unchanged} unchanged, ${skipped} skipped, ${failed} failed, ${degradedRows} degraded (${sourceCounts}), ${spliced.length} spliced; index lists ${companies.length} companies`);
   for (const source of Object.keys(degradedBy)) if (degradedBy[source].length) console.log(`[ degraded  ] ${source}: ${listNames(degradedBy[source].slice().sort())}`);
   if (instanceReads.read || instanceReads.failed || instanceReads.waiting) console.log(`[ filings   ] reports missing from companyfacts: ${instanceReads.read} of ${MISSING_FILINGS.perRun} reads used, ${instanceReads.failed} failed, ${instanceReads.waiting} left for the next runs`);
