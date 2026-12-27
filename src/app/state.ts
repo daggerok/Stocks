@@ -3,6 +3,7 @@
  * @file The state of the page: DOM references, the choices of the user, the catalog store and the variables several modules share (`app`)
  */
 import { ScreenerRow, Universe, CompoundersRows } from '../core/screener';
+import { ClearFiltersPill } from '../core/clear-filters/pill';
 import { OwnSet } from '../core/columns/sets';
 import { SimilarConfig, SimilarContext } from '../core/similar';
 import { PricePeriod, StatementsView, TvInterval } from '../core/ticker';
@@ -215,7 +216,7 @@ export type Dropdown = { refresh(): void; open(query?: string): void; close(rest
 // ---- keep the view where it was across re-renders (filter or search removed, columns changed) ----
 
 export type ViewAnchor = { tab: string; top: number; left: number; cols: number; col: number; colOffset: number; rows: { key: string; offset: number }[] };
-export type SavedView = Pick<ViewAnchor, 'rows' | 'col' | 'colOffset' | 'cols'>;
+type SavedView = Pick<ViewAnchor, 'rows' | 'col' | 'colOffset' | 'cols'>;
 export const settledViewTabs = new Set<string>();
 
 /**
@@ -319,12 +320,20 @@ export const app = {
 
   ownColumnSets: [] as OwnSet[],
   setNameDraft: null as string | null, // the typed name while the "save the current one" field is open
+  lastRenderedTab: '',
+  savedViews: {} as Record<string, SavedView>,
+  saveViewTimer: 0 as any,
 
   /**
    * Resolves when the saved view of the tab being rendered has been put back (or at once when there is nothing to restore).
    * The loading spinner waits for it: the restore re-mounts rows and scrolls, and without the spinner that was a lag right after it.
    */
   viewRestoreDone: Promise.resolve() as Promise<void>,
+
+  clearFiltersPill: null as ClearFiltersPill | null,
+
+  /** ONE cached baseline of the shown sheet: its rows after the search, sorted, before the column filters, with the rank of each row. */
+  gridBaselineCache: null as { sig: string; origin: unknown; source: Array<{ raw: any[]; cells: string[] }>; rows: any[]; rank: Map<any, number> } | null,
 
   stockCompanies: [] as any[], // rows of api/stocks/index.json
   mineTickers: null as string[] | null, // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
