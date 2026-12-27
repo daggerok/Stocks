@@ -31,7 +31,7 @@ import {
 } from './core/scoring/buy-criteria';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
-  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden,
+  anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap, quarterGapOf,
   Row, SECTORS_FILE, SectorsDoc, Split, toggleLookback,
 } from './core/sectors';
 
@@ -6824,8 +6824,17 @@ function sectorsLegendHtml(doc: SectorsDoc, model: PageModel): string {
   return `<div id="sec-legend" class="sec-legend">${items.join('')}</div>`;
 }
 
+/** What the number of companies without four SEC quarters means, how they are counted, and how to read it */
+function secGapTip(gap: QuarterGap): string {
+  const parts = [t('sectors.gap.tip', { lacking: gap.lacking, members: gap.members }), t('sectors.gap.tip.annual', { annual: gap.annual, out: gap.leftOut })];
+  if (gap.yahoo > 0) parts.push(t('sectors.gap.tip.yahoo', { yahoo: gap.yahoo }));
+  parts.push(t('sectors.gap.tip.read'));
+  return parts.join('\n');
+}
+
 // bars
-function sectorChipsHtml(doc: SectorsDoc, row: Row, base: string): string {
+function sectorChipsHtml(doc: SectorsDoc, model: PageModel, row: Row): string {
+  const base = model.choices.base;
   if (row.state === 'no-point' || !row.view || !row.anchor) return '';
   const chips: string[] = [];
   const chip = (kind: string, cls: string, text: string, title: string): void => {
@@ -6860,6 +6869,8 @@ function sectorChipsHtml(doc: SectorsDoc, row: Row, base: string): string {
     chip('coverage', 'is-note', t('sectors.chip.coverage', { pct, min: Math.round(doc.config.minCoverage * 100) }), t('sectors.chip.coverage.tip', { pct }));
   }
   if (row.anchor.basis === 'annual') chip('basis', 'is-note', t('sectors.chip.annual'), t('sectors.chip.annual.tip'));
+  const gap = quarterGapOf(doc, row.id, model.choices.anchor);
+  if (gap && gap.lacking > 0) chip('quarters', 'is-note', t(gap.leftOut > 0 ? 'sectors.chip.gap.out' : 'sectors.chip.gap', { lacking: gap.lacking, out: gap.leftOut }), secGapTip(gap));
   return chips.length ? `<div class="sec-chips">${chips.join('')}</div>` : '';
 }
 
@@ -6917,7 +6928,7 @@ function sectorRowHtml(doc: SectorsDoc, model: PageModel, row: Row): string {
         <span class="sec-title" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
         <button type="button" class="ui-btn ui-sm ui-icon is-ghost" data-sec-act="zoom" data-id="${escapeHtml(row.id)}" title="${escapeHtml(t('sectors.zoom.open', { name }))}" aria-label="${escapeHtml(t('sectors.zoom.open', { name }))}">${uiIcon('expand', true)}</button>
       </div>
-      ${sectorChipsHtml(doc, row, model.choices.base)}
+      ${sectorChipsHtml(doc, model, row)}
     </div>
     <div class="sec-track">${grid}${refs}<div class="sec-plot">${lines.join('')}</div></div>
   </div>${sectorDetailHtml(doc, row)}`;
@@ -6980,6 +6991,12 @@ function sectorsTableHtml(doc: SectorsDoc, model: PageModel): string {
   cols.push({ col: 'median', header: t('sectors.col.median'), cell: row => ({ text: row.view && row.view.range ? secPe(row.view.range.median) : DASH }) });
   cols.push({ col: 'max', header: t('sectors.col.max'), cell: row => ({ text: row.view && row.view.range ? secPe(row.view.range.max) : DASH }) });
   cols.push({ col: 'coverage', header: t('sectors.col.coverage'), cell: row => ({ text: row.anchor ? secCoverage(row.anchor.coverage) + '%' : DASH }) });
+  const gapCell = (row: Row, value: (gap: QuarterGap) => number): SecCell => {
+    const gap = quarterGapOf(doc, row.id, model.choices.anchor);
+    return gap ? { text: String(value(gap)), title: secGapTip(gap) } : { text: DASH, title: t('sectors.gap.past') };
+  };
+  cols.push({ col: 'noQuarters', header: t('sectors.col.noQuarters'), cell: row => gapCell(row, gap => gap.lacking) });
+  cols.push({ col: 'leftOut', header: t('sectors.col.leftOut'), cell: row => gapCell(row, gap => gap.leftOut) });
   const firstMarks = model.indexes[0] ? model.indexes[0].marks : [];
   firstMarks.forEach((m0, k) => {
     cols.push({

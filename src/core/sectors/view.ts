@@ -174,6 +174,20 @@ export function pageModel(doc: SectorsDoc, choices: Choices): PageModel {
   const first = all.filter((r) => r.anchor)[0];
   return { choices: c, anchorDate: first && first.anchor ? first.anchor.date : doc.asOf, indexes, sectors, max: niceMax(values), refs: indexes.map((r) => ({ id: r.id, value: r.value })), methods, todayMembers: shown.filter((p) => p.membership === 'today').length, annual: shown.filter((p) => p.basis === 'annual').length };
 }
+/** Companies without four SEC quarters in today's point of a group: how many, and how each kind is treated */
+export type QuarterGap = { lacking: number; members: number; annual: number; yahoo: number; leftOut: number };
+/**
+ * Read from the now block, so only for today (a stored month keeps no such count: null). `leftOut` have no usable fiscal year either;
+ * `yahoo` is above 0 only in a document of method 3 or older, which the next data run or publish rewrites
+ */
+export function quarterGapOf(doc: SectorsDoc, id: string, anchor: string): QuarterGap | null {
+  const now = groupOf(doc, id)?.now;
+  if (anchor !== '' || !now || !now.sources) return null;
+  const annual = now.sources.annual ?? 0;
+  const yahoo = now.sources.yahoo ?? 0;
+  const leftOut = Math.max(0, now.members - now.n);
+  return { lacking: annual + yahoo + leftOut, members: now.members, annual, yahoo, leftOut };
+}
 /** The drawdown of an index at the anchor: today ('') from its now block, a stored month (YYYY-MM) from the month-end record; null = none */
 export const drawdownAt = (doc: SectorsDoc, id: string, anchor: string): Drawdown | null => {
   const g = doc.indexes[id] ?? doc.sectors[id];

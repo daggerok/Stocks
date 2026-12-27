@@ -2,7 +2,9 @@
 /**
  * A group (sector or index) on a date: cap-weighted aggregate trailing GAAP P/E = sum(cap) / sum(TTM net income), losses included.
  * The earnings yield (the inverse) stays continuous through negative earnings and is what the signals use; the P/E is null ("n/m")
- * when the summed earnings are zero or negative. Coverage = the share of the group's cap whose earnings are counted
+ * when the summed earnings are zero or negative. Coverage = the share of the group's cap whose earnings are counted.
+ * Today and every past date are computed by this one rule, so a percentile compares like with like: four SEC quarters, else the last
+ * fiscal year, else the company is left out (its cap too). The Yahoo P/E is never used: it has no history to compare with
  */
 import { capAt, ttmAt } from './company';
 import type { Aggregate, Basis, Contributor, EarningsSource, SectorCompany, SectorPoint, SectorsConfig } from './types';
@@ -13,15 +15,13 @@ export type AggregateOptions = {
   basis?: Basis;
   /** `then` when the member list is the one of that day */
   membership?: SectorPoint['membership'];
-  /** today only: a company without four SEC quarters takes its earnings from the Yahoo trailing P/E (cap / pe) before the fiscal year */
-  yahooNow?: boolean;
   /** today only: also aggregate the forward P/E of the members that have one */
   forward?: boolean;
 };
 
 export function aggregateAt(members: SectorCompany[], date: string, config: SectorsConfig, options: AggregateOptions = {}): Aggregate {
   const basis: Basis = options.basis ?? 'quarter';
-  const sources: Record<EarningsSource, number> = { quarter: 0, annual: 0, yahoo: 0 };
+  const sources: Record<EarningsSource, number> = { quarter: 0, annual: 0 };
   const rows: Contributor[] = [];
   let cap = 0, capAll = 0, netIncome = 0, n = 0, withCap = 0, sharesUnadjusted = 0, forwardCap = 0, forwardEarnings = 0;
   for (const company of members) {
@@ -30,9 +30,8 @@ export function aggregateAt(members: SectorCompany[], date: string, config: Sect
     capAll += k.cap;
     withCap++;
     const ttm = ttmAt(company, date, config, basis);
-    let earnings: number | null = ttm ? ttm.netIncome : null;
-    let source: EarningsSource | null = ttm ? ttm.basis : null;
-    if (options.yahooNow && source !== 'quarter' && company.pe != null && company.pe > 0) { earnings = k.cap / company.pe; source = 'yahoo'; }
+    const earnings = ttm ? ttm.netIncome : null;
+    const source: EarningsSource | null = ttm ? ttm.basis : null;
     if (options.forward && company.forwardPe != null && company.forwardPe > 0) { forwardCap += k.cap; forwardEarnings += k.cap / company.forwardPe; }
     rows.push({ ticker: company.ticker, cap: Math.round(k.cap), weight: 0, netIncome: earnings == null ? null : Math.round(earnings), pe: earnings != null && earnings > 0 ? round(k.cap / earnings, 2) : null, source });
     if (earnings == null || source == null) continue;

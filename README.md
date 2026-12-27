@@ -87,6 +87,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 
 **Sector P/E**
 - P/E of the 11 sectors against the S&P 500, the Nasdaq-100 and their own history
+- Today and the history counted the same way, from SEC reports, with the number of companies that have no four quarterly reports and of those left out
 - Compare with older periods, pick a month or two dates, and open a history chart per sector
 - Open a sector in the Stocks table
 
@@ -245,6 +246,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 
 **P/E секторов**
 - P/E 11 секторов в сравнении с S&P 500, Nasdaq-100 и собственной историей
+- Сегодняшнее значение и история считаются одинаково, по отчётам SEC, с числом компаний без четырёх квартальных отчётов и числом неучтённых
 - Сравнение со старыми периодами, выбор месяца или двух дат, график истории по каждому сектору
 - Открыть сектор в таблице Stocks
 
