@@ -4,7 +4,7 @@
 export const PHONE_QUERY = '(max-width: 639.98px)';
 
 /** Controls that leave their panel for the ☰ menu on a phone, in the menu order: above the menu actions and below them */
-export const PHONE_MENU_TOP = ['signals-btn', 'sectors-btn', 'settings-btn', 'guide-btn', 'filters-btn', 'rank-btn', 'stale-control'];
+export const PHONE_MENU_TOP = ['signals-btn', 'sectors-btn', 'settings-btn', 'filters-btn', 'rank-btn', 'stale-control'];
 export const PHONE_MENU_BOTTOM = ['lang-switch'];
 
 /** Room kept above the table card once the panels are scrolled away (the Clear Filters pill sits there) */
