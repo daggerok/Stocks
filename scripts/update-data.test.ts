@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CLOSED_END_FUNDS } from './metrics/share-kind';
 import {
-  MOVED_STOCKS, REMOVED_STOCKS, MAX_PERIOD1, keptValuation,
+  MOVED_STOCKS, REMOVED_STOCKS, MAX_PERIOD1, keptAnnualDps, keptValuation,
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, takeHeld, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
@@ -562,6 +562,7 @@ describe('pipeline', () => {
   let chartSkip = 0; // candles missing at the start: a truncated Yahoo answer
   let retrySkip: number | null = null; // the same for a request with an explicit period1 (null: as trimmed as the max answer)
   let oldUnitUntil = 0; // the candles before this one are in the share unit before a 1:30 reverse split
+  let newSplit = 1; // a split on the last candle: every close before and after it is restated by it
   let splitListed = false; // and Yahoo lists that split
   let firstTradeDaysBefore: number | null = null; // meta.firstTradeDate this many days before the first candle (null: not sent)
   const chartUrls: string[] = [];
@@ -577,7 +578,7 @@ describe('pipeline', () => {
     const start = Date.parse('2020-01-02T00:00:00Z') / 1000;
     const timestamp = Array.from({ length: chartLength - skip }, (_, i) => start + (i + skip) * 86_400 * 3);
     const old = (i: number) => i + skip < oldUnitUntil;
-    const close = timestamp.map((_, i) => (50 + (i + skip) * 0.05) / (old(i) ? 30 : 1));
+    const close = timestamp.map((_, i) => (50 + (i + skip) * 0.05) / (old(i) ? 30 : 1) / newSplit);
     const meta: Record<string, unknown> = { regularMarketPrice: 70, currency: 'USD', fullExchangeName: 'NasdaqGS' };
     if (firstTradeDaysBefore !== null) meta.firstTradeDate = timestamp[0] - firstTradeDaysBefore * 86_400;
     return { chart: { result: [{ meta, timestamp, indicators: { quote: [{ close, volume: close.map((_, i) => (old(i) ? 300 : 10)) }], adjclose: [{ adjclose: close }] }, events: { dividends: skip <= 300 ? { [String(timestamp[300 - skip])]: { amount: 0.5 } } : {}, ...(splitListed ? { splits: { [String(timestamp[oldUnitUntil - skip])]: { numerator: 1, denominator: 30 } } } : {}) } }] } };
@@ -641,6 +642,7 @@ describe('pipeline', () => {
     retrySkip = null;
     oldUnitUntil = 0;
     splitListed = false;
+    newSplit = 1;
     firstTradeDaysBefore = null;
     chartUrls.length = 0;
     yahooRevenue = 0;
@@ -1264,6 +1266,25 @@ describe('pipeline', () => {
     const split = [{ date: '2026-06-01', ratio: 4 }];
     expect(keptValuation({ marketCap: 100, sharesOutstanding: 10 }, split, '2026-05-29')).toEqual({ marketCap: 100, sharesOutstanding: 40 });
     expect(keptValuation({ marketCap: 100, sharesOutstanding: 40 }, split, '2026-06-01')).toEqual({ marketCap: 100, sharesOutstanding: 40 });
+  });
+
+  test('a split after Yahoo dropped the oldest closes: the kept rows and dividend years are recomputed once', async () => {
+    await run(controls());
+    const read = async () => JSON.parse(await readText('companies/AAA/history/001.json')).rows as Array<Record<string, string>>;
+    const published = await read();
+    chartSkip = 100;
+    newSplit = 2; // 2:1 the day after the last published close, Yahoo restates the closes it still sends
+    chartLength = 401;
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ spliced: ['AAA'], failed: 0 });
+    const rows = await read();
+    expect(rows.slice(0, 9).map((r) => Number(r.Close))).toEqual(published.slice(0, 9).map((r) => Math.round((Number(r.Close) / 2) * 1e4) / 1e4));
+    expect(await run(controls({ TICKERS: 'AAA' }))).toMatchObject({ updated: 0, unchanged: 1, spliced: ['AAA'] });
+    expect(await read()).toEqual(rows);
+    // the dividends of the years the chart no longer has take the same factor and join the others
+    const years = keptAnnualDps([{ year: 2025, dps: 2 }, { year: 2024, dps: 1 }, { year: 2023, dps: 0.8 }], '2024-05-01', 0.5);
+    expect(years).toEqual([{ year: 2024, dps: 0.5 }, { year: 2023, dps: 0.4 }]);
+    const dps = dividendMetrics([{ date: '2024-10-01', amount: 0.2 }, { date: '2025-10-01', amount: 1 }], 50, '2026-01-10', '2024-05-01', [], years).annual;
+    expect(dps).toEqual([{ year: 2025, dps: 1 }, { year: 2024, dps: 0.5 }, { year: 2023, dps: 0.4 }]);
   });
 
   test('a trimmed Yahoo chart is asked again from the published start, then spliced onto the published rows and updated', async () => {

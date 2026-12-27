@@ -14,7 +14,7 @@ import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './metrics/own-history';
 import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from './metrics/compounder';
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
-import { ANNUAL_DPS_YEARS, DIVIDEND_CUT_KEYS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend, ONE_OFF_DIVIDEND_KEYS, splitOneOffs } from './metrics/dividends';
+import { ANNUAL_DPS_YEARS, DIVIDEND_CUT_KEYS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend, ONE_OFF_DIVIDEND_KEYS, splitOneOffs, type AnnualDps } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { ORDINARY_SHARES, shareKind, tickersByCompany } from './metrics/share-kind';
 import { changedGroups, type PublishedStock } from './metrics/changed';
@@ -1018,9 +1018,11 @@ export function priceReturns(all: ChartDay[], splits: Split[] = []): JsonRecord 
   };
 }
 
-export function dividendMetrics(dividends: ParsedChart['dividends'], price: number | null, lastDate: string, firstDate: string | null = null, days: ReadonlyArray<{ date: string; close: number }> = []): { metrics: JsonRecord; oneOffs: Array<{ date: string; amount: number }>; annual: Array<{ year: number; dps: number }> } {
+export function dividendMetrics(dividends: ParsedChart['dividends'], price: number | null, lastDate: string, firstDate: string | null = null, days: ReadonlyArray<{ date: string; close: number }> = [], kept: AnnualDps[] = []): { metrics: JsonRecord; oneOffs: Array<{ date: string; amount: number }>; annual: Array<{ year: number; dps: number }> } {
   const byYear = new Map<number, number>();
   for (const d of dividends) byYear.set(Number(d.date.slice(0, 4)), (byYear.get(Number(d.date.slice(0, 4))) ?? 0) + d.amount);
+  // the years of a spliced chart that Yahoo no longer sends (keptAnnualDps); the year its chart starts in may miss its first payments
+  for (const { year, dps } of kept) byYear.set(year, Math.max(dps, byYear.get(year) ?? 0));
   const lastYear = Number(lastDate.slice(0, 4));
   const complete = lastYear - 1; // the current calendar year is partial
   const dps = (y: number) => (byYear.has(y) ? byYear.get(y)! : null);
@@ -1705,12 +1707,17 @@ async function publishedHistoryDays(dir: URL, prevMeta: JsonRecord | null): Prom
   return publishedDays(rows);
 }
 
+/** The published dividends of the years up to the start of a spliced chart, in today's share unit: rescaled like the kept closes, so once per split */
+export function keptAnnualDps(published: unknown, start: string, closeRatio: number): AnnualDps[] {
+  return (Array.isArray(published) ? published as AnnualDps[] : []).filter((a) => a.dps > 0 && a.year <= Number(start.slice(0, 4))).map((a) => ({ year: a.year, dps: a.dps * closeRatio }));
+}
+
 /**
  * A `max` chart that starts after the published history (Yahoo trimmed its oldest bars, N1 of the 2026-12-09 review): asked once
  * more with an explicit period1 a week before the published start; when that answer still starts late, the earlier of the two
  * answers is spliced onto the published rows (spliceHistory). Throws when neither joins: the stock keeps its published state
  */
-async function joinTruncatedChart(ticker: string, dir: URL, prevMeta: JsonRecord | null, chart: ParsedChart, publishedStart: string, period2: number, config: UpdaterConfig): Promise<{ chart: ParsedChart; dailyFrom: string | null }> {
+async function joinTruncatedChart(ticker: string, dir: URL, prevMeta: JsonRecord | null, chart: ParsedChart, publishedStart: string, period2: number, config: UpdaterConfig): Promise<{ chart: ParsedChart; dailyFrom: string | null; annualDps: AnnualDps[] }> {
   let best = chart;
   const period1 = Math.floor(Date.parse(`${publishedStart}T00:00:00Z`) / 1000) - 7 * 86_400;
   const query = new URLSearchParams({ period1: String(period1), period2: String(period2), interval: '1d', events: 'div,split', includeAdjustedClose: 'true' });
@@ -1718,7 +1725,7 @@ async function joinTruncatedChart(ticker: string, dir: URL, prevMeta: JsonRecord
     const again = parseChart(await fetchJson(`${YAHOO_CHART_URL}/${encodeURIComponent(ticker)}?${query}`, `[ chart     ] ${ticker}`, config, { 'User-Agent': BROWSER_UA }));
     if (again.days.length && !truncatedChart(again.days[0].date, publishedStart)) {
       note(`[ chart     ] ${ticker}: the max chart started ${chart.days[0].date}, the chart from period1 starts ${again.days[0].date}`);
-      return { chart: again, dailyFrom: null };
+      return { chart: again, dailyFrom: null, annualDps: [] };
     }
     if (again.days.length && again.days[0].date < best.days[0].date) best = again;
   } catch (error) { note(`[ chart     ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
@@ -1728,7 +1735,7 @@ async function joinTruncatedChart(ticker: string, dir: URL, prevMeta: JsonRecord
   if (!splice) throw new Error(`the Yahoo chart starts ${best.days[0].date}, the published history ${publishedStart} (${best.days.length} days, no ${SPLICE_MIN_COMMON} common days with one price ratio): kept as published`);
   note(`[ chart     ] ${ticker}: the Yahoo chart starts ${best.days[0].date}: ${splice.kept} published rows from ${publishedStart} kept (${splice.common} common days, close x${round(splice.closeRatio, 6)}, adj close x${round(splice.adjRatio, 6)}${splice.lost.length ? `, splits missing in the chart: ${splice.lost.map((s) => `x${round(s.divisor, 4)} until ${s.until}`).join(', ')}` : ''})`);
   const dividends = best.dividends.map((d) => ({ ...d, amount: d.amount / lostDivisor(splice.lost, d.date) }));
-  return { chart: { ...best, days: splice.days, dividends }, dailyFrom: best.days[0].date };
+  return { chart: { ...best, days: splice.days, dividends }, dailyFrom: best.days[0].date, annualDps: keptAnnualDps(prevMeta?.market?.annualDps, best.days[0].date, splice.closeRatio) };
 }
 
 /** Swing metrics of a chart; a spliced one (dailyFrom set) takes the ATH from the whole series and the daily-window keys
@@ -1833,6 +1840,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   let snapshot: Snapshot | null = null;
   let chart: ParsedChart | null = null;
   let dailyFrom: string | null = null; // a spliced chart: the first fresh daily bar (the rows before it are published month-ends)
+  let keptDps: AnnualDps[] = []; // its dividends of the years before that
   if (!config.skipYahoo) {
     try { snapshot = await fetchSummary(ticker, config); } catch (error) { note(`[ summary   ] ${ticker}: ${error instanceof Error ? error.message : String(error)}`); }
     if (snapshot && snapshot.quoteType && snapshot.quoteType !== 'EQUITY') return { skipped: `not a stock (${snapshot.quoteType})` };
@@ -1850,6 +1858,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
       const joined = await joinTruncatedChart(ticker, dir, prevMeta, chart, publishedStart, period2, config);
       chart = joined.chart;
       dailyFrom = joined.dailyFrom;
+      keptDps = joined.annualDps;
     } else if (period1 === MAX_PERIOD1 && !publishedStart && chart.firstTradeDate && truncatedChart(chart.days[0].date, chart.firstTradeDate)) {
       // nothing published to join: a `max` answer that starts more than 31 days after Yahoo's own first trade date is a truncated
       // one (M10 of the 2026-12-09 review, ACHV first published from 2026-11-11): a failed source, never a first publish
@@ -1975,7 +1984,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   if (chart) {
     const last = chart.days[chart.days.length - 1];
     const price = chart.price ?? last.close;
-    const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date, unitDays);
+    const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date, unitDays, keptDps);
     const kept = freshCap === null && keptCap !== null;
     const valuation = snapshot && !kept ? valuationMetrics(snapshot) : keptValuation(prevMarket?.valuation, chart.splits, String(prevMeta?.asOfDate ?? last.date));
     valuationAsOf = snapshot && !kept ? last.date : publishedValuationDate(prevMeta);
