@@ -2,6 +2,7 @@
 /**
  * @file Calls between modules that go against the order of the imports
  */
+import { TabInfo } from './constants';
 
 /**
  * Functions a module calls although they live in a module above it (render redraws the table, the table is drawn from the
@@ -10,6 +11,7 @@
  */
 type Late = {
   applyRestoredTab: () => void;
+  renderTabButtons: (container: any, tabs: TabInfo[], alwaysShow: boolean) => void;
   render: (keepRows?: boolean) => void;
   renderSubtitle: (text?: string) => void;
   prefetchActiveMeta: () => void;
@@ -17,7 +19,11 @@ type Late = {
   rebuildStore: () => void;
   reportEmbed: () => void;
   renderTickerPage: () => void;
+  setSectorsOpen: (open: boolean) => void;
+  setSectorsZoom: (id: string | null) => void;
   syncScreenerToggle: () => void;
+  syncSearchPlaceholder: (tab: string) => void;
+  sizeSearchPanel: (panel: any) => void;
 };
 export const late = {} as Late;
 
