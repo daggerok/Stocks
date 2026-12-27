@@ -276,6 +276,9 @@ input.ui-input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:n
 /* one focus ring: whatever is not a component of the block shows the same one, never the browser's outline */
 :where(a,button,summary,[role="button"]):focus{outline:none}
 :where(a,button,summary,[role="button"]):focus-visible{border-radius:var(--ui-r-tag);box-shadow:var(--ui-ring)}
+/* no ring is left after a click (accounts does the same): it shows only while the keys walk the page, src/core/focus/keys.ts. A control that is open or chosen keeps its own look */
+html:not([data-keys]) :is(a,button,summary,[role="button"],.ui-switch,.ui-check):focus-visible:not([aria-expanded="true"],.is-open),html:not([data-keys]) .ui-chip:has(>button:focus-visible):not(.is-open){--ui-ring:0 0 #0000;--ui-accent-ring:var(--ui-line)}
+html:not([data-keys]) :is(.is-on,.is-filtered,[aria-pressed="true"]):focus-visible,html:not([data-keys]) .ui-chip.is-on:has(>button:focus-visible){--ui-accent-ring:var(--ui-accent-line)}
 /* the two dropdown helpers are compact rectangles like the buttons beside them; a rectangle acts, a pill shows */
 .dd-actions .dd-act{flex:1 1 0;justify-content:center}
 

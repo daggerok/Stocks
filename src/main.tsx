@@ -12,6 +12,7 @@ import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
 import { groupStates, hiddenForSet, isSetActive, MenuColumn, OwnSet, ownSetsFile, parseOwnSets, READY_SETS, removeOwnSet, saveOwnSet, SET_NAME_MAX, shownColumns, toggleGroup, withoutOldDefault } from './core/columns/sets';
 import { CONTROL_TIPS } from './core/controls/tips';
+import { KEYS_ATTR, trackKeys } from './core/focus/keys';
 import { gridTip } from './core/metrics/grid-tips';
 import { columnTip, tipText } from './core/metrics/tips';
 import { focusOpener, holdTableScroll, isPhone, setupPhoneMenu } from './core/phone-menu/phone-menu';
@@ -2967,7 +2968,7 @@ function initTooltips(): void {
   });
   document.addEventListener('focusin', (event: any) => {
     const node = targetOf(event.target);
-    if (node && typeof node.matches === 'function' && node.matches(':focus-visible')) { hide(); show(node); }
+    if (node && document.documentElement.hasAttribute(KEYS_ATTR)) { hide(); show(node); } // the focus a click leaves behind shows nothing
   });
   document.addEventListener('focusout', () => { if (!byHold) hide(); });
   document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape') hide(); });
@@ -7629,6 +7630,7 @@ function bindScreenerEvents(): void {
 }
 
 function init(): void {
+  trackKeys(document);
   drawIcons();
   renameSavedIds();
   restoreRules();
