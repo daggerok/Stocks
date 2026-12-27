@@ -183,6 +183,7 @@ const lvIC = high([20, 10, 6, 4, 2.5, 1.5], 3, -3);
 const lvIC2 = high([6, 4, 3, 2, 1.5], 2, -3);
 const lvCover = low([40, 60, 75, 90, 100], 2, -3);
 const lvCoverReit = low([70, 80, 85, 100], 2, -2);
+const lvCoverProfit = low([35, 60, 75, 90, 100], 2, -3);
 const lvChow = high([4, 0, -3, -6], 2, -2);
 const lvGap = low([-5, 0, 3, 8], 2, -2);
 const lvQuick = high([1.5, 1, 0.7, 0.5], 2, -2);
@@ -342,7 +343,7 @@ const SPECS: Spec[] = [
         if ((c.bt === 'regular' || c.bt === 'midstream') && c.m.fcfPayout == null && fcf !== null && fcf <= 0) return { score: -3, value: 'negative FCF', en: 'Dividend cover: a payer with no positive free cash flow, bad (-3)', ru: 'Покрытие дивиденда: плательщик без положительного свободного потока, плохо (-3)' };
         return null;
       }
-      const lv = c.bt === 'reit' ? lvCoverReit : c.bt === 'regular' || c.bt === 'midstream' ? lvCover : low([35, 60, 75, 90, 100], 2, -3);
+      const lv = c.bt === 'reit' ? lvCoverReit : c.bt === 'regular' || c.bt === 'midstream' ? lvCover : lvCoverProfit;
       const s = step(v, lv) as number;
       const e = explain(name, v, s, lv, c.bt === 'reit' ? T('FFO payout, substitute for AFFO', 'выплата от FFO, замена AFFO') : undefined);
       return { score: s, value: v, ...e };
@@ -443,6 +444,10 @@ export const STOP_ICONS: Record<string, string> = {
 export const STOCK_DEFS: CriterionDef[] = SPECS.map((s) => ({ ...s.def, icon: CRITERION_ICONS[s.def.id] }));
 /** The nine compounder criteria in the shape of STOCK_DEFS (not part of it, so criteria.json keeps its columns) */
 export const COMPOUNDER_DEFS: CriterionDef[] = COMPOUNDER_SPECS.map((s) => ({ ...s.def, icon: CRITERION_ICONS[s.def.id] }));
+/** The ladder of each criterion that has a fixed one, by id (criterion-levels.ts puts them into words) */
+export const CRITERION_LADDERS: Record<string, Levels | undefined> = Object.fromEntries(SPECS.concat(COMPOUNDER_SPECS).map((s) => [s.def.id, s.levelsStatic]));
+/** The ladders a criterion picks by the business type */
+export const LADDERS = { cover: lvCover, coverReit: lvCoverReit, coverProfit: lvCoverProfit, debt: lvDE, debtHeavy: lvDE2, netDebt: lvND, netDebtHeavy: lvND2, interest: lvIC, interestHeavy: lvIC2 };
 /** The lowest and highest integer a criterion can give: from its fixed levels, -3..+3 when the levels depend on the row */
 const rangesOf = (specs: Spec[]): Record<string, [number, number]> => Object.fromEntries(specs.map((s) => {
   const l = s.levelsStatic;
