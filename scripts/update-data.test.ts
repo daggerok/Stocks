@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  MOVED_STOCKS, REMOVED_STOCKS,
+  MOVED_STOCKS, REMOVED_STOCKS, MAX_PERIOD1,
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
   isOperatingTicker, normalizeTicker, parseChart, periodEve, parseRange, parseRanges, parseRetryAfter, parseSecTickers, parseSummary, parseYahooAnnual, priceReturns, readConfig, resolveControls,
   indexDocument, parseWatchlist, range52wPosition, pruneCompanies, publishableCompanies, publishedSite, publishPushArgs, publishRefusal, codeIsOlder, resolveWatchlist, restoreFeed, run, takeHeld, writeSignalsIssue, runtimeControls, sampleHistory, useApiRoot, useRetryBackoff, useWatchlistDir, valuationMetrics, withMetricKeys, type ChartDay, type Snapshot,
@@ -567,7 +567,7 @@ describe('pipeline', () => {
 
   // one series (close 50 + 0.05 i at candle i, every 3 days from 2020-01-02); a trimmed answer drops its first `skip` candles
   const chartPayload = (url = '') => {
-    const skip = retrySkip !== null && !/[?&]period1=0&/.test(url) ? retrySkip : chartSkip;
+    const skip = retrySkip !== null && !/[?&]period1=-/.test(url) ? retrySkip : chartSkip;
     const start = Date.parse('2020-01-02T00:00:00Z') / 1000;
     const timestamp = Array.from({ length: chartLength - skip }, (_, i) => start + (i + skip) * 86_400 * 3);
     const old = (i: number) => i + skip < oldUnitUntil;
@@ -1222,7 +1222,7 @@ describe('pipeline', () => {
     chartUrls.length = 0;
     const spliced = await run(controls({ TICKERS: 'AAA' }));
     expect(spliced).toMatchObject({ updated: 1, failed: 0, spliced: ['AAA'], health: { red: false } });
-    expect(chartUrls.filter((u) => u.includes('/AAA?')).map((u) => /period1=(\d+)/.exec(u)?.[1])).toEqual(['0', String(Date.parse(`${published[0].Date}T00:00:00Z`) / 1000 - 7 * 86_400)]);
+    expect(chartUrls.filter((u) => u.includes('/AAA?')).map((u) => /period1=(-?\d+)/.exec(u)?.[1])).toEqual([String(MAX_PERIOD1), String(Date.parse(`${published[0].Date}T00:00:00Z`) / 1000 - 7 * 86_400)]);
     expect(published[0].Date).toBe('2020-01-29'); // the last candle of January 2020
     const rows = await history();
     expect(rows[0]).toEqual(published[0]); // the published rows before the fresh start are kept as they were (ratio 1)
@@ -1579,7 +1579,7 @@ describe('network', () => {
       return { p1: Number(url.searchParams.get('period1')), p2: Number(url.searchParams.get('period2')) };
     };
     const max = await periods('max');
-    expect(max.p1).toBe(0);
+    expect(max.p1).toBe(MAX_PERIOD1); // KO and IBM have closes since 1962, 0 is 1970-01-01
     const five = await periods('5y');
     expect(five.p1).toBeGreaterThan(0);
     expect(five.p2 - five.p1).toBeGreaterThan(4.9 * 365 * 86400);

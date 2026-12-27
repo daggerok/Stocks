@@ -143,6 +143,7 @@ bun run build                             # the production site into dist/
 - Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe only; NYSE Arca stocks, ETFs and funds are not covered
 - A stock that moves to another venue (OTC, TXSE) leaves the feed in the next full run: by the exchange in the SEC table, also when its company is there only under OTC tickers, or in its Yahoo chart
 - `REMOVED_STOCKS` in `scripts/update-data.ts` lists the stocks that a source still shows on an exchange although they moved to OTC, were merged, liquidated or delisted, each with its proof; `MOVED_STOCKS` lists the old tickers and the new ones that replace them
+- Yahoo's price history starts in 1962 for the oldest stocks, such as KO and IBM
 - Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM), foreign issuers from 20-F and 40-F in USD; Yahoo fills gaps
 - Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
 - Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain, CC0, CC BY and CC BY-SA files only; about a fifth of all tickers and most large companies have one. Files, their sources and the credits: `api/stocks/logos/index.json`, `attribution.json` and `credits.html`
@@ -308,6 +309,7 @@ bun run build                             # сборка сайта в dist/
 - Список акций: таблица тикеров SEC, только Nasdaq, NYSE и Cboe; акции NYSE Arca, ETF и фонды не входят
 - Акция, перешедшая на другую площадку (OTC, TXSE), исчезает из данных при следующем полном запуске: по бирже в таблице SEC, в том числе когда компания есть там только под тикерами OTC, или в графике Yahoo
 - `REMOVED_STOCKS` в `scripts/update-data.ts` перечисляет акции, которые источник все еще показывает на бирже, хотя они ушли на OTC, поглощены, ликвидированы или сняты с биржи, у каждой есть доказательство; `MOVED_STOCKS` перечисляет старые тикеры и новые, которые их заменяют
+- История цен Yahoo у самых старых акций, например KO и IBM, начинается с 1962 года
 - Фундаментальные данные: SEC EDGAR XBRL companyfacts (10 финансовых лет, 40 кварталов, TTM), иностранные эмитенты из 20-F и 40-F в USD; пробелы заполняет Yahoo
 - Цены, дивиденды, доходности, капитализация, сектор и прогнозы: Yahoo Finance
 - Логотипы: Wikidata (логотип, малый логотип или иконка) -> миниатюры Wikimedia Commons шириной 120 px, только файлы public domain, CC0, CC BY и CC BY-SA; логотип есть примерно у пятой части тикеров и у большинства крупных компаний. Файлы, их источники и авторы: `api/stocks/logos/index.json`, `attribution.json` и `credits.html`

@@ -1638,9 +1638,11 @@ export async function withOwnCapex(facts: JsonRecord, sec: SecFundamentals | nul
   return { ...done, own: own.closed.length || Object.keys(own.reports).length ? own : null };
 }
 
+/** period1 of the whole history: before 1970 it is negative (KO and IBM trade in Yahoo's data since 1962-01-02); 0 would start them in 1970 */
+export const MAX_PERIOD1 = -2_000_000_000; // 1906
 function historyPeriods(range: string): { period1: number; period2: number } {
   const period2 = Math.floor(Date.now() / 1000) + DAY_MS / 1000;
-  if (range === 'max') return { period1: 0, period2 };
+  if (range === 'max') return { period1: MAX_PERIOD1, period2 };
   return { period1: Math.floor((Date.now() - Number(range.slice(0, -1)) * YEAR_MS) / 1000), period2 };
 }
 
@@ -1826,12 +1828,12 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     // stock's full answer starts at its listing. A chart that starts more than a month after the published history (whose
     // first row is a month-end) is first asked again from the published start, then spliced onto the published rows
     // (owner answer Q32 a); a chart that still does not join them is a failed source: the stock keeps its published state.
-    const publishedStart = period1 === 0 ? await publishedHistoryStart(dir, prevMeta) : null;
+    const publishedStart = period1 === MAX_PERIOD1 ? await publishedHistoryStart(dir, prevMeta) : null;
     if (publishedStart && truncatedChart(chart.days[0].date, publishedStart)) {
       const joined = await joinTruncatedChart(ticker, dir, prevMeta, chart, publishedStart, period2, config);
       chart = joined.chart;
       dailyFrom = joined.dailyFrom;
-    } else if (period1 === 0 && !publishedStart && chart.firstTradeDate && truncatedChart(chart.days[0].date, chart.firstTradeDate)) {
+    } else if (period1 === MAX_PERIOD1 && !publishedStart && chart.firstTradeDate && truncatedChart(chart.days[0].date, chart.firstTradeDate)) {
       // nothing published to join: a `max` answer that starts more than 31 days after Yahoo's own first trade date is a truncated
       // one (M10 of the 2026-12-09 review, ACHV first published from 2026-11-11): a failed source, never a first publish
       throw new Error(`the Yahoo max chart starts ${chart.days[0].date}, more than 31 days after its first trade date ${chart.firstTradeDate}: a truncated answer, not published`);
