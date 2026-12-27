@@ -39,7 +39,7 @@ export const READY_SETS: Array<{ id: string; name: string; shown: string[] }> = 
   { id: 'valuation', name: 'Valuation', shown: [...COMMON, 'pe', 'forwardPe', 'peg', 'ps', 'pFcf', 'evEbitda', 'pb', 'fcfYield', 'shareholderYield', 'pePct5y', 'pFcfPct5y', 'peVsMedian10y'] },
   { id: 'growth', name: 'Growth', shown: [...COMMON, 'revenueGrowth', 'revenueGrowth3y', 'revenueGrowth5y', 'epsGrowth', 'epsGrowth3y', 'epsGrowth5y', 'fcfGrowth3y', 'fcfGrowth5y', 'epsGrowthNextYearEst', 'epsGrowth5yEst'] },
   { id: 'quality', name: 'Quality', shown: [...COMMON, 'roic', 'roe', 'roce', 'grossMargin', 'operatingMargin', 'netMargin', 'fcfMargin', 'fcfToNi', 'roicMin10y', 'sharesChange5y', 'debtToEquity', 'netDebtToEbitda', 'interestCoverage', 'piotroskiF'] },
-  { id: 'dividends', name: 'Dividends', shown: [...COMMON, 'dividendYield', 'dividendRate', 'payoutRatio', 'fcfPayout', 'dividendGrowth', 'dividendGrowth3y', 'dividendGrowth5y', 'dividendStreak', 'dividendCut5y', 'yieldVsAvg5y', 'payFrequency', 'cDivCover', 'chowder5y'] },
+  { id: 'dividends', name: 'Dividends', shown: [...COMMON, 'dividendYield', 'dividendRate', 'oneOffDividends12M', 'payoutRatio', 'fcfPayout', 'dividendGrowth', 'dividendGrowth3y', 'dividendGrowth5y', 'dividendStreak', 'dividendCut5y', 'yieldVsAvg5y', 'payFrequency', 'cDivCover', 'chowder5y'] },
   { id: 'swings', name: 'Swings', shown: [...COMMON, 'range52w', 'pctFrom52wHigh', 'pctFromAth', 'athPrice', 'low60d', 'high60d', 'sigmaFromMean60d', 'volatility1y', 'beta', 'perf1w', 'perf1m', 'perf1q'] },
   { id: 'scores', name: 'Scores', shown: [...COMMON, 'archetype', 'status', 'statusScore', 'scoreCheap', 'scoreQuality', 'scoreSafety', 'scoreDividend', 'scoreEntry', 'why', 'flags', 'flagCount', 'buyStops', 'redFlagCount'] },
 ];

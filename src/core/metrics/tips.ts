@@ -52,6 +52,7 @@ const LINES: Record<string, Line> = {
   pb: ['2 means $2 for $1 of the company\'s own property', '2 - $2 за $1 собственного имущества компании'],
   dividendYield: ['3 means $3 a year on every $100 invested', '3 - $3 в год на каждые вложенные $100', 'Higher is more income, from 2% is good, but above 6% check why the price fell', 'Выше - больше дохода, от 2% хорошо, но выше 6% проверьте, почему упала цена'],
   dividendRate: ['$2 means 100 shares bring $200 a year', '$2 - 100 акций приносят $200 в год', 'Compare it with the price: that is the yield', 'Сравните с ценой: это и есть доходность'],
+  oneOffDividends12M: ['$30 means one extra payment of $30 a share in the last year', '$30 - одна дополнительная выплата $30 на акцию за последний год', 'Do not count on it again: the yield leaves it out', 'Не рассчитывайте на неё снова: в доходность она не входит'],
   payoutRatio: ['40 means 40 cents of each dollar of profit go to shareholders', '40 - из каждого доллара прибыли 40 центов уходят акционерам'],
   fcfPayout: ['60 means 60 cents of each dollar of free cash go to dividends', '60 - из каждого доллара свободных денег 60 центов уходят на дивиденды'],
   currentRatio: ['1.5 means $1.50 at hand for every $1 to pay within a year', '1.5 - $1,50 под рукой на каждый $1 к оплате за год'],

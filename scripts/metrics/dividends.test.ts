@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { type AnnualDps, DIVIDEND_FREQUENCY_KEYS, dividendHistory, dividendIrregular, forwardDividend, payFrequency, regularDividends } from './dividends';
+import { type AnnualDps, DIVIDEND_FREQUENCY_KEYS, dividendHistory, dividendIrregular, forwardDividend, payFrequency, regularDividends, splitOneOffs } from './dividends';
 
 /** Calendar-year sums from a list starting at `from`, newest first like market.annualDps; the current partial year 2026 is added */
 const years = (from: number, values: number[], partial = 0.5): AnnualDps[] =>
@@ -200,5 +200,37 @@ describe('forward dividend (Q34 a: the last N regular payments)', () => {
     expect(fwd([['2025-03-15', 0.5], ['2025-06-15', 0.5], ['2025-09-15', 0.5], ['2025-12-15', 0.5], ['2026-03-15', 0.5]])).toEqual([1, 2, 'semiannual']);
     expect(fwd([['2024-06-15', 0.5]])).toEqual([0, null, null]);
     expect(fwd([])).toEqual([0, null, null]);
+  });
+});
+
+describe('one-off dividends', () => {
+  const DAY = '2026-12-24';
+  const pays = (list: Array<[string, number]>) => list.map(([date, amount]) => ({ date, amount }));
+  const flat = (close: number) => [{ date: '2020-01-02', close }];
+  const sums = (list: Array<[string, number]>, close: number | null) => {
+    const r = splitOneOffs(pays(list), close === null ? [] : flat(close), DAY, '2010-01-04');
+    return [r.regular.length, r.payouts.length, Math.round(r.oneOffs.reduce((s, e) => s + e.amount, 0) * 100) / 100];
+  };
+
+  test('a special beside regular payments, and the part above the usual amount when it stands in place of one', () => {
+    const q = (y: number, amount: number): Array<[string, number]> => [[`${y}-01-30`, amount], [`${y}-04-30`, amount], [`${y}-07-30`, amount], [`${y}-10-30`, amount]];
+    expect(sums([...q(2025, 1.3), ...q(2026, 1.47), ['2026-11-24', 30]], 1000)).toEqual([8, 0, 30]); // COST
+    const cme: Array<[string, number]> = [['2025-03-07', 1.25], ['2025-06-09', 1.25], ['2025-09-09', 1.25], ['2025-12-12', 1.25], ['2026-03-10', 7.45], ['2026-06-09', 1.3], ['2026-09-09', 1.3], ['2026-12-11', 1.3]];
+    expect(sums(cme, 300)).toEqual([8, 0, 6.2]);
+    // BKE: a large payment every January is no one-off
+    expect(sums([['2024-10-15', 0.35], ['2025-01-15', 2.85], ...q(2025, 0.35).slice(1), ['2026-01-15', 3.35], ...q(2026, 0.35).slice(1)], 40)[2]).toBe(0);
+  });
+
+  test('a payout of capital by a payer without regular dividends, only with the closes', () => {
+    expect(sums([['2026-03-26', 3.65]], 14)).toEqual([0, 1, 3.65]); // TASK
+    expect(sums([['2026-03-26', 3.65]], null)).toEqual([1, 0, 0]);
+    expect(sums([['2025-08-18', 3.1], ['2025-12-04', 4.1], ['2026-01-02', 5.1], ['2026-02-18', 6.75], ['2026-03-30', 3.3], ['2026-11-16', 1.5]], 14)).toEqual([0, 6, 23.85]); // NLOP
+    expect(sums([['2026-05-04', 0.3]], 14)).toEqual([1, 0, 0]); // the first dividend of a normal size
+  });
+
+  test('a large dividend paid once a year is regular, a steady payer whose price fell too; above the price it is not shown', () => {
+    expect(sums([['2025-12-08', 0.92], ['2026-11-23', 1.95]], 14)).toEqual([2, 0, 0]); // CHA
+    expect(sums([['2025-03-10', 0.5], ['2025-05-19', 0.5], ['2025-08-18', 0.5], ['2025-11-17', 0.5], ['2026-03-09', 0.5], ['2026-05-18', 0.5], ['2026-08-17', 0.5], ['2026-11-16', 0.5]], 6)).toEqual([8, 0, 0]); // IEP
+    expect(sums([['2026-11-23', 13.9]], 7)).toEqual([0, 1, 0]);
   });
 });

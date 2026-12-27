@@ -305,3 +305,55 @@ export function forwardDividend(events: readonly DividendEvent[], lastDay: strin
   const recent = regular.filter((e) => e.date > from); // no upper bound, like the 365.25-day window before
   return withYearly(recent.reduce((sum, e) => sum + e.amount, 0), recent);
 }
+
+export const ONE_OFF_DIVIDEND_KEYS = ['oneOffDividends12M'];
+/** One payment of at least this share of the price before it is a payout of capital, not a dividend rate (TASK 3.65 at about 14) */
+export const PAYOUT_SHARE = 0.1;
+/** Two such payments closer than this are no yearly dividend (NLOP sells its houses and pays the money out every few months) */
+const PAYOUT_YEAR_DAYS = 365.25 - SEASON_DAYS;
+
+/**
+ * The dividends without the one-off ones, and those apart (owner 2026-12-26: a yield without one-off payouts, they are shown on their
+ * own). Yahoo has no payout type like Fidelity's Special, so the amounts tell:
+ * - a special of splitDividends that is not paid every year; when it stands in place of a regular payment (CME 7.45 in March), only
+ *   the part above the usual amount is one-off, as forwardDividend counts it
+ * - `payouts`: with fewer than SPECIAL_MIN_BASE regular payments before it nothing is known to be usual; then a payment of
+ *   PAYOUT_SHARE of the close before its ex-date or more is a payout of capital, unless the payer pays such an amount once a year
+ *   (a payment about a year before or after it, at least a third as large, and no other large one closer). Needs the closes in
+ *   today's share unit, none without them
+ * regular: every payment less its one-off part, by date. oneOffs: the parts; a payment above the price of the share before it is
+ * not among them, it is an amount restated for later reverse splits (GMEX 8618.4 at 0.47)
+ */
+export function splitOneOffs(events: readonly DividendEvent[], days: ReadonlyArray<{ date: string; close: number }>, asOf: string, firstDay: string | null): { regular: DividendEvent[]; payouts: DividendEvent[]; oneOffs: DividendEvent[] } {
+  const list = events.filter((e) => e && typeof e.date === 'string' && Number.isFinite(e.amount) && e.amount > 0).slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const closeBefore = (date: string): number | null => {
+    let low = 0, high = days.length; // the first day on or after the date
+    while (low < high) { const mid = (low + high) >> 1; if (days[mid].date < date) low = mid + 1; else high = mid; }
+    return low > 0 ? days[low - 1].close : null;
+  };
+  const large = days.length ? list.filter((e) => { const close = closeBefore(e.date); return close !== null && close > 0 && e.amount >= PAYOUT_SHARE * close; }) : [];
+  const payouts: DividendEvent[] = [];
+  const known: DividendEvent[] = [];
+  list.forEach((event) => {
+    if (known.length < SPECIAL_MIN_BASE && large.indexOf(event) >= 0) {
+      const apart = (e: DividendEvent): number => Math.abs(dayMs(e.date) - dayMs(event.date)) / DAY;
+      const yearly = list.some((e) => Math.abs(apart(e) - 365.25) <= SEASON_DAYS && e.amount * SPECIAL_FACTOR >= event.amount)
+        && !large.some((e) => e !== event && apart(e) < PAYOUT_YEAR_DAYS);
+      if (!yearly) { payouts.push({ date: event.date, amount: event.amount }); return; }
+    }
+    known.push(event);
+  });
+  const split = splitDividends(known);
+  const n = PAYMENTS_BY_FREQUENCY[payFrequency(known, heldAsOf(known, asOf, firstDay), firstDay).payFrequency ?? ''] ?? 0;
+  const period = n ? (365.25 / n) * DAY : 0;
+  const part: Record<string, number> = {};
+  split.specials.filter((e) => !e.yearly).forEach((e) => {
+    const inPlace = n > 0 && !split.regular.some((r) => Math.abs(dayMs(r.date) - dayMs(e.date)) <= period / 2);
+    part[e.date] = inPlace ? e.amount - e.usual : e.amount;
+  });
+  return {
+    regular: known.map((e) => ({ date: e.date, amount: e.amount - (part[e.date] ?? 0) })).filter((e) => e.amount > 0),
+    payouts,
+    oneOffs: payouts.concat(Object.keys(part).map((date) => ({ date, amount: part[date] }))).filter((e) => e.amount <= (closeBefore(e.date) ?? Infinity)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+  };
+}

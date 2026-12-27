@@ -481,6 +481,10 @@ describe('metrics', () => {
     expect([beta(-162238.88), beta(-162238.88, 1.4), beta(15.82), beta(-3.1)]).toEqual([null, 1.4, 15.82, -3.1]); // ELOX, NAKA
     // GMEX: one payment restated for six reverse splits; a large but possible yield stays (IEP)
     expect(dividendMetrics([{ date: '2025-12-30', amount: 8618.4 }], 0.465, '2026-12-24').metrics).toMatchObject({ dividendYield: null, dividendRate: null });
+    // with the closes a lone payout of capital is no yield at all: 0, and it is shown on its own (TASK)
+    const lone = (days: Array<{ date: string; close: number }>) => dividendMetrics([{ date: '2026-03-26', amount: 3.65 }], 9.9, '2026-12-24', '2021-06-11', days).metrics;
+    expect(lone([])).toMatchObject({ dividendYield: 36.87, dividendRate: 3.65, oneOffDividends12M: null, payFrequency: 'annual' });
+    expect(lone([{ date: '2026-03-25', close: 14 }])).toMatchObject({ dividendYield: 0, dividendRate: null, oneOffDividends12M: 3.65, payFrequency: null });
     const iep = ['2026-03-09', '2026-05-18', '2026-08-17', '2026-11-16'].map((date) => ({ date, amount: 0.5 }));
     expect(dividendMetrics(iep, 2.6, '2026-12-24').metrics).toMatchObject({ dividendYield: 76.92, dividendRate: 2 });
     const day = (date: string, close: number, adjClose = close): ChartDay => ({ date, close, adjClose, volume: 1 });
