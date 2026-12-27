@@ -1712,6 +1712,36 @@ const SCORE_INPUTS: MetricDef[] = [
     },
   }),
   def({
+    id: 'dividendCut5y', appliesTo: ['stock'], name: { en: 'Dividend cut in 5 years', ru: 'Сокращение дивиденда за 5 лет' }, formula: 'dividendCutYearsAgo <= 5; false only when dividendYearsKnown >= 5',
+    unit: 'flag', basis: 'calendar-year', source: 'yahoo-chart', direction: 'neutral',
+    nullWhen: { en: 'no cut was found, but the dividend history is shorter than the 5 years to judge, or nothing was paid lately', ru: 'сокращение не найдено, но история дивидендов короче 5 лет, которые надо проверить, или в последнее время выплат не было' },
+    short: { en: 'Did the company cut its dividend in 5 years', ru: 'Сокращала ли компания дивиденд за 5 лет' },
+    guide: {
+      en: 'The same cut rule as the 10 year flag (a year more than 10% below its base year that did not come back the next year, or a stopped dividend), over the last 5 complete calendar years. A company that has paid for 3 years without a cut has no data here, not "no cut": 5 years cannot be judged yet. The buy criterion, the stop and Balanced compounder read it',
+      ru: 'То же правило сокращения, что у флага за 10 лет (год больше чем на 10% ниже базового, и следующий не вернулся, либо выплаты прекратились), но за последние 5 полных календарных лет. У компании, которая платит 3 года без сокращений, здесь «нет данных», а не «не сокращала»: 5 лет проверить ещё нельзя. По нему работают критерий покупки, стоп и «Сбалансированный компаундер»',
+    },
+  }),
+  def({
+    id: 'dividendCutYearsAgo', appliesTo: ['stock'], name: { en: 'Years since the last dividend cut', ru: 'Лет с последнего сокращения дивиденда' }, formula: 'last complete calendar year - year of the latest cut + 1',
+    unit: 'count', basis: 'calendar-year', source: 'yahoo-chart', direction: 'higher-is-better',
+    nullWhen: { en: 'no cut in the known dividend history (up to 30 years)', ru: 'в известной истории дивидендов (до 30 лет) сокращений нет' },
+    short: { en: 'How many complete years back the latest cut is', ru: 'Сколько полных лет назад было последнее сокращение' },
+    guide: {
+      en: '1 means the last complete calendar year paid less than its base year, 5 means the cut was five complete years back. Together with the years of known history it answers any window you choose in Settings, for example a dividend cut in 7 years',
+      ru: '1 - последний полный календарный год заплатил меньше базового, 5 - сокращение было пять полных лет назад. Вместе с числом известных лет отвечает на любое окно из настроек, например сокращение за 7 лет',
+    },
+  }),
+  def({
+    id: 'dividendYearsKnown', appliesTo: ['stock'], name: { en: 'Years of dividend history', ru: 'Лет истории дивидендов' }, formula: 'last complete calendar year - first year with a dividend, up to 29',
+    unit: 'count', basis: 'calendar-year', source: 'yahoo-chart', direction: 'neutral',
+    nullWhen: { en: 'no dividend in the last two complete calendar years', ru: 'нет дивидендов за последние два полных календарных года' },
+    short: { en: 'How many years of dividends can be compared with the year before', ru: 'Сколько лет дивидендов можно сравнить с предыдущим годом' },
+    guide: {
+      en: 'The number of complete calendar years that have an earlier year to compare with. When it is shorter than the window of the dividend cut and no cut was found, the answer is "no data"',
+      ru: 'Число полных календарных лет, у которых есть предыдущий год для сравнения. Если оно меньше окна сокращения дивиденда и сокращений не найдено, ответ - «нет данных»',
+    },
+  }),
+  def({
     id: 'dividendIrregular', name: { en: 'Irregular dividend', ru: 'Нерегулярный дивиденд' }, formula: 'true when, among the current calendar year and the 5 complete years before it, a year without any payment lies between two years with payments (market.annualDps)',
     unit: 'flag', basis: 'calendar-year', source: 'yahoo-chart', direction: 'neutral',
     nullWhen: { en: 'no dividend in the current calendar year and the 5 before it', ru: 'нет дивидендов в текущем календарном году и 5 годах до него' },
@@ -2186,9 +2216,9 @@ const BUY_OTHER: MetricDef[] = [
     guide: { en: 'True when the yield is 6% or more and either the price fell 20% over a year or the yield is 1.3 times its own 5-year average: the yield is high because the price fell, a classic dividend trap. It is also a hard stop', ru: 'True, когда доходность от 6% и цена упала на 20% за год либо доходность в 1,3 раза выше своей средней за 5 лет: доходность высока из-за упавшей цены, классическая ловушка. Это также жёсткий стоп' },
   }),
   buy({
-    id: 'balancedCompounder10Y', name: { en: 'Buy: balanced compounder 10Y', ru: 'Покупка: сбалансированный компаундер 10 лет' }, formula: 'dividendYield 2..2.5, fcfVolatility5y <= 35, no cut in 10 years, cDivCover >= 0',
+    id: 'balancedCompounder5Y', name: { en: 'Buy: balanced compounder 5 years', ru: 'Покупка: сбалансированный компаундер 5 лет' }, formula: 'dividendYield 1.8..3, fcfVolatility5y <= 35, cNoCut5Y = 1, cDivCover >= 0',
     unit: 'flag', basis: 'snapshot', source: 'computed', direction: 'neutral', short: { en: 'Moderate yield, steady cash flow, covered dividend', ru: 'Умеренная доходность, ровный поток, покрытый дивиденд' },
-    guide: { en: 'True for a payer with a yield of 2 to 2.5%, a steady free cash flow (volatility 35 or less), no dividend cut in 10 years and a dividend covered by cash flow', ru: 'True для плательщика с доходностью от 2 до 2,5%, ровным свободным потоком (волатильность до 35), без снижения дивиденда за 10 лет и с дивидендом, покрытым потоком' },
+    guide: { en: 'True for a payer with a yield of 1.8 to 3%, a steady free cash flow (volatility 35 or less), a dividend covered by cash flow and no dividend cut in 5 years. A shorter dividend history does not pass. Every number is a default you can change in Settings, block Balanced compounder', ru: 'True для плательщика с доходностью от 1,8 до 3%, ровным свободным потоком (волатильность до 35), с дивидендом, покрытым потоком, и без снижения дивиденда за 5 лет. Более короткая история дивидендов не проходит. Каждое число - значение по умолчанию, его можно сменить в настройках, блок «Сбалансированный компаундер»' },
   }),
   buy({
     id: 'capitalAccelerator10Y', name: { en: 'Buy: capital accelerator 10Y', ru: 'Покупка: ускоритель капитала 10 лет' }, formula: 'dividendYield 0.7..1.25, dividendGrowth5y >= 10, no cut in 10 years',
@@ -2201,9 +2231,9 @@ const BUY_OTHER: MetricDef[] = [
     guide: { en: 'A proxy, not a market structure fact: gross margin of 50% or more, ROIC of 15% or more and a gross margin that is not falling. It is shown next to the owner-tagged moat and never scored', ru: 'Прокси, а не факт о структуре рынка: валовая маржа от 50%, ROIC от 15% и валовая маржа не падает. Показывается рядом с рвом по меткам владельца и не оценивается' },
   }),
   buy({
-    id: 'buyRank', name: { en: 'Buy: rank', ru: 'Покупка: ранг' }, formula: 'sum of the seven group sums, an empty group counts 0',
+    id: 'buyRank', name: { en: 'Buy: rank', ru: 'Покупка: ранг' }, formula: 'sum of the seven group sums, each times its weight from Settings (1 by default); an empty group counts 0',
     unit: 'count', basis: 'snapshot', source: 'computed', direction: 'higher-is-better', short: { en: 'Sum of all group sums, for sorting only (hidden by default)', ru: 'Сумма всех сумм групп, только для сортировки (по умолчанию скрыта)' },
-    guide: { en: 'The sum of the seven group sums (valuation, entry, quality, growth, dividends, safety, moat). The owner decided against an overall total score: this column is hidden by default and no preset, filter or stop uses it. Ties are broken by the 52-week range, lowest first. A stopped ticker is never in the worth-buying list whatever its rank', ru: 'Сумма семи сумм групп (оценка, вход, качество, рост, дивиденды, надёжность, ров). Владелец решил обойтись без общей оценки: колонка по умолчанию скрыта, ни один пресет, фильтр и стоп её не используют. Равные разводятся по годовому диапазону, ниже - раньше. Тикер со стопом не попадает в список «стоит покупать», каков бы ни был ранг' },
+    guide: { en: 'The sum of the seven group sums (valuation, entry, quality, growth, dividends, safety, moat), each times its weight from Settings (1 by default). The owner decided against an overall total score: this column is hidden by default and no preset, filter or stop uses it. Ties are broken by the 52-week range, lowest first. A stopped ticker is never in the worth-buying list whatever its rank', ru: 'Сумма семи сумм групп (оценка, вход, качество, рост, дивиденды, надёжность, ров), каждая умножена на свой вес из настроек (по умолчанию 1). Владелец решил обойтись без общей оценки: колонка по умолчанию скрыта, ни один пресет, фильтр и стоп её не используют. Равные разводятся по годовому диапазону, ниже - раньше. Тикер со стопом не попадает в список «стоит покупать», каков бы ни был ранг' },
   }),
   buy({
     id: 'redFlagCount', name: { en: 'Buy: red flag count', ru: 'Покупка: число красных флагов' }, formula: 'number of criteria with an integer of -1 or lower; not applicable and no data are not counted',

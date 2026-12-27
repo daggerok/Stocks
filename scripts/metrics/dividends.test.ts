@@ -9,30 +9,35 @@ const years = (from: number, values: number[], partial = 0.5): AnnualDps[] =>
 describe('dividend streak and cut', () => {
   test('a steady raiser: the streak counts the yearly increases, no cut', () => {
     // 2016..2025, rising every year: 9 increases (2017..2025 over the year before)
-    expect(dividendHistory(years(2016, [1, 1.05, 1.1, 1.16, 1.22, 1.28, 1.35, 1.42, 1.5, 1.58]), '2026-11-07')).toEqual({ dividendStreak: 9, dividendCut10y: false });
+    expect(dividendHistory(years(2016, [1, 1.05, 1.1, 1.16, 1.22, 1.28, 1.35, 1.42, 1.5, 1.58]), '2026-11-07')).toEqual({ dividendStreak: 9, dividendCut10y: false, dividendCut5y: false, dividendCutYearsAgo: null, dividendYearsKnown: 9 });
     // a flat year ends the streak: 2023 = 2022
     expect(dividendHistory(years(2016, [1, 1.05, 1.1, 1.16, 1.22, 1.28, 1.35, 1.35, 1.5, 1.58]), '2026-11-07').dividendStreak).toBe(2);
   });
 
   test('a real cut fires, a small dip and a suspension behave as written', () => {
-    expect(dividendHistory(years(2016, [1, 1.05, 1.1, 0.6, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85]), '2026-11-07')).toEqual({ dividendStreak: 5, dividendCut10y: true });
+    expect(dividendHistory(years(2016, [1, 1.05, 1.1, 0.6, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85]), '2026-11-07')).toEqual({ dividendStreak: 5, dividendCut10y: true, dividendCut5y: false, dividendCutYearsAgo: 7, dividendYearsKnown: 9 });
     // a 5% dip (currency of an ADR) is not a cut
     expect(dividendHistory(years(2016, [1, 1, 1, 0.95, 1, 1, 1, 1, 1, 1]), '2026-11-07').dividendCut10y).toBe(false);
     // payments stopped in 2024: a cut, and no streak for a non-payer in the last complete year
-    expect(dividendHistory(years(2016, [1, 1, 1, 1, 1, 1, 1, 1, 0, 0], 0), '2026-11-07')).toEqual({ dividendStreak: null, dividendCut10y: true });
+    expect(dividendHistory(years(2016, [1, 1, 1, 1, 1, 1, 1, 1, 0, 0], 0), '2026-11-07')).toEqual({ dividendStreak: null, dividendCut10y: true, dividendCut5y: true, dividendCutYearsAgo: 2, dividendYearsKnown: null });
   });
 
   test('special dividends and shifted payments do not count as cuts', () => {
     // a special dividend in 2020: 2021 goes back to the regular level, compared with 2019 it is an increase
-    expect(dividendHistory(years(2016, [1, 1.05, 1.1, 1.15, 3, 1.2, 1.25, 1.3, 1.35, 1.4]), '2026-11-07')).toEqual({ dividendStreak: 9, dividendCut10y: false });
+    expect(dividendHistory(years(2016, [1, 1.05, 1.1, 1.15, 3, 1.2, 1.25, 1.3, 1.35, 1.4]), '2026-11-07')).toEqual({ dividendStreak: 9, dividendCut10y: false, dividendCut5y: false, dividendCutYearsAgo: null, dividendYearsKnown: 9 });
     // one December payment slipped into January: 2021 is short (3 of 4), 2022 long (5 of 4), not a cut
     expect(dividendHistory(years(2016, [1, 1, 1, 1, 1, 0.75, 1.25, 1, 1, 1]), '2026-11-07').dividendCut10y).toBe(false);
   });
 
   test('empty for a stock that never paid, unknown years before the first payment stop the streak', () => {
-    expect(dividendHistory([], '2026-11-07')).toEqual({ dividendStreak: null, dividendCut10y: null });
-    expect(dividendHistory([{ year: 2026, dps: 0.2 }], '2026-11-07')).toEqual({ dividendStreak: null, dividendCut10y: null }); // the partial year alone
-    expect(dividendHistory(years(2023, [0.5, 0.6, 0.7]), '2026-11-07')).toEqual({ dividendStreak: 2, dividendCut10y: false });
+    expect(dividendHistory([], '2026-11-07')).toEqual({ dividendStreak: null, dividendCut10y: null, dividendCut5y: null, dividendCutYearsAgo: null, dividendYearsKnown: null });
+    expect(dividendHistory([{ year: 2026, dps: 0.2 }], '2026-11-07')).toEqual({ dividendStreak: null, dividendCut10y: null, dividendCut5y: null, dividendCutYearsAgo: null, dividendYearsKnown: null }); // the partial year alone
+    // 3 years of payments: 5 years cannot be judged, so no data and never "no cut"; a cut inside them is still a cut
+    expect(dividendHistory(years(2023, [0.5, 0.6, 0.7]), '2026-11-07')).toEqual({ dividendStreak: 2, dividendCut10y: false, dividendCut5y: null, dividendCutYearsAgo: null, dividendYearsKnown: 2 });
+    expect(dividendHistory(years(2022, [1, 0.5, 0.5, 0.5]), '2026-11-07')).toMatchObject({ dividendCut5y: true, dividendCutYearsAgo: 3 });
+    // exactly 5 comparable years are enough, 4 are not
+    expect(dividendHistory(years(2020, [1, 1, 1, 1, 1, 1]), '2026-11-07').dividendCut5y).toBe(false);
+    expect(dividendHistory(years(2021, [1, 1, 1, 1, 1]), '2026-11-07').dividendCut5y).toBeNull();
   });
 });
 

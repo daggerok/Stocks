@@ -82,6 +82,8 @@ export type ScreenerUiHost = {
   /** moves whenever the rows change (part of the cache signatures) */
   rowsVersion: () => number;
   rowCount: () => number;
+  /** a base preset under the user's own rules (the same object when none applies); call `rulesChanged` when they change */
+  presetRules?: (preset: Preset) => Preset;
   /** scores provider: the result of a base preset from the precomputed scores sidecar, null to evaluate it in the browser */
   snapshotResult: (universe: Universe, preset: Preset) => PresetResult | null;
   /** tickers a peer group may hold (an unknown one is kept with a warning) */
@@ -261,7 +263,8 @@ export function createScreenerUi(host: ScreenerUiHost) {
 
   /** The base presets with each preset of variants resolved to its chosen horizon and each preset of pickers to its chosen options (defaults when none is chosen) */
   function resolvedBase(): Preset[] {
-    return scr.raw.map(p => withPickers(withVariant(p, scr.variants[p.id]), scr.pickers[p.id]));
+    const own = host.presetRules ?? ((p: Preset) => p);
+    return scr.raw.map(p => own(withPickers(withVariant(p, scr.variants[p.id]), scr.pickers[p.id])));
   }
 
   function persistPickers(): void {
@@ -1185,6 +1188,12 @@ export function createScreenerUi(host: ScreenerUiHost) {
     renderScreener();
   }
 
+  /** The user's rules changed: the base presets are resolved again; the host draws when its rows are rebuilt */
+  function rulesChanged(): void {
+    scr.base = resolvedBase();
+    scr.version += 1;
+  }
+
   /** The panel's own listeners (clicks, changes, Enter in list inputs, leaving a list input) */
   function bindPanel(panel: HTMLElement): void {
     panel.addEventListener('click', onScreenerClick);
@@ -1201,7 +1210,7 @@ export function createScreenerUi(host: ScreenerUiHost) {
   return {
     scr, render: renderScreener, renderStatus: renderScreenerStatus, bindPanel, languageChanged, restore: restoreScreener, restorePeers, reset: resetScreener, resetVariants, resetPickers,
     isCollapsed, setCollapsed, toggleCollapsed, resetCollapsed, isHidden, setHidden, toggleHidden, resetHidden, hideLabel,
-    changed: screenerChanged, clearChips, loadPresets, loadRepoPeers, applyHashPreset, sig: screenerSig, presetResults, screenMask, passedPresets, presetCountArray, presetBadgesHtml,
+    changed: screenerChanged, rulesChanged, clearChips, loadPresets, loadRepoPeers, applyHashPreset, sig: screenerSig, presetResults, screenMask, passedPresets, presetCountArray, presetBadgesHtml,
     effectivePreset, takenIds, persistOwn, applyPeers, exportPreset, importPresetText, presetShareUrl, exportPeers, importPeersText, optionHtml,
   };
 }

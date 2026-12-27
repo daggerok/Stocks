@@ -58,6 +58,7 @@
             <div id="lang-switch" class="ui-seg" role="group" aria-label="Language" data-i18n-aria="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="ru" aria-pressed="false">RU</button></div>
             <button type="button" id="signals-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="signals-page">Signals</button>
             <button type="button" id="sectors-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="sectors-page">Sectors</button>
+            <button type="button" id="settings-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="settings-panel" data-i18n="Settings" data-i18n-title="Your rules for the buy criteria and the scores">Settings</button>
             <button type="button" id="guide-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="guide-panel">Guide</button>
             <button type="button" aria-controls="app-summary" aria-expanded="false" aria-label="Stock catalog information" data-i18n-aria="Stock catalog information" id="ticker-count" class="ui-btn ui-sm is-on">
               Loading…
@@ -184,6 +185,16 @@
       <a href="https://github.com/daggerok/Stocks" target="_blank" rel="noopener noreferrer" class="transition-colors hover:text-slate-800 dark:hover:text-slate-100">daggerok &copy; <span id="footer-year">2026</span></a>
     </footer>
     <!-- Guide and metric reference (rendered by main.tsx in the chosen language) -->
+    <div id="settings-panel" class="ui-modal-backdrop" hidden>
+      <div class="ui-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="ui-modal-head">
+          <h2 class="ui-modal-title" id="settings-title" data-i18n="Settings">Settings</h2>
+          <button type="button" id="settings-close" class="ui-btn ui-sm ui-icon is-ghost" title="Close" aria-label="Close" data-i18n-title="Close" data-i18n-aria="Close"><i data-ui-icon="close"></i></button>
+        </div>
+        <div id="settings-body" class="ui-modal-body guide-body themed-scroll"></div>
+      </div>
+    </div>
+
     <div id="guide-panel" class="ui-modal-backdrop" hidden>
       <div class="ui-modal" role="dialog" aria-modal="true" aria-labelledby="guide-title">
         <div class="ui-modal-head">

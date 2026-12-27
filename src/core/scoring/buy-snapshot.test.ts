@@ -6,7 +6,7 @@ import { BUY_PRESET_IDS } from './buy-criteria';
 import { buildCriteriaSnapshot, CRITERIA_FIELDS, CRITERIA_MAX_BYTES, criteriaText, parseCriteriaSnapshot } from './buy-snapshot';
 
 const NOW = '2026-12-11T01:41:11Z';
-const demo = { ticker: 'Demo', name: 'Demo Corp', sector: 'Healthcare', industry: 'Drug Manufacturers - General', price: 100, metrics: { marketCap: 5e9, price: 100, shareholderYield: 3.1234567, pe: 18, pFcf: 22, dividendYield: 2.2, dividendCut10y: false, fcfVolatility5y: 20, fcfPayout: 40, range52w: 30, pFcfPct5y: 95 } };
+const demo = { ticker: 'Demo', name: 'Demo Corp', sector: 'Healthcare', industry: 'Drug Manufacturers - General', price: 100, metrics: { marketCap: 5e9, price: 100, shareholderYield: 3.1234567, pe: 18, pFcf: 22, dividendYield: 2.2, dividendCut10y: false, dividendCut5y: false, fcfVolatility5y: 20, fcfPayout: 40, range52w: 30, pFcfPct5y: 95 } };
 const bank = { ticker: '1111', name: 'Bank 1111', sector: 'Financial Services', industry: 'Banks - Diversified', price: 50, metrics: { marketCap: 9e9, pe: 12.67, pb: 2.29, roe: 17.72, payoutRatio: 29.14, dividendYield: 1.97, dividendStreak: 15, dividendCut10y: false, fcfNegativeYears: 3 } };
 const rows = [demo, bank].map((c) => ({ ...stockRow(c), name: c.name, price: c.price }));
 const at = (row: unknown[], id: string): unknown => row[CRITERIA_FIELDS.indexOf(id)];
@@ -50,7 +50,7 @@ describe('criteria snapshot', () => {
     expect(at(d, 'name')).toBe('Demo Corp');
     expect(at(d, 'businessType')).toBe('regular');
     expect(at(d, 'cPe')).toBe(1); // P/E 18 is within 20
-    expect(at(d, 'tags')).toEqual(['balancedCompounder10Y']);
+    expect(at(d, 'tags')).toEqual(['balancedCompounder5Y']);
     expect(at(d, 'redFlagCount')).toBe((at(d, 'redFlags') as string[]).length);
     expect(at(d, 'stops')).toEqual(['stopExpensiveVsOwn5Y']); // pFcfPct5y 95 is in the top 10% of its own 5 years
   });
@@ -65,13 +65,17 @@ describe('criteria snapshot', () => {
     expect(at(b, 'stops')).toEqual([]);
   });
 
-  test('criteriaVersion 2: ids, stops and tags carry their time window, the old ids are gone', () => {
+  test('criteriaVersion 3: ids, stops and tags carry their time window, the old ids are gone', () => {
     const snap = buildCriteriaSnapshot(rows, NOW);
-    expect([snap.schemaVersion, snap.criteriaVersion]).toEqual([1, 2]);
+    expect([snap.schemaVersion, snap.criteriaVersion]).toEqual([1, 3]);
     const ids = snap.defs.map((d) => d.id).concat(snap.stops.map((s) => s.id), CRITERIA_FIELDS);
-    ['cNoCut10Y', 'stopDividendCut10Y', 'cChowder5Y', 'chowder5y', 'chowderMargin5y'].forEach((id) => expect(ids).toContain(id));
+    ['cNoCut5Y', 'stopDividendCut5Y', 'cChowder5Y', 'chowder5y', 'chowderMargin5y'].forEach((id) => expect(ids).toContain(id));
     ['cNoCut', 'stopDividendCut', 'cChowder', 'chowder', 'chowderMargin', 'cFcfStability', 'stopYieldTrap'].forEach((id) => expect(ids).not.toContain(id));
-    expect(snap.defs.filter((d) => d.id === 'cNoCut10Y')[0].name.en).toBe('No dividend cut (10Y)');
+    expect(snap.defs.filter((d) => d.id === 'cNoCut5Y')[0].name.en).toBe('No dividend cut in 5 years');
+    // the 10 year column of version 2 stays readable for accounts, outside defs and stops
+    expect(at(snap.rows.filter((r) => r[0] === 'DEMO')[0], 'cNoCut10Y')).toBe(1);
+    expect(at(snap.rows.filter((r) => r[0] === 'DEMO')[0], 'dividendCut10y')).toBe(false);
+    expect(snap.defs.some((d) => d.id === 'cNoCut10Y') || snap.stops.some((s) => s.id === 'stopDividendCut10Y')).toBe(false);
   });
 
   test('defs and stops carry an icon', () => {

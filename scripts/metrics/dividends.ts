@@ -12,13 +12,22 @@
  * A year with no payment after a paying year is a cut (suspension). Years before the first payment in the data are unknown
  */
 
+import { cutWithin } from '../../src/core/scoring/buy-criteria';
 import { minusMonths } from './ranges';
 
 type Num = number | null;
 export type AnnualDps = { year: number; dps: number };
-export type DividendHistory = { dividendStreak: Num; dividendCut10y: boolean | null };
+/**
+ * - dividendCut10y: a cut in the last 10 complete years, false also for a history shorter than that
+ * - dividendCut5y: a cut in the last 5; null (no data, never "no cut") when no cut was found and the 5 years cannot all be judged
+ * - dividendCutYearsAgo: how many complete years back the latest cut is (1 = the last complete year), null when none was found
+ * - dividendYearsKnown: complete years in a row, counted back from the last one, that can be judged (each has a year before it);
+ *   null when nothing was paid lately. With dividendCutYearsAgo it answers any window: cutWithin of src/core/scoring/buy-criteria.ts
+ */
+export type DividendHistory = { dividendStreak: Num; dividendCut10y: boolean | null; dividendCut5y: boolean | null; dividendCutYearsAgo: Num; dividendYearsKnown: Num };
 
-export const DIVIDEND_HISTORY_KEYS: Array<keyof DividendHistory> = ['dividendStreak', 'dividendCut10y'];
+export const DIVIDEND_CUT_KEYS = ['dividendCut5y', 'dividendCutYearsAgo', 'dividendYearsKnown'] as const;
+export const DIVIDEND_HISTORY_KEYS: Array<keyof DividendHistory> = ['dividendStreak', 'dividendCut10y', ...DIVIDEND_CUT_KEYS];
 /** A drop smaller than this share of the base is noise (rounding, ADR currency moves), not a cut */
 export const CUT_TOLERANCE = 0.1;
 /** A year more than this factor above both neighbours is a special dividend or a shifted payment */
@@ -32,7 +41,7 @@ export const ANNUAL_DPS_YEARS = 30;
 export const CUT_WINDOW_YEARS = 10;
 
 export function dividendHistory(annual: AnnualDps[], lastDate: string): DividendHistory {
-  const none: DividendHistory = { dividendStreak: null, dividendCut10y: null };
+  const none: DividendHistory = { dividendStreak: null, dividendCut10y: null, dividendCut5y: null, dividendCutYearsAgo: null, dividendYearsKnown: null };
   const lastYear = Number(String(lastDate).slice(0, 4));
   if (!Number.isFinite(lastYear) || !annual.length) return none;
   const complete = lastYear - 1; // the current calendar year is partial
@@ -73,7 +82,11 @@ export function dividendHistory(annual: AnnualDps[], lastDate: string): Dividend
       streak += 1;
     }
   }
-  return { dividendStreak: streak, dividendCut10y: paidInWindow ? cut : null };
+  let yearsAgo: Num = null;
+  for (let y = complete; y > first && yearsAgo === null; y -= 1) if (isCut(y)) yearsAgo = complete - y + 1;
+  const known = (dps(complete) ?? 0) > 0 || (dps(complete - 1) ?? 0) > 0 ? complete - first : null;
+  const cuts = { dividendCutYearsAgo: yearsAgo, dividendYearsKnown: known };
+  return { dividendStreak: streak, dividendCut10y: paidInWindow ? cut : null, dividendCut5y: cutWithin(cuts, 5), ...cuts };
 }
 
 /** Calendar years looked at by dividendIrregular: the current partial year and the 5 complete ones before it */

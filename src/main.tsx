@@ -28,7 +28,12 @@ import {
 } from './core/scoring';
 import {
   BUY_CRITERION_IDS, COMPOUNDER_CRITERION_IDS, BUY_HIDDEN_BY_DEFAULT, BUY_METRIC_IDS, BUY_SUM_IDS, groupWord, GROUP_TITLES, Judged, redFlagsOf, redFlagsText, scoreStockRow, STOCK_DEFS, STOCK_GROUPS, STOP_ICONS, STOP_TITLES,
+  renameBuyIds,
 } from './core/scoring/buy-criteria';
+import {
+  blockFields, buyConfigOf, isCriterion, labelRules, parseRules, presetWithRules, ruleBlocks, RuleField, RuleValues, scoringConfigOf, withoutBlock, withRule,
+} from './core/scoring/buy-settings';
+import { readRule, settingsGuideHtml, settingsHtml, syncSettings } from './core/scoring/buy-settings-view';
 import { filterSignals, parseSignals, signalDates, signalNames, SIGNAL_TYPES, SignalsDoc, signalText, signalTypeName, SIGNALS_FILE } from './core/signals';
 import {
   anchorMonths, axisTicks, barPct, checkDoc, Choices, colorOf, COMPARE_COLOR, columnsAfterClose, deepestFallAt, drawdownAt, effectiveChoices, nextRung, LOOKBACK_PALETTE, parseColors, historySeries, HistoryPoint, ladderOf, membersTickers, MembersFilter, pageModel, PageModel, parseChoices, parseMembersFilter, presetHidden, QuarterGap, quarterGapOf,
@@ -71,6 +76,7 @@ const EMBED = PAGE_QUERY.get('embed') === '1';
 /** inside accounts' deck: the Stocks page may send its parent back to the Chart (?chart=1) */
 const CHART_HOST = EMBED && PAGE_QUERY.get('chart') === '1';
 if (EMBED && PAGE_QUERY.get('lang')) showIn(PAGE_QUERY.get('lang') ?? '');
+const SCORE_SETTINGS_KEY = 'stocks-score-settings'; // the user's own rules of the buy criteria and the scores, only values that differ from the defaults; Clear resets them
 const SELECTED_KEY = 'stocks-selected';
 const BLACKLIST_KEY = 'stocks-blacklisted';
 const CLEAR_CHOICES_KEY = 'stocks-clear-choices'; // what the Clear dialog had ticked at the last OK (not reset by Clear itself)
@@ -137,7 +143,7 @@ const MARGIN_NAMES: Array<[string, string, string]> = [
 // the buy criteria (src/core/scoring/buy-criteria.ts): integers, group sums, derived values and flags, computed per row by stockRow
 const BUY_FMT: Record<string, CellFormat> = {
   payoutForType: 'pct', fcfPerShareGrowth5y: 'pct', divVsFcfGap5y: 'pp', chowder5y: 'pp', chowderMargin5y: 'pp',
-  redFlags: 'text', yieldTrap1Y5Y: 'text', balancedCompounder10Y: 'text', capitalAccelerator10Y: 'text', moatProxy3Y: 'text',
+  redFlags: 'text', yieldTrap1Y5Y: 'text', balancedCompounder5Y: 'text', capitalAccelerator10Y: 'text', moatProxy3Y: 'text',
 };
 /** Columns that show a signed integer, green above 0 and red below it */
 const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRank'], COMPOUNDER_CRITERION_IDS);
@@ -236,7 +242,7 @@ function buildColumns(): Col[] {
     ['sbcToFcf', 'pct'], ['sbcToRevenue', 'pct'], ['buybackToSbc', 'x'], ['acquisitionsToCfo3y', 'pct'], ['taxRate3y', 'pct'], ['roic3yTax', 'pct'], ['rotce', 'pct'], ['efficiencyRatio', 'pct']].forEach(([key, fmt]) => reg(key, 'Quality', fmt as CellFormat));
   [['interestCoverage', 'x'], ['interestCoverageNote', 'text'], ['cashRunwayMonths', 'int'], ['altmanZ', 'x'], ['altmanVariant', 'text'], ['piotroskiF', 'int'], ['fcfNegativeYears', 'int'],
     ['balanceYoyMaxChange', 'pct'], ['balanceYoyMaxLine', 'text'], ['leaseAdjNetDebtToEbitdar', 'x'], ['leasesToDebt', 'pct']].forEach(([key, fmt]) => reg(key, 'Safety', fmt as CellFormat));
-  [['dividendRate', 'price'], ['ffoPayoutApprox', 'pct'], ['yieldVsAvg5y', 'x'], ['dividendStreak', 'int'], ['dividendCut10y', 'text'], ['dividendIrregular', 'text'], ['paymentsPerYear', 'int'], ['payFrequency', 'text']].forEach(([key, fmt]) => reg(key, 'Dividends', fmt as CellFormat));
+  [['dividendRate', 'price'], ['ffoPayoutApprox', 'pct'], ['yieldVsAvg5y', 'x'], ['dividendStreak', 'int'], ['dividendCut10y', 'text'], ['dividendCut5y', 'text'], ['dividendCutYearsAgo', 'int'], ['dividendYearsKnown', 'int'], ['dividendIrregular', 'text'], ['paymentsPerYear', 'int'], ['payFrequency', 'text']].forEach(([key, fmt]) => reg(key, 'Dividends', fmt as CellFormat));
   [['niGrowth3y', 'pct'], ['niGrowth5y', 'pct'], ['cfoGrowth3y', 'pct'], ['ffoGrowth3y', 'pct']].forEach(([key, fmt]) => reg(key, 'Growth', fmt as CellFormat));
   reg('athDateTs', 'Swings', 'date', 'athDate');
   reg('athBasis', 'Swings', 'text');
@@ -387,6 +393,10 @@ const el = {
   staticLoadStatus: byId('static-load-status'),
   screenerPanel: byId('screener-panel'),
   langSwitch: byId('lang-switch'),
+  settingsBtn: byId('settings-btn'),
+  settingsPanel: byId('settings-panel'),
+  settingsBody: byId('settings-body'),
+  settingsClose: byId('settings-close'),
   guideBtn: byId('guide-btn'),
   guidePanel: byId('guide-panel'),
   guideTitle: byId('guide-title'),
@@ -1585,7 +1595,7 @@ function buildStore(rows: any[]): Store {
     if (!Number.isFinite(num.price[i])) { const price = numberOrNull(row.price); if (price !== null) num.price[i] = price; }
     DATE_KEYS.forEach(key => { num[key][i] = parseDateTs(DATE_COLUMN_VALUE[key](row, metrics)); });
     TEXT_KEYS.forEach(key => { text[key][i] = textColumnValue(key, row, metrics); });
-    const engineRow = stockRow(row, mine);
+    const engineRow = stockRow(row, mine, buyRules);
     result.engine[i] = engineRow;
     BUY_METRIC_IDS.forEach(key => {
       const value = engineRow.metrics[key];
@@ -2102,7 +2112,10 @@ function activeCatalogFilters(): ActiveFilter[] {
     if (!expression.trim()) return;
     const type = catalogColumnType(col);
     const compiled = compileFilter(expression, type);
-    if (compiled && compiled.ok) list.push({ col, type, test: compiled.test });
+    if (!compiled || !compiled.ok) return;
+    // Settings, "A stock without data in a filter": passes unless the expression itself says what a dash does
+    const passEmpty = buyRules.noData === 'pass' && isCriterion(col.key) && expression.indexOf('?') < 0;
+    list.push({ col, type, test: passEmpty ? (num, text) => Number.isNaN(num) || compiled.test(num, text) : compiled.test });
   });
   catalogFilterCache = { sig, list };
   return list;
@@ -4349,6 +4362,7 @@ const RESET_ITEMS: ResetItem[] = [
   { id: 'screener-pickers', label: 'Screener chip choices (benchmark, horizon, level)', keys: [SCREENER_KEYS.pickers], reset: () => screener.resetPickers() },
   { id: 'screener-collapsed', label: 'Screener panel collapsed (back to shown)', keys: [SCREENER_KEYS.collapsed], reset: () => screener.resetCollapsed() },
   { id: 'screener-shown', label: 'Screener panel shown (back to hidden)', keys: [SCREENER_KEYS.shown], reset: () => screener.resetHidden() },
+  { id: 'score-settings', label: 'Settings: your rules of the buy criteria and the scores', keys: [SCORE_SETTINGS_KEY], reset: () => setRules({}) },
   { id: 'sectors-view', label: 'Sectors page: periods, colors, date, two dates, sort and chart choices', keys: [SECTORS_VIEW_KEY, SECTORS_COLORS_KEY], reset: () => { sectorsView.choices = parseChoices(null); sectorsView.colors = {}; sectorsView.colorPop = null; sectorsView.expanded = {}; renderSectors(); renderSectorsZoom(); } },
 ];
 
@@ -4764,6 +4778,15 @@ function restoreSelectedStocks(): void {
   state.activeKey = savedActive && state.selected.has(savedActive) ? savedActive : (Array.from(state.selected)[0] || null);
 }
 
+/** The buy criteria renamed on 2026-12-27 with their window (10 -> 5 years) keep the user's filters, columns, sort, chips and own presets */
+function renameSavedIds(): void {
+  [VIEW_FILTERS_KEY, COLUMN_FILTERS_KEY, COLUMN_TYPES_KEY, SORTS_KEY, SIMILAR_KEY, SCREENER_KEYS.screener, SCREENER_KEYS.own].forEach(key => {
+    const saved = lsGet(key);
+    const renamed = saved === null ? null : renameBuyIds(saved);
+    if (renamed !== null && renamed !== saved) lsSet(key, renamed);
+  });
+}
+
 function restoreBlacklist(): void {
   state.blacklist = new Set(stringList(lsGetJson(BLACKLIST_KEY, [])));
 }
@@ -5001,12 +5024,16 @@ function bindEvents(): void {
 // Stocks screens stocks only: ETFs are screened in the ETFs hub over its own brand feeds (owner 2026-11-16, hub plan H4)
 // =========================================================================
 
-const GUIDE_SECTIONS = ['search', 'presets', 'scopes', 'missing', 'swings', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
+const GUIDE_SECTIONS = ['search', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
 
 let stockCompanies: any[] = []; // rows of api/stocks/index.json
 let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
 let screenUniverse: { version: number; universe: Universe } | null = null;
-let scoringConfig: ScoringConfig | null = null; // src/core/scoring/config.json as dist/scoring.json, null until loaded or when invalid
+let baseScoringConfig: ScoringConfig | null = null; // src/core/scoring/config.json as dist/scoring.json, null until loaded or when invalid
+let scoringConfig: ScoringConfig | null = null; // the same with the user's rules over it (Settings); the same object without them, so scores.json stays usable
+let ruleValues: RuleValues = {}; // the user's rules, only what differs from the defaults
+let buyRules = buyConfigOf(ruleValues); // the rules of the buy criteria the rows, the ticker page and the presets use
+let settingsOpen = false;
 let similarConfig: SimilarConfig | null = null; // src/core/similar/config.json as dist/similar.json (owner answer N33), null until loaded or when invalid
 let scoringResult: ScoringResult | null = null; // one entry per store row, rebuilt with the universe
 let scoresSnapshot: ScoresSnapshot | null = null; // api/stocks/scores.json (perf plan stage 2), null when missing or unreadable
@@ -5035,7 +5062,9 @@ const screener = createScreenerUi({
   universe: () => screenerUniverse(),
   rowsVersion: () => (store ? store.version : 0),
   rowCount: () => (store ? store.n : 0),
+  presetRules: p => presetWithRules(p, buyRules),
   snapshotResult: (universe, p) => {
+    if (Object.keys(ruleValues).some(id => id.indexOf('s.') !== 0)) return null; // its bits were computed with the default buy rules
     const s = store;
     const used = scoresApplied && s && scoresApplied.version === s.version ? scoresApplied.applied : null;
     const pass = used ? used.pass[p.id] : undefined;
@@ -5246,7 +5275,10 @@ async function loadScoringConfig(before: Promise<unknown> = Promise.resolve()): 
     const [config] = await Promise.all([fetchJson(SCORING_CONFIG_URL), before]);
     const problems = validateScoringConfig(config);
     if (problems.length) throw new Error(problems.slice(0, 5).join('; '));
-    scoringConfig = config;
+    baseScoringConfig = config;
+    ruleValues = parseRules(ruleValues, baseScoringConfig);
+    scoringConfig = scoringConfigOf(config, ruleValues);
+    renderSettings();
   } catch (error) {
     console.warn(`Scoring config unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -6175,7 +6207,7 @@ const buyLabel = (id: string): string => `${BUY_DEF_ICON[id]} ${pick(BUY_DEF_NAM
 /** The scoring of one raw feed row (a ticker page, a red flags cell) */
 function buyResultOf(raw: any) {
   const metrics = raw.metrics && typeof raw.metrics === 'object' ? raw.metrics : {};
-  return scoreStockRow(normalizeTicker(raw.ticker), typeof raw.sector === 'string' ? raw.sector : null, typeof raw.industry === 'string' ? raw.industry : null, metrics);
+  return scoreStockRow(normalizeTicker(raw.ticker), typeof raw.sector === 'string' ? raw.sector : null, typeof raw.industry === 'string' ? raw.industry : null, metrics, buyRules);
 }
 const buyClass = (v: number): string => (v > 0 ? 'tp-good' : v < 0 ? 'tp-bad' : '');
 const buyInt = (v: number): string => (v > 0 ? `+${v}` : String(v));
@@ -7379,6 +7411,7 @@ function switchLanguage(locale: string): void {
   renderScreener();
   syncScreenerToggle();
   renderGuide();
+  renderSettings();
   renderSignals();
   renderSectors();
   renderSectorsZoom();
@@ -7402,13 +7435,74 @@ function guideMetricHtml(m: MetricDef): string {
   </article>`;
 }
 
+// ---- Settings: the user's own rules of both score blocks (src/core/scoring/buy-settings.ts) ----
+
+const ruleTools = { pick, L, escapeHtml };
+
+/** Reads the saved rules; the scores part is checked again once its config is loaded */
+function restoreRules(): void {
+  ruleValues = parseRules(lsGetJson(SCORE_SETTINGS_KEY, {}), null);
+  buyRules = buyConfigOf(ruleValues);
+  labelRules(buyRules);
+}
+
+/** New rules: saved, then every row, score, preset, count and the open ticker page are computed again; the table and the window keep their place */
+function setRules(next: RuleValues): void {
+  if (JSON.stringify(next) === JSON.stringify(ruleValues)) return;
+  ruleValues = next;
+  if (Object.keys(next).length) lsSet(SCORE_SETTINGS_KEY, JSON.stringify(next));
+  else lsRemove(SCORE_SETTINGS_KEY);
+  buyRules = buyConfigOf(next);
+  labelRules(buyRules);
+  if (baseScoringConfig) scoringConfig = scoringConfigOf(baseScoringConfig, next);
+  if (settingsOpen) syncSettings(el.settingsBody, ruleBlocks(baseScoringConfig), ruleValues);
+  screener.rulesChanged();
+  screenUniverse = null;
+  if (store) rebuildStore();
+  renderGuide();
+}
+
+function renderSettings(): void {
+  el.settingsPanel.hidden = !settingsOpen;
+  if (settingsOpen) el.settingsBody.innerHTML = settingsHtml(ruleBlocks(baseScoringConfig), ruleValues, ruleTools);
+}
+
+function setSettingsOpen(open: boolean): void {
+  settingsOpen = open;
+  el.settingsBtn.setAttribute('aria-expanded', String(open));
+  renderSettings();
+  if (open) el.settingsClose.focus({ preventScroll: true });
+  else focusOpener(el.settingsBtn);
+}
+
+function bindSettingsEvents(): void {
+  el.settingsBtn.addEventListener('click', () => setSettingsOpen(!settingsOpen));
+  el.settingsClose.addEventListener('click', () => setSettingsOpen(false));
+  el.settingsPanel.addEventListener('click', (event: any) => { if (event.target === el.settingsPanel) setSettingsOpen(false); });
+  document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && settingsOpen) setSettingsOpen(false); });
+  el.settingsBody.addEventListener('change', (event: any) => {
+    const blocks = ruleBlocks(baseScoringConfig);
+    const id = event.target.dataset ? event.target.dataset.rule : undefined;
+    const field = blocks.reduce((all: RuleField[], b) => all.concat(blockFields(b)), []).filter(f => f.id === id)[0];
+    if (!field) return;
+    const next = withRule(ruleValues, baseScoringConfig, field.id, readRule(field, event.target));
+    syncSettings(el.settingsBody, blocks, next); // an unreadable number goes back to the saved one
+    setTimeout(() => setRules(next), 0); // the window shows the change before the rows are computed again
+  });
+  el.settingsBody.addEventListener('click', (event: any) => {
+    const button = event.target && typeof event.target.closest === 'function' ? event.target.closest('[data-rule-reset]') : null;
+    const block = button ? ruleBlocks(baseScoringConfig).filter(b => b.id === button.dataset.ruleReset)[0] : undefined;
+    if (block) setRules(withoutBlock(ruleValues, block));
+  });
+}
+
 function renderGuide(): void {
   el.guidePanel.hidden = !guideOpen;
   if (!guideOpen) return;
   const query = String(el.guideSearch.value || '').trim().toLowerCase();
   const hit = (text: string) => !query || text.toLowerCase().includes(query);
   const sections = GUIDE_SECTIONS.filter(key => hit(`${t(`guide.s.${key}.title`)} ${t(`guide.s.${key}.body`)}`))
-    .map(key => `<section class="guide-section" data-section="${key}"><h3>${escapeHtml(t(`guide.s.${key}.title`))}</h3>${paragraphs(t(`guide.s.${key}.body`))}</section>`).join('');
+    .map(key => `<section class="guide-section" data-section="${key}"><h3>${escapeHtml(t(`guide.s.${key}.title`))}</h3>${paragraphs(t(`guide.s.${key}.body`))}</section>`).join('') + settingsGuideHtml(ruleBlocks(baseScoringConfig), ruleTools, hit);
   const groups = groupMetrics(REGISTRY.metrics.filter(m => m.appliesTo.indexOf('stock') >= 0)).map(group => { // stock metrics only: ETFs are in the hub
     const metrics = group.metrics.filter(m => hit([m.id, m.name.en, m.name.ru, pick(m.short), pick(m.guide), m.formula].join(' ')));
     return metrics.length ? `<section class="guide-group" data-group="${group.id}"><h3>${escapeHtml(pick(group.title))} <span class="scr-muted">${metrics.length}</span></h3>${metrics.map(guideMetricHtml).join('')}</section>` : '';
@@ -7438,12 +7532,15 @@ function bindScreenerEvents(): void {
   el.guideSearch.addEventListener('input', () => renderGuide());
   document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape' && guideOpen) setGuideOpen(false); });
   window.addEventListener('hashchange', onHashChange);
+  bindSettingsEvents();
   bindSignalsEvents();
   bindSectorsEvents();
 }
 
 function init(): void {
   drawIcons();
+  renameSavedIds();
+  restoreRules();
   restoreSelectedStocks();
   restoreBlacklist();
   restoreViewFilters();

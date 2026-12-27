@@ -17,8 +17,8 @@ import {
 } from './buy-criteria';
 
 export const CRITERIA_SCHEMA_VERSION = 1;
-/** Bump when a level, a stop or a tag changes meaning or an id: readers may show a notice. 2 (2026-12-11): ids, tags and names carry their time window (cNoCut10Y, stopDividendCut10Y, ...) */
-export const CRITERIA_VERSION = 2;
+/** Bump when a level, a stop or a tag changes meaning or an id: readers may show a notice. 2 (2026-12-11): ids, tags and names carry their time window (cNoCut10Y, stopDividendCut10Y, ...). 3 (2026-12-27): the dividend cut is judged over 5 years (cNoCut5Y, stopDividendCut5Y), balancedCompounder5Y with a yield of 1.8 to 3% */
+export const CRITERIA_VERSION = 3;
 /** Next to index.json and scores.json: api/stocks/criteria.json */
 export const CRITERIA_FILE = 'criteria.json';
 /**
@@ -31,10 +31,12 @@ const HEADER_FIELDS = ['ticker', 'name', 'sector', 'businessType', 'price', 'mar
 const STOCK_STOP_IDS = Object.keys(STOP_TITLES).filter((id) => id !== 'stopK1' && id !== 'stopNavErosion');
 /** The raw feed values the criteria read, once each, in definition order (an id the registry does not know, such as creditRating, is not a feed value; a derived id is written in its derived place only) */
 const RAW_FIELDS = Array.from(new Set(STOCK_DEFS.flatMap((d) => d.reads))).filter((id) => !!REGISTRY.byId[id] && REGISTRY.byId[id].source !== 'planned' && HEADER_FIELDS.indexOf(id) < 0 && BUY_DERIVED_IDS.indexOf(id) < 0);
+/** Columns of criteriaVersion 2 kept until accounts reads cNoCut5Y: the 10 year flag and its integer, as they were; no sum, rank, flag or stop reads them and they have no entry in `defs` */
+export const LEGACY_FIELDS = ['dividendCut10y', 'cNoCut10Y'];
 /** The order of a row of criteria.json (plan 6.2) */
 export const CRITERIA_FIELDS: string[] = [
   ...HEADER_FIELDS, ...RAW_FIELDS, ...BUY_DERIVED_IDS, ...STOCK_DEFS.map((d) => d.id),
-  ...STOCK_GROUPS.flatMap((g) => [`${g}Sum`, `${g}Judged`]), 'redFlagCount', 'redFlags', 'tags', 'stops', 'rank',
+  ...STOCK_GROUPS.flatMap((g) => [`${g}Sum`, `${g}Judged`]), 'redFlagCount', 'redFlags', 'tags', 'stops', 'rank', ...LEGACY_FIELDS,
 ];
 
 export type CriteriaDef = { icon: string; id: string; group: string; reads: string[]; range: [number, number]; name: Text2; tip: Text2; levels: string; substitute: boolean };
@@ -86,6 +88,8 @@ export function buildCriteriaSnapshot(rows: readonly CriteriaInput[], now: strin
       r.tags.filter((t) => BUY_TAG_IDS.indexOf(t) >= 0),
       r.stops.map((s) => s.id),
       buyRankOf(r),
+      raw(m.dividendCut10y),
+      typeof m.dividendCut10y !== 'boolean' || !((numOrNull(m.dividendYield) ?? 0) > 0) ? null : m.dividendCut10y ? -2 : 1,
     ];
     out.push(cells);
   });
