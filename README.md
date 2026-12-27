@@ -37,6 +37,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 6. Press Sectors to compare the 11 S&P 500 sectors with their own past and with the S&P 500 and the Nasdaq-100, and Signals to see what changed lately
 7. The `☰` menu copies tickers, exports .csv and .txt, edits the Blacklist and resets the page
 8. `EN` and `RU` switch the language, the theme button cycles light, dark and system. Hover a column header for its formula, or press Guide for all of them
+9. On a phone swipe up to move the panels away and swipe down at the top of the table to bring them back
 
 [back to contents](#toc)
 
@@ -93,6 +94,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Guide with every metric, its formula and how the screener works, with search
 - English and Russian switch
 - Light, dark and system theme
+- On a phone the panels scroll away with the page, so the table and its column header take the whole screen, and Signals, Sectors, Guide, Filters, Sticky #, Hide stale and the language switch live in the `☰` menu
 - Content fades out softly where the table, the lists and the windows scroll under a still edge
 - Links that open a view: `#ticker=AAPL`, `#sectors` and `#signals`
 - Choices are remembered in the browser
@@ -190,6 +192,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 6. Кнопка «Секторы» сравнивает 11 секторов S&P 500 с их прошлым, с S&P 500 и Nasdaq-100, а «Сигналы» показывают, что изменилось за последнее время
 7. Меню `☰` копирует тикеры, экспортирует .csv и .txt, редактирует чёрный список и сбрасывает страницу
 8. `EN` и `RU` переключают язык, кнопка темы меняет светлую, тёмную и системную. Наведи на заголовок колонки, чтобы увидеть формулу, или нажми «Справка», там они все
+9. На телефоне свайп вверх убирает панели, а свайп вниз в начале таблицы возвращает их
 
 [к оглавлению](#toc)
 
@@ -246,6 +249,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - «Справка»: каждая метрика, её формула и как работает скринер, с поиском
 - Переключатель английского и русского
 - Светлая, тёмная и системная тема
+- На телефоне панели уезжают вместе со страницей, и таблица с заголовками колонок занимает весь экран, а «Сигналы», «Секторы», «Справка», «Фильтры», Sticky #, «Скрыть старые» и переключатель языка лежат в меню `☰`
 - Содержимое мягко исчезает там, где таблица, списки и окна прокручиваются под неподвижный край
 - Ссылки, которые открывают нужный вид: `#ticker=AAPL`, `#sectors` и `#signals`
 - Выбор запоминается в браузере
