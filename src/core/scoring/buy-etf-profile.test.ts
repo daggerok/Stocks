@@ -113,10 +113,10 @@ describe('ETF profile file', () => {
     const shipped = buildEtfProfiles(profile, taxMap, qdi.values, 'x');
     const row = (ticker: string) => Object.fromEntries(shipped.fields.map((f, i) => [f, shipped.rows.find((r) => r[0] === ticker)![i]]));
     expect(shipped.rows.length).toBe(75);
-    expect([row('HDV').tax, row('HDV').taxVerified]).toEqual([['FORM_1099_QUALIFIED_DIV'], [true]]);
-    expect(row('FDVV').tax).toEqual([]);
-    expect([row('SCHD').tax, row('SCHD').taxVerified]).toEqual([['FORM_1099_QUALIFIED_DIV'], [true]]);
-    expect(row('LVHI').tax).toEqual([]);
+    expect([row('HDV').tax, row('HDV').taxVerified]).toEqual([['NO_K1_VERIFIED', 'FORM_1099_QUALIFIED_DIV'], [true, true]]);
+    expect(row('FDVV').tax).toEqual(['NO_K1_VERIFIED']);
+    expect([row('SCHD').tax, row('SCHD').taxVerified]).toEqual([['NO_K1_VERIFIED', 'FORM_1099_QUALIFIED_DIV'], [true, true]]);
+    expect(row('LVHI').tax).toEqual(['NO_K1_VERIFIED']);
     expect([row('SPYM').role, row('SPYM').roleVerified]).toEqual(['CORE_BENCHMARK', true]);
     // neither is on the SEC list of registered fund series, so neither may claim "no K-1"
     expect([row('SPY').tax, row('BALT').tax].flat()).not.toContain('NO_K1_VERIFIED');

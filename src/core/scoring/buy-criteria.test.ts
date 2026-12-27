@@ -173,12 +173,15 @@ describe('icons and red flags', () => {
 
 describe('ETF data maps (used by the ETF criteria in phase E1)', () => {
   const method = JSON.parse(readFileSync(join(__dirname, 'buy-etf-method.json'), 'utf8')) as Record<string, { class: string; status: string }>;
-  const tax = JSON.parse(readFileSync(join(__dirname, 'buy-etf-tax.json'), 'utf8')) as Record<string, { taxForm: string; status: string }>;
+  const tax = JSON.parse(readFileSync(join(__dirname, 'buy-etf-tax.json'), 'utf8')) as Record<string, { taxForm: string; status: string; source?: string }>;
   const lists = JSON.parse(readFileSync(join(__dirname, 'buy-etf-lists.json'), 'utf8')) as Record<string, string[]>;
-  test('71 funds, all drafts, the same tickers in both maps, every listed ticker is known', () => {
+  test('71 funds, the same tickers in both maps, methods are drafts, verified tax forms name their source, every listed ticker is known', () => {
     expect(Object.keys(method).length).toBe(71);
     expect(Object.keys(tax).sort()).toEqual(Object.keys(method).sort());
-    expect(Object.values(method).every((m) => m.status === 'draft') && Object.values(tax).every((t) => t.taxForm === 'unknown' && t.status === 'draft')).toBe(true);
+    expect(Object.values(method).every((m) => m.status === 'draft')).toBe(true);
+    expect(Object.entries(tax).filter(([, t]) => (t.status === 'verified' ? t.taxForm !== '1099' || !t.source : t.status !== 'draft' || t.taxForm !== 'unknown'))).toEqual([]);
+    // BALT is not on the SEC list of fund series, so nothing proves its tax form yet
+    expect(Object.keys(tax).filter((t) => tax[t].status !== 'verified')).toEqual(['BALT']);
     expect(Object.values(lists).flat().filter((t) => !method[t])).toEqual([]);
   });
 });
