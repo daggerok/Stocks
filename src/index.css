@@ -619,12 +619,54 @@ html.tp-hosted #tp-switches{display:none}
 .tp-section h3{font-size:.95rem;font-weight:700;margin:0 .5rem 0 0}
 /* the SEC charts of the fundamentals app on the Overview tab: one frame as tall as its page says, invisible until then */
 /* one long scroll: the frame's sections, then each pane under its own title and a rule; the page keeps its place itself when the frame grows (main.tsx), so the browser's own anchoring is off */
-#tp-body{overflow-anchor:none}
+#tp-body{overflow-anchor:none;--tp-pad:var(--ui-pad-y)}
+html.tp-hosted #tp-body{--tp-pad:0px}
 .tp-pane{border-top:1px solid var(--ui-line);padding-top:.75rem;margin-top:1rem}
-#tp-fundamentals[hidden] + #tp-content > .tp-pane:first-child{border-top:0;padding-top:0;margin-top:0}
-.tp-pane-title{font-size:1.05rem;font-weight:700;margin:0 0 .5rem}
+.tp-pane[hidden]{display:none}
+.tp-pane:not([hidden]):first-of-type,.tp-pane[hidden]:first-of-type + .tp-pane{border-top:0;padding-top:0;margin-top:0}
+.tp-pane-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin-bottom:.5rem}
+.tp-pane-tools{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.tp-pane-tools:empty{display:none}
+.tp-pane-tools .tp-link,.tp-tv-note .tp-link{font-family:inherit;font-size:.8rem}
+/* the statements are long: their switches stay in reach */
+@media (min-width:640px){[data-tp-pane="statements"]>.tp-pane-head{position:sticky;top:calc(-1 * var(--tp-pad));z-index:2;margin:0;padding:.5rem 0;background:var(--ui-pop)}}
+/* TradingView: one box per interval, side by side while each has 26rem; the height is there before the chart is, so nothing moves */
+.tp-tv{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(26rem,100%),1fr));gap:.75rem}
+.tp-tv-box{position:relative;height:clamp(20rem,55vh,34rem);border:1px solid var(--ui-line);border-radius:var(--ui-r-control);overflow:hidden}
+.tp-tv-frame,.tp-tv-frame iframe{display:block;width:100%;height:100%;border:0}
+.tp-tv-frame iframe{opacity:0;transition:opacity .15s ease-in}
+.tp-tv-box[data-state="ready"] iframe{opacity:1}
+.tp-tv-box[data-state="failed"] .tp-tv-frame{display:none}
+.tp-tv-note{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;padding:1rem;text-align:center}
+.tp-tv-box[data-state="ready"] .tp-tv-note{display:none}
+.tp-tv-box .tp-zoom{position:absolute;bottom:2.6rem;left:3.6rem;z-index:3;border:1px solid var(--ui-line);background:var(--ui-pop)}
+.tp-tv-box:not([data-state="ready"]) .tp-zoom{visibility:hidden}
+.tp-tv-shield{position:absolute;inset:0;z-index:2;display:none}
+@media (pointer:fine){.tp-tv-box[data-state="ready"] .tp-tv-shield:not([hidden]){display:block}}
+.tp-tv-shield span{position:absolute;bottom:.75rem;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;padding:.125rem .5rem;border-radius:.375rem;background:var(--ui-pop);color:var(--ui-muted);font-size:.75rem;text-align:center;opacity:0;transition:opacity .15s}
+.tp-tv-shield:hover span{opacity:.92}
+/* a chart over the whole window (ticker-page/zoom.ts): laid over by position, never moved */
+.tp-zoomable.is-zoomed{position:fixed;inset:0;z-index:60;height:auto;max-width:none;margin:0;padding:1rem;background:var(--ui-pop);border-radius:0;display:flex;flex-direction:column}
+.tp-tv-box.is-zoomed{padding:0;display:block}
+.tp-chart.is-zoomed svg{flex:1 1 auto;min-height:0;max-width:none;height:auto}
+html.tp-zooming #tp-body{overflow:hidden;-webkit-mask:none;mask:none}
+.tp-chart figcaption .tp-zoom{margin-left:auto}
+.tp-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(30rem,100%),1fr));gap:.5rem 1.5rem;align-items:end}
+.tp-chart{min-width:0}
+.tp-chart-wait{display:flex;align-items:center;justify-content:center;aspect-ratio:720/260;max-width:56rem}
+.tp-chart-wait.is-narrow{aspect-ratio:360/220}
+.tp-bar{fill:var(--ui-accent)}
+.tp-bar.is-now{opacity:.45}
+.tp-price-line{fill:none;stroke:var(--ui-accent);stroke-width:1.75;stroke-linejoin:round}
+.tp-hit rect{fill:transparent}
+.tp-hit circle{fill:var(--ui-accent);opacity:0}
+.tp-hit:hover circle{opacity:1}
+.tp-payments{margin:.25rem 0 .75rem;font-size:.8rem}
+.tp-payments summary{width:max-content;cursor:pointer}
+.tp-payments table,.tp-returns{width:auto}
+.tp-kv strong small{font-weight:400;color:var(--ui-muted)}
+.tp-pane-title{font-size:1.05rem;font-weight:700;margin:0}
 .tp-fund-frame{display:block;width:100%;height:24rem;border:0;background:transparent;transition:opacity .15s ease-in}
-#tp-fundamentals{margin-bottom:0}
 .tp-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-gap);margin-bottom:.5rem}
 .tp-custom{width:22rem}
 .tp-table-wrap{max-height:none}
@@ -746,6 +788,7 @@ html.tp-hosted #tp-switches{display:none}
 .tp-section h4{font-size:.85rem;font-weight:700;margin:.75rem 0 .35rem}
 .tp-section > h3{margin:.9rem 0 .4rem}
 .tp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.4rem .75rem;margin-bottom:.5rem}
+@media (max-width:639.98px){.tp-pane .tp-grid:not(.tp-grid-text){grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}}
 .tp-grid-text{grid-template-columns:repeat(auto-fill,minmax(14rem,1fr))}
 .tp-kv{display:flex;flex-direction:column;gap:.125rem;padding:.5rem .75rem;border:1px solid var(--ui-line);border-radius:var(--ui-r-control)}
 .tp-kv>strong.ui-badge,.tp-kv>.scr-score,.tp-kv>.scr-status{align-self:flex-start}
@@ -871,7 +914,6 @@ html.tp-hosted #tp-switches{display:none}
 @media (max-width:639.98px){#top-actions{flex-wrap:wrap;justify-content:flex-end;flex-shrink:1;min-width:0;max-width:100%}}
 /* ticker page head: the title, the switches and the close button on the first row, the section tabs in one scrolling row under them, so the head keeps one height in EN and RU and on a phone */
 .tp-card .guide-head{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.625rem .75rem}
-.tp-card .guide-head .tp-switches{grid-column:2;grid-row:1}
 .tp-card .guide-head #tp-close{grid-column:3;grid-row:1}
 .tp-card .tp-tabs{grid-column:1/-1;grid-row:2;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:-3px;padding:3px}
 

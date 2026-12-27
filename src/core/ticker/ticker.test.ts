@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedSwitches, embedTabs, FUNDAMENTALS_ORIGIN, fundHost, fundSet, readFundSet, switchesBy, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, tickerOfHash, yoyChange } from '.';
+import { activeAnchor, chartScale, EDGE, EDGE_START, edgeTouch, edgeWheel, embedGo, embedMessage, embedTicker, embedState, embedScroll, embedSwitches, embedTabs, FUNDAMENTALS_ORIGIN, fundHost, fundSet, readFundSet, switchesBy, fundamentalsEmbedUrl, fundamentalsTickers, hostAllowed, longRunSeries, peerRow, peerTickers, readFundamentalsMessage, readHostMessage, splitUnit, statementTable, yoyChange } from '.';
 import { en } from '../i18n/en';
 import { ru } from '../i18n/ru';
 
@@ -53,10 +53,6 @@ describe('ticker', () => {
     expect([old.source, old.values.capex[0], old.values.fcf[0], old.yoy.revenue[0], old.values.costOfRevenue[0]]).toEqual(['annual', 2, 3, 25, null]);
     expect(statementTable(null).source).toBe('none');
     expect([local.ttmEnd, old.ttmEnd]).toEqual([null, null]); // no TTM column, no date
-  });
-
-  test('the ticker of an address: a broken percent sign is an unknown address, not an error', () => {
-    expect(['ticker=AAPL', 'ticker=BRK%2EB', 'ticker=%', 'ticker=%E0%A4', 'ticker=', 'signals', ''].map(tickerOfHash)).toEqual(['AAPL', 'BRK.B', null, null, null, null, null]);
   });
 
   test('long-run series oldest first with margins in percent of revenue; the scale keeps 0', () => {
@@ -126,16 +122,10 @@ describe('ticker', () => {
     expect(embedTicker('bx', 'Made Up Inc.')).toEqual({ type: 'stocks:ticker', ticker: 'BX', name: 'Made Up Inc.' });
     expect(embedTicker('brk-b', '')).toEqual({ type: 'stocks:ticker', ticker: 'BRK-B', name: '' });
     // not in the feed: loading while it loads, empty once it is in, error when it failed
-    expect(embedState({ feed: 'loading', inFeed: false, charts: 'unknown', firstPane: false })).toBe('loading');
-    expect(embedState({ feed: 'loaded', inFeed: false, charts: 'unknown', firstPane: true })).toBe('empty');
-    expect(embedState({ feed: 'failed', inFeed: false, charts: 'none', firstPane: true })).toBe('error');
-    // in the feed (a cached copy is enough): the SEC charts first when the page has them
-    expect(embedState({ feed: 'loading', inFeed: true, charts: 'unknown', firstPane: true })).toBe('loading');
-    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'loading', firstPane: true })).toBe('loading');
-    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'drawn', firstPane: false })).toBe('ready');
-    // no charts frame: the first pane decides
-    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'none', firstPane: false })).toBe('loading');
-    expect(embedState({ feed: 'loaded', inFeed: true, charts: 'none', firstPane: true })).toBe('ready');
+    const feeds: Array<'loading' | 'loaded' | 'failed'> = ['loading', 'loaded', 'failed'];
+    expect(feeds.map(feed => embedState({ feed, inFeed: false }))).toEqual(['loading', 'empty', 'error']);
+    // in the feed (a cached copy is enough): the overview, the first section, is drawn at once
+    expect(feeds.map(feed => embedState({ feed, inFeed: true }))).toEqual(['ready', 'ready', 'ready']);
   });
 });
 
