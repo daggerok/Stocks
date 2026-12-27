@@ -1,20 +1,13 @@
 /// <reference types="bun" />
 /// <reference lib="esnext" />
-// The column filter engine of main.tsx (section 3b, the block shared with the ETF apps): cut out of the page and run as it is
+// The column filter engine (src/filter-engine.ts, the block shared with the ETF apps)
 import { describe, expect, setSystemTime, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { compileFilter, detectColType, parseCellValue } from './filter-engine';
 
 type ColType = 'string' | 'date' | 'number' | 'percent' | 'currency';
-type Compiled = { ok: true; test: (num: number, text: string) => boolean } | { ok: false; error: string } | null;
-const page = readFileSync(join(__dirname, 'main.tsx'), 'utf8');
-const block = page.slice(page.indexOf('// 3b. Column types'), page.indexOf('// 4. Feed loading'));
-const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(`const DAY_MS = 86400000;\n${block}`);
-const engine = new Function(`${js}\nreturn { compileFilter, parseCellValue, detectColType };`)() as {
-  compileFilter: (input: string, type: ColType, now?: number) => Compiled;
-  parseCellValue: (text: string, type: ColType) => number;
-  detectColType: (samples: string[]) => string;
-};
+const engine = { compileFilter, parseCellValue, detectColType };
 const kept = (filter: string, type: ColType, cells: string[], now?: number): string[] => {
   const compiled = engine.compileFilter(filter, type, now);
   if (!compiled || !compiled.ok) throw new Error(`${filter} does not compile`);
@@ -70,7 +63,9 @@ describe('column filter engine', () => {
 });
 
 describe('CSV cells', () => {
-  const guard = page.slice(page.indexOf('const PLAIN_NUMBER'), page.indexOf('function exportFileName'));
+  // the formula guard is a shared block of main.tsx: cut out of the page and run as it is
+  const page = readFileSync(join(__dirname, 'main.tsx'), 'utf8');
+  const guard = page.slice(page.indexOf('const PLAIN_NUMBER'), page.indexOf('\n}\n', page.indexOf('function toCsv(')) + 3);
   const { toCsv } = new Function(`${new Bun.Transpiler({ loader: 'ts' }).transformSync(guard)}\nreturn { toCsv };`)() as { toCsv: (rows: string[][]) => string };
 
   test('numbers and the dashes of an empty cell stay as they are', () => {
