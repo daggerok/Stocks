@@ -103,6 +103,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Static feed from SEC EDGAR and Yahoo Finance, updated on a schedule by GitHub Actions
 - Local updater with controls for batch size, pacing, tickers, exchanges, ranges and more
 - Your own ticker list marks and refreshes your stocks first
+- Only stocks traded on Nasdaq, NYSE or Cboe: one that moves to OTC or another venue leaves the feed by itself
 - Prices, valuation and dividend figures from TradingView can be published for chosen tickers, see [Updating the data](#updating-the-data)
 - Published scores, criteria, signals and sector P/E files for other apps
 - `?embed=1#ticker=AAPL` shows only the ticker page, for a frame in another app, `theme` and `lang` set its look
@@ -133,6 +134,7 @@ bun run build                             # the production site into dist/
 ## Data
 
 - Universe: the SEC company tickers table, Nasdaq, NYSE and Cboe only; NYSE Arca stocks, ETFs and funds are not covered
+- A stock that moves to another venue (OTC, TXSE) leaves the feed in the next full run: by the exchange in the SEC table or in its Yahoo chart
 - Fundamentals: SEC EDGAR XBRL companyfacts (10 fiscal years, 40 quarters, TTM), foreign issuers from 20-F and 40-F in USD; Yahoo fills gaps
 - Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
 - Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain, CC0, CC BY and CC BY-SA files only; about a fifth of all tickers and most large companies have one. Files, their sources and the credits: `api/stocks/logos/index.json`, `attribution.json` and `credits.html`
@@ -258,6 +260,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Статичные данные из SEC EDGAR и Yahoo Finance, обновляются по расписанию через GitHub Actions
 - Локальный скрипт обновления с настройками размера пачки, темпа, тикеров, бирж, диапазонов и другого
 - Твой список тикеров отмечает твои акции и обновляет их первыми
+- Только акции, которые торгуются на Nasdaq, NYSE или Cboe: бумага, ушедшая на OTC или другую площадку, сама исчезает из данных
 - Для выбранных тикеров можно опубликовать цены, оценку стоимости и дивидендные показатели из TradingView, см. [Обновление данных](#obnovlenie-dannyh)
 - Публикуются файлы оценок, критериев, сигналов и P/E секторов для других приложений
 - `?embed=1#ticker=AAPL` показывает только страницу акции, для фрейма в другом приложении, `theme` и `lang` задают её вид
@@ -288,6 +291,7 @@ bun run build                             # сборка сайта в dist/
 ## Данные
 
 - Список акций: таблица тикеров SEC, только Nasdaq, NYSE и Cboe; акции NYSE Arca, ETF и фонды не входят
+- Акция, перешедшая на другую площадку (OTC, TXSE), исчезает из данных при следующем полном запуске: по бирже в таблице SEC или в графике Yahoo
 - Фундаментальные данные: SEC EDGAR XBRL companyfacts (10 финансовых лет, 40 кварталов, TTM), иностранные эмитенты из 20-F и 40-F в USD; пробелы заполняет Yahoo
 - Цены, дивиденды, доходности, капитализация, сектор и прогнозы: Yahoo Finance
 - Логотипы: Wikidata (логотип, малый логотип или иконка) -> миниатюры Wikimedia Commons шириной 120 px, только файлы public domain, CC0, CC BY и CC BY-SA; логотип есть примерно у пятой части тикеров и у большинства крупных компаний. Файлы, их источники и авторы: `api/stocks/logos/index.json`, `attribution.json` и `credits.html`
