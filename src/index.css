@@ -624,11 +624,14 @@ html.tp-hosted #tp-switches{display:none}
 .sec-index{border:1px solid var(--sec-line);border-radius:var(--ui-r-control);padding:.75rem 1rem}
 .sec-index-head{display:flex;align-items:center;gap:.5rem;margin-bottom:.4rem}
 .sec-index-head h3{flex:1 1 auto;min-width:0;margin:0;font-size:.95rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sec-index .tp-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:.45rem}
+.sec-index .tp-grid{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:.45rem}
+.sec-index .tp-kv strong{margin-top:auto}
 .sec-ladder{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
 .sec-rung{font-size:.72rem;font-weight:600;padding:.1rem .4rem;border-radius:.25rem;border:0;background:transparent;cursor:default;color:var(--sec-muted);font-variant-numeric:tabular-nums}
 .sec-rung.is-reached{color:#2563eb}
 .dark .sec-rung.is-reached{color:#93c5fd}
+.sec-rung.is-passed{color:#2563eb;opacity:.75}
+.dark .sec-rung.is-passed{color:#93c5fd}
 .sec-rung.is-deepest{font-weight:800;background:#eff6ff}
 .dark .sec-rung.is-deepest{background:rgba(30,64,175,.28)}
 .sec-ladder-note{flex:1 1 100%;font-size:.72rem}
@@ -685,6 +688,7 @@ html.tp-hosted #tp-switches{display:none}
 .sec-refs-name,.sec-axis-name{display:none}
 .sec-name{padding-bottom:0}
 .sec-index .tp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sec-index [data-sec-kv=percentile]{grid-column:1/-1}
 .sec-detail{padding-left:.25rem}
 }
 .tp-table td{vertical-align:middle}
