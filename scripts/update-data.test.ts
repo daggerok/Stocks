@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { CLOSED_END_FUNDS } from './metrics/share-kind';
 import {
   MOVED_STOCKS, REMOVED_STOCKS, MAX_PERIOD1,
   annualSeries, buildAnnualRows, compactIndexText, completeMetrics, CONTROL_NAMES, dividendMetrics, fundamentalsMetrics, installSystemCa, isCertError, mergeAnnual,
@@ -551,6 +552,7 @@ describe('pipeline', () => {
   let restoreWatchlist: URL;
   let failChartFor = '';
   let failSummaryFor = '';
+  let noCapFor = ''; // Yahoo's summary answers without a market cap
   let failSecFor = '';
   let chartLength = 400;
   let chartSkip = 0; // candles missing at the start: a truncated Yahoo answer
@@ -589,6 +591,8 @@ describe('pipeline', () => {
       if (failSummaryFor && url.includes(`/${failSummaryFor}?`)) return new Response('boom', { status: 500 });
       const body = summary(url.includes('/CCC') ? 'ETF' : 'EQUITY');
       if (url.includes('/EEE')) delete (body.quoteSummary.result[0].price as any).marketCap; // a warrant has no market cap
+      if (url.includes('/FFF')) (body.quoteSummary.result[0].assetProfile as any).industry = 'Asset Management';
+      if (noCapFor && url.includes(`/${noCapFor}?`)) { delete (body.quoteSummary.result[0].price as any).marketCap; (body.quoteSummary.result[0].summaryDetail as any).trailingPE = { raw: 99 }; }
       if (yahooRevenue) (body.quoteSummary.result[0].financialData as any).totalRevenue = { raw: yahooRevenue };
       if (yahooPb) (body.quoteSummary.result[0].defaultKeyStatistics as any).priceToBook = { raw: yahooPb };
       if (foreignBbb && url.includes('/BBB?')) {
@@ -626,6 +630,7 @@ describe('pipeline', () => {
     globalThis.fetch = mockFetch;
     failChartFor = '';
     failSummaryFor = '';
+    noCapFor = '';
     failSecFor = '';
     chartLength = 400;
     chartSkip = 0;
@@ -906,6 +911,28 @@ describe('pipeline', () => {
       await run(controls());
       expect(await tickers()).toEqual(['AAA', 'AATD', 'BBB', 'HZN']);
       expect(await folders()).toEqual(['AAA', 'AATD', 'BBB', 'HZN']);
+    });
+
+    test('closed-end funds and warrants leave the feed and are not read; a TICKERS run drops nothing', async () => {
+      await publish(['ADX', 'AAAWW', 'ZZZ']);
+      await setCiks({ ADX: CLOSED_END_FUNDS.ADX, AAAWW: 1 });
+      secTable([[CLOSED_END_FUNDS.ADX, 'ADAMS FUND', 'ADX', 'NYSE'], [1, 'AAA INC', 'AAAWW', 'Nasdaq']]);
+      await run(controls({ TICKERS: 'ADX' }));
+      expect(await tickers()).toEqual(['AAA', 'AAAWW', 'ADX', 'BBB', 'ZZZ']);
+      chartUrls.length = 0;
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZZ']);
+      expect(await folders()).toEqual(['AAA', 'BBB', 'ZZZ']);
+      expect(chartUrls.filter((url) => /\/(ADX|AAAWW)\?/.test(url))).toEqual([]);
+    });
+
+    test('a proven stock is published without a market cap, a note is not', async () => {
+      noCapFor = 'VII';
+      secTable([[70, 'VIKING', 'VII', 'NYSE'], [70, 'VIKING', 'VII-UN', 'NYSE'], [71, 'NOTES', 'EEEN', 'NYSE']]);
+      await run(controls());
+      const row = (await readIndex()).companies.find((c: any) => c.ticker === 'VII');
+      expect([row.metrics.marketCap, row.price > 0]).toEqual([null, true]);
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'VII']);
     });
 
     test('no ticker is both removed and moved, and no new ticker is a removed or an old one', () => {
