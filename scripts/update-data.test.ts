@@ -849,6 +849,34 @@ describe('pipeline', () => {
       expect(await folders()).toEqual(['BBB']);
     });
 
+    test('a stock gone from the SEC table goes when its CIK is there on OTC only; a listed one and a blank exchange keep it', async () => {
+      await publish(['ZZK', 'ZZL', 'ZZM']);
+      const index = await readIndex();
+      for (const row of index.companies) if (row.ticker.startsWith('ZZ')) row.cik = { ZZK: 50, ZZL: 51, ZZM: 52 }[row.ticker as 'ZZK'];
+      await writeFile(join(dir, 'index.json'), JSON.stringify(index));
+      const data = [[1, 'AAA INC', 'AAA', 'Nasdaq'], [2, 'BBB INC', 'BBB', 'NYSE'], [50, 'K', 'ZZKQ', 'OTC'], [50, 'K', 'ZZKWQ', 'OTC'], [51, 'L', 'ZZLWF', 'OTC'], [51, 'L', 'ZZL-PA', 'Nasdaq'], [52, 'M', 'ZZMWF', 'OTC'], [52, 'M', 'ZZM', null]];
+      globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).includes('company_tickers_exchange')
+        ? new Response(JSON.stringify({ fields: ['cik', 'name', 'ticker', 'exchange'], data }), { status: 200 }) : mockFetch(input))) as typeof fetch;
+      await run(controls({ TICKERS: 'AAA' }));
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZK', 'ZZL', 'ZZM']);
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'ZZL', 'ZZM']);
+      expect(await folders()).toEqual(['AAA', 'BBB', 'ZZL', 'ZZM']);
+    });
+
+    test('a stock of REMOVED_STOCKS leaves the feed and is not read again, although the SEC table has it on NYSE', async () => {
+      await publish(['BIPC', 'CABO']);
+      globalThis.fetch = (async (input: RequestInfo | URL) => (String(input).includes('company_tickers_exchange')
+        ? new Response(JSON.stringify({ fields: ['cik', 'name', 'ticker', 'exchange'], data: [[1, 'AAA INC', 'AAA', 'Nasdaq'], [2, 'BBB INC', 'BBB', 'NYSE'], [60, 'CABLE', 'CABO', 'NYSE']] }), { status: 200 }) : mockFetch(input))) as typeof fetch;
+      await run(controls({ TICKERS: 'CABO' }));
+      expect(await tickers()).toEqual(['AAA', 'BBB', 'BIPC', 'CABO']);
+      chartUrls.length = 0;
+      await run(controls());
+      expect(await tickers()).toEqual(['AAA', 'BBB']);
+      expect(await folders()).toEqual(['AAA', 'BBB']);
+      expect(chartUrls.filter((url) => url.includes('/CABO?'))).toEqual([]);
+    });
+
     test('a truncated SEC table or most of the feed off the exchanges at once drops nothing', async () => {
       const many = Array.from({ length: 12 }, (_, i) => `ZZ${String.fromCharCode(65 + i)}`);
       await publish(many);
