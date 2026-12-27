@@ -2,11 +2,13 @@
 /**
  * @file The state of the page: DOM references, the choices of the user, the catalog store and the variables several modules share (`app`)
  */
-import { ScreenerRow } from '../core/screener';
+import { ScreenerRow, Universe, CompoundersRows } from '../core/screener';
+import { SimilarConfig, SimilarContext } from '../core/similar';
 import { PricePeriod, StatementsView, TvInterval } from '../core/ticker';
-import { ScoringConfig } from '../core/scoring';
+import { ScoringConfig, ScoringResult, AppliedScores } from '../core/scoring';
+import { buyConfigOf, RuleValues } from '../core/scoring/buy-settings';
 import { SignalsDoc } from '../core/signals';
-import { Choices, parseChoices, SectorsDoc } from '../core/sectors';
+import { Choices, MembersFilter, parseChoices, SectorsDoc } from '../core/sectors';
 import { ActiveTab, SortDirection, DEFAULT_STALE_DAYS } from './constants';
 import { ColType } from '../filter-engine';
 import { CatalogColumn } from './columns';
@@ -287,5 +289,42 @@ export const app = {
   baselineCache: null as { sig: string; ids: number[]; rank: Int32Array } | null,
   blacklistVersion: 0,
   filtersSig: '',
+
+  /**
+   * The compounder measures of every stock (plan compounder-tools S-C3) from the data repo compounders-scores, read with the loader
+   * of the pinned core scores-core: the folder next to the page first (on Pages the same origin), then
+   * https://daggerok.github.io/compounders-scores/api/; ?api=local or ?api=remote picks one, as for the feed. Not answering is
+   * quiet: the columns stay empty and the compounder presets report the fields as unavailable. Merged into the store once it arrives
+   */
+  compounderRows: null as CompoundersRows | null,
+
+  // ---- busy overlay: spinner over the table while data loads or more rows are mounted ----
+
+  busyCount: 0,
+
+  catalogTypeCache: null as { version: number; types: Map<string, ColType> } | null,
+
+  catalogFilterCache: null as { sig: string; list: ActiveFilter[] } | null,
+
+  /**
+   * Resolves when the saved view of the tab being rendered has been put back (or at once when there is nothing to restore).
+   * The loading spinner waits for it: the restore re-mounts rows and scrolls, and without the spinner that was a lag right after it.
+   */
+  viewRestoreDone: Promise.resolve() as Promise<void>,
+
+  stockCompanies: [] as any[], // rows of api/stocks/index.json
+  mineTickers: null as string[] | null, // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
+  screenUniverse: null as { version: number; universe: Universe } | null,
+  baseScoringConfig: null as ScoringConfig | null, // src/core/scoring/config.json as dist/scoring.json, null until loaded or when invalid
   scoringConfig: null as ScoringConfig | null, // the same with the user's rules over it (Settings); the same object without them, so scores.json stays usable
+  ruleValues: {} as RuleValues, // the user's rules, only what differs from the defaults
+  buyRules: buyConfigOf({}), // the rules of the buy criteria the rows, the ticker page and the presets use
+  settingsOpen: false,
+  similarConfig: null as SimilarConfig | null, // src/core/similar/config.json as dist/similar.json (owner answer N33), null until loaded or when invalid
+  scoringResult: null as ScoringResult | null, // one entry per store row, rebuilt with the universe
+  scoresApplied: null as { version: number; applied: AppliedScores } | null, // the snapshot used for this store version: base preset bits
+  guideOpen: false,
+  similarCache: null as { universe: Universe; ctx: SimilarContext } | null,
+  membersFilter: null as MembersFilter | null, // { group, colsBefore }: the group the table is narrowed to and the hidden columns from before it
+  membersSet: null as Set<string> | null,      // tickers of that group once sectors.json is loaded; null = the filter does not narrow anything
 };
