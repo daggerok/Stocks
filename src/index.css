@@ -963,3 +963,14 @@ html.tp-bars #tp-body::-webkit-scrollbar{display:none}
 }
 @media (prefers-reduced-motion: reduce) { [data-scroll-fade] { transition: none; } }
 /* ui-std scroll-fade: end */
+
+/* Phone layout (src/core/phone-menu): the panels scroll away with the page and the secondary controls live in the ☰ menu */
+@media (max-width:639.98px){
+#selected-tabs-panel{position:relative}
+/* a swipe down at the top of the table moves the page, so the panels come back */
+#table-scroll{overscroll-behavior:contain auto}
+#actions-panel{width:18rem}
+#actions-panel > .am-moved{flex:none;width:100%;max-width:none;justify-content:flex-start}
+#actions-panel > .am-moved:not(#lang-switch){height:auto;min-height:2.75rem;padding:0 .75rem;font-size:.875rem;border-color:transparent;background:transparent}
+#actions-panel > #lang-switch button{flex:1 1 0}
+}

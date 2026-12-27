@@ -10,6 +10,8 @@ import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, screenerStorageKeys, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
+import { focusOpener, holdTableScroll, isPhone, setupPhoneMenu } from './core/phone-menu/phone-menu';
+import { phoneTableHeight } from './core/phone-menu/rules';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
 import {
   cents, dcf, DCF_DOC_FULL_VERSION, DCF_DOC_SCHEMA_VERSION, DCF_GAP_PCT, DCF_SBC_WARN_PCT, DcfDoc, dcfDocText, DcfEdit, DcfFeedInputs, DcfFields, dcfFieldsOf, DcfInput, dcfInputsFromMeta, DcfNumberField, dcfOwnNumbers, DcfResult, editDcfDoc, EPS_SOURCES, FCF_SOURCES, impliedGrowthOfFeed, REVERSE_DCF_MAX, REVERSE_DCF_MIN, EpsSource, marginOfSafety, parseDcfDoc, SCENARIO_NAMES, scenarioInput, valueGap,
@@ -4668,8 +4670,9 @@ function fitTableHeight(): void {
   const main = document.querySelector('main');
   const footer = document.querySelector('footer');
   const below = (card ? parseFloat(getComputedStyle(card).borderBottomWidth) : 0) + (main ? parseFloat(getComputedStyle(main).paddingBottom) : 0) + (footer ? footer.getBoundingClientRect().height : 0);
-  const max = Math.max(240, window.innerHeight - rect.top - below);
+  const max = isPhone() ? phoneTableHeight(window.innerHeight, below) : Math.max(240, window.innerHeight - rect.top - below);
   el.tableScroll.style.maxHeight = `${max}px`;
+  holdTableScroll(el.tableScroll);
 }
 
 // =========================================================================
@@ -4980,6 +4983,7 @@ function bindEvents(): void {
   }, { passive: true });
 
   window.addEventListener('resize', fitTableHeight);
+  window.addEventListener('scroll', () => holdTableScroll(el.tableScroll), { passive: true });
   window.addEventListener('load', fitTableHeight);
   if (document.fonts && document.fonts.ready) void document.fonts.ready.then(fitTableHeight); // the first fit ran before the fonts were in
   if (typeof ResizeObserver === 'function') {
@@ -6540,7 +6544,7 @@ function setSignalsOpen(open: boolean): void {
   signalsView.open = open;
   el.signalsBtn.setAttribute('aria-expanded', String(open));
   renderSignals();
-  if (open) { void loadSignals(); el.signalsClose.focus(); } else el.signalsBtn.focus();
+  if (open) { void loadSignals(); el.signalsClose.focus(); } else focusOpener(el.signalsBtn);
 }
 
 /** #signals opens the Signals view, #sectors the Sectors page, #ticker=AAPL the ticker page (links of the weekly issue); true when the hash was one of them */
@@ -7051,7 +7055,7 @@ function setSectorsOpen(open: boolean): void {
   if (!open) { sectorsView.zoom = null; sectorsView.colorPop = null; renderSectorsZoom(); }
   el.sectorsBtn.setAttribute('aria-expanded', String(open));
   renderSectors();
-  if (open) { void loadSectors(); el.sectorsClose.focus(); } else el.sectorsBtn.focus();
+  if (open) { void loadSectors(); el.sectorsClose.focus(); } else focusOpener(el.sectorsBtn);
 }
 
 // history chart (zoom)
@@ -7398,7 +7402,7 @@ function setGuideOpen(open: boolean): void {
   el.guideBtn.setAttribute('aria-expanded', String(open));
   renderGuide();
   if (open) el.guideSearch.focus();
-  else el.guideBtn.focus();
+  else focusOpener(el.guideBtn);
 }
 
 function bindScreenerEvents(): void {
@@ -7532,7 +7536,7 @@ function setupActionsMenu(): void {
   if (!trigger || !panel || panel.dataset.amReady) return;
   panel.dataset.amReady = '1';
   document.body.appendChild(panel);
-  const items = (): HTMLElement[] => Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  const items = (): HTMLElement[] => Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"], [role="switch"]'));
   const enabled = (): HTMLElement[] => items().filter(item => !item.hasAttribute('disabled') && item.getAttribute('aria-disabled') !== 'true');
   const isOpen = (): boolean => !panel.hidden;
   const place = (): void => {
@@ -7581,6 +7585,7 @@ function setupActionsMenu(): void {
   });
   trigger.addEventListener('dragenter', () => open(false));
   panel.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.target instanceof HTMLInputElement && event.target.type === 'number' && event.key !== 'Escape') return; // typing the Hide stale days on a phone
     const list = enabled();
     const current = document.activeElement instanceof HTMLElement ? list.indexOf(document.activeElement) : -1;
     if (event.key === 'ArrowDown') { event.preventDefault(); focusItem(current + 1); }
@@ -7608,6 +7613,8 @@ function setupActionsMenu(): void {
   window.addEventListener('scroll', () => { if (isOpen()) place(); }, true);
 }
 setupActionsMenu();
+const actionsPanel = document.getElementById('actions-panel');
+if (actionsPanel) setupPhoneMenu(actionsPanel);
 
 /**
  * The 🔍 button right before ☰ (owner 2026-11-16): hides and shows the whole screener panel with a slide, its SCREENER title only collapses
