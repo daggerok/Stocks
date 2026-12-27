@@ -58,8 +58,7 @@
             <div id="lang-switch" class="ui-seg" role="group" aria-label="Language" data-i18n-aria="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="ru" aria-pressed="false">RU</button></div>
             <button type="button" id="signals-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="signals-page">Signals</button>
             <button type="button" id="sectors-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="sectors-page">Sectors</button>
-            <button type="button" id="settings-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="settings-panel" data-i18n="Settings" data-i18n-title="Your rules for the buy criteria and the scores">Settings</button>
-            <button type="button" id="guide-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="guide-panel">Guide</button>
+            <button type="button" id="settings-btn" class="ui-btn ui-sm" aria-expanded="false" aria-controls="settings-panel" data-i18n="Settings">Settings</button>
             <button type="button" aria-controls="app-summary" aria-expanded="false" aria-label="Stock catalog information" data-i18n-aria="Stock catalog information" id="ticker-count" class="ui-btn ui-sm is-on">
               Loading…
             </button>
@@ -113,9 +112,9 @@
             <button type="button" id="columns-btn" class="dd-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="columns-panel"><span class="dd-label" data-i18n="Columns:">Columns:</span><span class="dd-value" id="columns-summary">...</span><span class="dd-badge" id="columns-badge" hidden></span><svg class="dd-chev" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>
             <div id="columns-panel" class="dd-panel" hidden></div>
           </div>
-          <button type="button" id="filters-btn" class="dd-trigger" aria-pressed="true" title="Show or hide the row of filter inputs under the column headers" data-i18n-title="Show or hide the row of filter inputs under the column headers"><span class="dd-label" data-i18n="Filters:">Filters:</span><span class="dd-value" id="filters-summary">on</span><span class="dd-badge" id="filters-badge" hidden></span></button>
-          <button type="button" id="rank-btn" class="dd-trigger ui-narrow" aria-pressed="false" title="Sticky #: number the rows by their rank in the sorted table before the column filters, so filtered rows keep their rank (1, 4, 7...). Off: 1..N of the shown rows" data-i18n-title="Sticky #: number the rows by their rank in the sorted table before the column filters, so filtered rows keep their rank (1, 4, 7...). Off: 1..N of the shown rows"><span class="dd-label" data-i18n="Sticky #:">Sticky #:</span><span class="dd-value" id="rank-summary">off</span></button>
-          <label id="stale-control" class="ui-btn ui-group" title="Hide stocks whose prices are older than the given number of days or have no known as-of date" data-i18n-title="Hide stocks whose prices are older than the given number of days or have no known as-of date">
+          <button type="button" id="filters-btn" class="dd-trigger" aria-pressed="true"><span class="dd-label" data-i18n="Filters:">Filters:</span><span class="dd-value" id="filters-summary">on</span><span class="dd-badge" id="filters-badge" hidden></span></button>
+          <button type="button" id="rank-btn" class="dd-trigger ui-narrow" aria-pressed="false"><span class="dd-label" data-i18n="Sticky #:">Sticky #:</span><span class="dd-value" id="rank-summary">off</span></button>
+          <label id="stale-control" class="ui-btn ui-group">
             <input type="checkbox" role="switch" id="stale-toggle" class="ui-switch" />
             <span class="dd-label" data-i18n="Hide stale >">Hide stale &gt;</span>
             <input type="number" id="stale-days" min="1" max="3650" value="10" class="ui-bare" />
@@ -125,7 +124,8 @@
           <!-- Actions menu (☰ at the right end of the toolbar, owner 2026-11-15): the action buttons keep their ids and handlers, setupActionsMenu() in main.tsx opens and closes it -->
           <div class="am-root">
             <button type="button" id="screener-toggle-btn" class="ui-btn ui-icon am-trigger scr-toggle" aria-expanded="false" aria-controls="screener-panel" aria-label="Show the screener panel" title="Show the screener panel"><i data-ui-icon="search"></i></button>
-            <button type="button" id="actions-btn" class="ui-btn ui-icon am-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="actions-panel" aria-label="Actions" data-i18n-aria="Actions" title="Actions: copy tickers, export, clear, blacklist" data-i18n-title="Actions: copy tickers, export, clear, blacklist"><i data-ui-icon="menu"></i></button>
+            <button type="button" id="guide-btn" class="ui-btn ui-icon am-trigger" aria-haspopup="dialog" aria-expanded="false" aria-controls="guide-panel" aria-label="Guide and metric reference">📖</button>
+            <button type="button" id="actions-btn" class="ui-btn ui-icon am-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="actions-panel" aria-label="Actions" data-i18n-aria="Actions"><i data-ui-icon="menu"></i></button>
             <div id="actions-panel" class="am-panel ui-pop" role="menu" aria-label="Actions" data-i18n-aria="Actions" hidden>
               <button id="copy-btn" disabled class="am-item dd-opt am-copy" data-i18n="Copy Tickers" role="menuitem" data-am-keep>Copy Tickers</button>
               <button id="export-csv-btn" disabled title="Download the shown rows with all their columns as a CSV file, in the shown order, starting with the # column" data-i18n-title="Download the shown rows with all their columns as a CSV file, in the shown order, starting with the # column" class="am-item dd-opt am-csv" data-i18n="Export .csv" role="menuitem">Export .csv</button>

@@ -36,7 +36,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 5. Press 🔍 for the Screener: click a preset chip to use it, `¬` to exclude it, `▾` to see how many stocks are left after each condition
 6. Press Sectors to compare the 11 S&P 500 sectors with their own past and with the S&P 500 and the Nasdaq-100, and Signals to see what changed lately
 7. The `☰` menu copies tickers, exports .csv and .txt, edits the Blacklist and resets the page
-8. `EN` and `RU` switch the language, the theme button cycles light, dark and system. Hover a column header for its formula, or press Guide for all of them
+8. `EN` and `RU` switch the language, the theme button cycles light, dark and system. Hover a column header for a short explanation, or press `📖` for the full Guide
 9. On a phone swipe up to move the panels away and swipe down at the top of the table to bring them back
 
 [back to contents](#toc)
@@ -53,7 +53,8 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Column type badge: click to change the type, Shift+click to detect it again
 - Clear Filters, a button above the table while something narrows it: column filters, the search, screener presets and the Members filter go in one click
 - Sticky # numbers the rows by their rank in the sorted table
-- Sort by any column, with column tooltips that explain each metric
+- Sort by any column
+- Short tooltips on columns, scores and buttons: what it is, an example and how to read it; press and hold on a touch screen
 - Metrics: dividends and growth, payout, valuation multiples, margins, ROIC, debt and liquidity, growth rates, momentum from 1 day to 52 weeks, price and total returns up to 10 years
 
 **Selection and Watchlist**
@@ -94,10 +95,10 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 
 **Page**
 - Settings of the scoring rules: rank weights, missing data, dividend cut window, stops, ROIC and Chowder bars, Balanced compounder and the 0-100 scores, with a reset per group
-- Guide with every metric, its formula, every scoring rule and setting, and how the screener works, with search
+- Guide behind the `📖` button with every metric, its formula, the levels of every buy criterion, every scoring rule and setting, and how the screener works, with search
 - English and Russian switch
 - Light, dark and system theme
-- On a phone the panels scroll away with the page, so the table and its column header take the whole screen, and Signals, Sectors, Settings, Guide, Filters, Sticky #, Hide stale and the language switch live in the `☰` menu
+- On a phone the panels scroll away with the page, so the table and its column header take the whole screen, and Signals, Sectors, Settings, Filters, Sticky #, Hide stale and the language switch live in the `☰` menu
 - Content fades out softly where the table, the lists and the windows scroll under a still edge
 - Links that open a view: `#ticker=AAPL`, `#sectors` and `#signals`
 - Choices are remembered in the browser
@@ -143,7 +144,7 @@ bun run build                             # the production site into dist/
 - Prices, dividends, returns, market cap, sector and estimates: Yahoo Finance
 - Logos: Wikidata (logo image, small logo or icon) -> Wikimedia Commons thumbnails, 120 px wide, public domain, CC0, CC BY and CC BY-SA files only; about a fifth of all tickers and most large companies have one. Files, their sources and the credits: `api/stocks/logos/index.json`, `attribution.json` and `credits.html`
 - Percent values are plain numbers (`12.5` is 12.5%), money is USD, an unavailable value is empty and never `0`; most banks and insurers have no operating margin
-- Every metric is a table column; hover a header for its formula
+- Every metric is a table column; its formula is in the Guide (`📖`)
 
 [back to contents](#toc)
 
@@ -197,7 +198,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 5. Нажми 🔍, чтобы открыть скринер: клик по чипу включает пресет, `¬` исключает его, `▾` показывает, сколько акций остаётся после каждого условия
 6. Кнопка «Секторы» сравнивает 11 секторов S&P 500 с их прошлым, с S&P 500 и Nasdaq-100, а «Сигналы» показывают, что изменилось за последнее время
 7. Меню `☰` копирует тикеры, экспортирует .csv и .txt, редактирует чёрный список и сбрасывает страницу
-8. `EN` и `RU` переключают язык, кнопка темы меняет светлую, тёмную и системную. Наведи на заголовок колонки, чтобы увидеть формулу, или нажми «Справка», там они все
+8. `EN` и `RU` переключают язык, кнопка темы меняет светлую, тёмную и системную. Наведи на заголовок колонки, чтобы увидеть короткое объяснение, или нажми `📖`, там полная справка
 9. На телефоне свайп вверх убирает панели, а свайп вниз в начале таблицы возвращает их
 
 [к оглавлению](#toc)
@@ -214,7 +215,8 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Бейдж типа колонки: клик меняет тип, Shift+клик определяет его заново
 - «Очистить фильтры», кнопка над таблицей, пока что-то её сужает: фильтры колонок, поиск, пресеты скринера и фильтр «Состав» снимаются одним нажатием
 - Sticky # нумерует строки по месту в отсортированной таблице
-- Сортировка по любой колонке, подсказки к колонкам объясняют каждую метрику
+- Сортировка по любой колонке
+- Короткие подсказки у колонок, оценок и кнопок: что это, пример и как читать; на сенсорном экране нажми и подержи
 - Метрики: дивиденды и их рост, доля выплат, мультипликаторы, маржа, ROIC, долг и ликвидность, темпы роста, импульс от 1 дня до 52 недель, ценовая и полная доходность до 10 лет
 
 **Выбор и «Избранное»**
@@ -255,10 +257,10 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 
 **Страница**
 - «Настройки» правил оценки: веса ранга, нет данных, окно снижения дивиденда, стопы, планки ROIC и Chowder, «Сбалансированный компаундер» и оценки 0-100, со сбросом каждой группы
-- «Справка»: каждая метрика, её формула, каждое правило и настройка оценок и как работает скринер, с поиском
+- Справка по кнопке `📖`: каждая метрика, её формула, уровни каждого критерия покупки, каждое правило и настройка оценок и как работает скринер, с поиском
 - Переключатель английского и русского
 - Светлая, тёмная и системная тема
-- На телефоне панели уезжают вместе со страницей, и таблица с заголовками колонок занимает весь экран, а «Сигналы», «Секторы», «Настройки», «Справка», «Фильтры», Sticky #, «Скрыть старые» и переключатель языка лежат в меню `☰`
+- На телефоне панели уезжают вместе со страницей, и таблица с заголовками колонок занимает весь экран, а «Сигналы», «Секторы», «Настройки», «Фильтры», Sticky #, «Скрыть старые» и переключатель языка лежат в меню `☰`
 - Содержимое мягко исчезает там, где таблица, списки и окна прокручиваются под неподвижный край
 - Ссылки, которые открывают нужный вид: `#ticker=AAPL`, `#sectors` и `#signals`
 - Выбор запоминается в браузере
@@ -304,7 +306,7 @@ bun run build                             # сборка сайта в dist/
 - Цены, дивиденды, доходности, капитализация, сектор и прогнозы: Yahoo Finance
 - Логотипы: Wikidata (логотип, малый логотип или иконка) -> миниатюры Wikimedia Commons шириной 120 px, только файлы public domain, CC0, CC BY и CC BY-SA; логотип есть примерно у пятой части тикеров и у большинства крупных компаний. Файлы, их источники и авторы: `api/stocks/logos/index.json`, `attribution.json` и `credits.html`
 - Проценты записаны обычными числами (`12.5` это 12.5%), деньги в USD, недоступное значение пустое и никогда не `0`; у большинства банков и страховщиков нет операционной маржи
-- Каждая метрика это колонка таблицы; наведи на заголовок, чтобы увидеть формулу
+- Каждая метрика это колонка таблицы; её формула в справке (`📖`)
 
 [к оглавлению](#toc)
 

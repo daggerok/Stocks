@@ -400,9 +400,12 @@ input.ui-input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:n
 
     .dd-root{position:relative}
     /* Custom tooltip: one fixed element in <body>, above every other layer of the app */
-    .hub-tip{position:fixed;left:0;top:0;z-index:var(--ui-z-tip);max-width:min(22rem,calc(100vw - 16px));padding:.4rem .6rem;border-radius:var(--ui-r-control);background:#0f172a;color:#f8fafc;border:1px solid #1e293b;font-size:var(--ui-fs-chip);line-height:1.4;font-weight:500;white-space:pre-line;overflow-wrap:anywhere;box-shadow:var(--ui-shadow-tip);pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s ease,visibility 0s .12s}
+    /* the same glass card as the hints of accounts (src/viewer/ui/Tip.tsx): the head bold, the pointer goes through it */
+    .hub-tip{position:fixed;left:0;top:0;z-index:var(--ui-z-tip);max-width:min(20rem,calc(100vw - 16px));padding:.75rem 1rem;border-radius:.75rem;background:color-mix(in srgb,#fff 88%,transparent);color:#475569;border:1px solid #e2e8f0;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:.75rem;line-height:1.5;font-weight:400;white-space:pre-line;overflow-wrap:anywhere;box-shadow:var(--ui-shadow-tip);pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s ease,visibility 0s linear .12s}
+    .hub-tip strong{font-weight:600;color:#0f172a}
     .hub-tip.is-open{opacity:1;visibility:visible;transition:opacity .12s ease}
-    .dark .hub-tip{background:#1e293b;color:#f1f5f9;border-color:#475569}
+    .dark .hub-tip{background:color-mix(in srgb,#0f172a 88%,transparent);color:#cbd5e1;border-color:#334155}
+    .dark .hub-tip strong{color:#f1f5f9}
     @media (prefers-reduced-motion:reduce){.hub-tip,.hub-tip.is-open{transition:none}}
 
     .dd-panel{position:fixed;left:0;top:0;z-index:var(--ui-z-pop);display:flex;flex-direction:column;width:21rem;max-width:calc(100vw - 2rem);overflow:hidden;opacity:0;transform:translateY(-4px) scale(.98);transform-origin:top left;transition:opacity .14s ease,transform .14s ease}
@@ -792,7 +795,7 @@ html.tp-hosted #tp-switches{display:none}
 #selected-tabs-bar>button:nth-child(1){width:9.5rem}
 #selected-tabs-bar>button:nth-child(4),#selected-tabs-bar>button:nth-child(5){width:7rem}
 #lang-switch>button{width:2.25rem;padding:0}
-#signals-btn,#sectors-btn,#guide-btn{width:5rem}
+#signals-btn,#sectors-btn{width:5rem}
 #settings-btn{width:5.75rem}
 #ticker-count{width:7rem}
 #top-actions{gap:var(--ui-gap)}
@@ -831,10 +834,10 @@ html.tp-hosted #tp-switches{display:none}
 @media (max-width:639.98px){.sec-controls>.sec-group{display:flex;flex-wrap:wrap;width:100%;min-width:0}#sec-lookbacks,#sec-base,#sec-sort{flex:1 1 100%;min-width:0}#sectors-page .sec-controls .scr-label{text-align:left}#sec-zoom-series button{flex:1 1 auto;padding:0 .5rem}}
 /* the search: at least 11rem so the placeholder stays readable; it takes the rest of its row up to 24.125rem */
 @media (min-width:1024px){#toolbar-panel .am-row{flex:1 1 11rem;min-width:11rem;max-width:24.125rem}}
-/* narrow desktop: 🔍 and ☰ end the first row beside the shorter search, never a third row of their own */
+/* narrow desktop: 🔍, 📖 and ☰ end the first row beside the shorter search, never a third row of their own */
 @media (min-width:64rem) and (max-width:79.999rem){#toolbar-panel>.am-row,#toolbar-panel>#tabs-bar,#toolbar-panel>.dd-root:has(>#exchange-btn),#toolbar-panel>.dd-root:has(>#sector-btn),#toolbar-panel>.am-root{order:-1}}
 #actions-panel{width:15rem}
-/* phone: the language, Signals, Sectors, Guide, the count and the theme do not fit one row of the top panel; they wrap to the right instead of poking out */
+/* phone: the language, Signals, Sectors, the count and the theme do not fit one row of the top panel; they wrap to the right instead of poking out */
 @media (max-width:639.98px){#top-actions{flex-wrap:wrap;justify-content:flex-end;flex-shrink:1;min-width:0;max-width:100%}}
 /* ticker page head: the title, the switches and the close button on the first row, the section tabs in one scrolling row under them, so the head keeps one height in EN and RU and on a phone */
 .tp-card .guide-head{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:.625rem .75rem}
@@ -853,7 +856,7 @@ html.tp-hosted #tp-switches{display:none}
 .am-bar.flex-col > *{grid-column:1 / -1}
 .am-bar.flex-col > .am-row{grid-column:1;grid-row:1;justify-self:stretch}
 .am-bar.flex-col > .am-root{grid-column:2;grid-row:1}
-.am-bar:not(.flex-col) > .am-row{order:-2;flex:1 1 calc(100% - 6.5rem)}
+.am-bar:not(.flex-col) > .am-row{order:-2;flex:1 1 calc(100% - 9.5rem)}
 .am-bar:not(.flex-col) > .am-root{order:-1}
 }
 .am-row > *{flex:1 1 auto;min-width:0}

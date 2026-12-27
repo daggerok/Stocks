@@ -10,6 +10,9 @@ import { apiMode, dataBases, joinParts, loadDataset } from 'scores-core/loader';
 import { createScreenerUi, iconButtonHtml, iconFileHtml, isUiIcon, numberInput, numberOrNull, screenerStorageKeys, uiIcon } from './core/screener-ui';
 import { countFilters } from './core/clear-filters/count';
 import { ClearFiltersPill, createClearFiltersPill } from './core/clear-filters/pill';
+import { CONTROL_TIPS } from './core/controls/tips';
+import { gridTip } from './core/metrics/grid-tips';
+import { columnTip, tipText } from './core/metrics/tips';
 import { focusOpener, holdTableScroll, isPhone, setupPhoneMenu } from './core/phone-menu/phone-menu';
 import { phoneTableHeight } from './core/phone-menu/rules';
 import { createSimilarContext, filterFromX, SIMILAR_CONFIG_URL, SimilarConfig, SimilarContext, SimilarResult, similarTo, validateSimilarConfig } from './core/similar';
@@ -63,7 +66,7 @@ type ActiveTab = string;
 type SortDirection = 'asc' | 'desc';
 type TabInfo = { id: ActiveTab; label: string; count: number | string; disabled?: boolean };
 type CellFormat = 'pct' | 'x' | 'pp' | 'money' | 'price' | 'int' | 'basis' | 'date' | 'text';
-type Col = { key: string; label: string; group: string; fmt: CellFormat; tip: string };
+type Col = { key: string; label: string; group: string; fmt: CellFormat };
 
 const DASH = '–'; // placeholder for null / unavailable values, never 0
 const THEME_KEY = 'stocks-theme';
@@ -124,20 +127,20 @@ const DETAIL_TABS: Array<{ key: string; label: string }> = [
 
 const NUMERIC_HISTORY_HEADERS = ['Close', 'Adj Close', 'Volume'];
 
-const GROWTH_NAMES: Array<[string, string, string]> = [
-  ['revenue', 'Revenue', 'revenue'],
-  ['eps', 'EPS', 'diluted EPS'],
-  ['fcf', 'FCF', 'free cash flow (operating cash flow minus CapEx)'],
-  ['ebitda', 'EBITDA', 'EBITDA (operating income plus depreciation and amortization)'],
-  ['capex', 'CapEx', 'capital expenditures'],
-  ['assets', 'Assets', 'total assets'],
-  ['debt', 'Debt', 'total debt'],
+const GROWTH_NAMES: Array<[string, string]> = [
+  ['revenue', 'Revenue'],
+  ['eps', 'EPS'],
+  ['fcf', 'FCF'],
+  ['ebitda', 'EBITDA'],
+  ['capex', 'CapEx'],
+  ['assets', 'Assets'],
+  ['debt', 'Debt'],
 ];
-const MARGIN_NAMES: Array<[string, string, string]> = [
-  ['netMargin', 'Net Margin', 'net income / revenue'],
-  ['grossMargin', 'Gross Margin', 'gross profit / revenue'],
-  ['ebitdaMargin', 'EBITDA Margin', 'EBITDA / revenue'],
-  ['fcfMargin', 'FCF Margin', 'free cash flow / revenue'],
+const MARGIN_NAMES: Array<[string, string]> = [
+  ['netMargin', 'Net Margin'],
+  ['grossMargin', 'Gross Margin'],
+  ['ebitdaMargin', 'EBITDA Margin'],
+  ['fcfMargin', 'FCF Margin'],
 ];
 
 // the buy criteria (src/core/scoring/buy-criteria.ts): integers, group sums, derived values and flags, computed per row by stockRow
@@ -150,90 +153,72 @@ const BUY_SIGNED_KEYS: string[] = BUY_CRITERION_IDS.concat(BUY_SUM_IDS, ['buyRan
 
 function buildColumns(): Col[] {
   const cols: Col[] = [];
-  const add = (key: string, label: string, group: string, fmt: CellFormat, tip: string) => { cols.push({ key, label, group, fmt, tip }); };
+  const add = (key: string, label: string, group: string, fmt: CellFormat) => { cols.push({ key, label, group, fmt }); };
   // the five scores and the total score (src/core/scoring, plan stage 5): computed in the page, colored by the config thresholds
-  add('statusScore', 'Total score', 'Scores', 'int', 'Total score - the five scores weighted by the archetype (0-100); the status compares it with the thresholds of the archetype.');
-  add('scoreCheap', 'Cheap', 'Scores', 'int', 'Cheap score 0-100 - PEGs, forward against TTM P/E, own 5-year P/E and P/FCF percentiles, forward P/E in the sector and among peers.');
-  add('scoreQuality', 'Quality', 'Scores', 'int', 'Quality score 0-100 - ROIC, margin trends, cash conversion.');
-  add('scoreSafety', 'Safety', 'Scores', 'int', 'Safety score 0-100 - debt, interest coverage, Altman Z, Piotroski F, stable earnings.');
-  add('scoreDividend', 'Dividend', 'Scores', 'int', 'Dividend score 0-100 - streak, no cuts, growth, payout, yield; payers only.');
-  add('scoreEntry', 'Entry', 'Scores', 'int', 'Entry point score 0-100 - drop from the highs, 52-week range position, sigma from the 60-day mean; lowered when EPS estimates fall.');
-  add('pe', 'P/E', 'Valuation', 'x', 'P/E - price divided by trailing twelve month earnings per share (Yahoo Finance snapshot). Unavailable for loss makers and for ADRs whose reporting currency differs from the price currency.');
-  add('forwardPe', 'Fwd P/E', 'Valuation', 'x', 'Forward P/E - price divided by the analyst consensus EPS estimate for the next fiscal year (Yahoo Finance).');
-  add('ps', 'P/S', 'Valuation', 'x', 'P/S - market cap divided by trailing twelve month revenue.');
-  add('forwardPs', 'Fwd P/S', 'Valuation', 'x', 'Forward P/S - market cap divided by the analyst consensus revenue estimate for the next fiscal year.');
-  add('pFcf', 'P/FCF', 'Valuation', 'x', 'P/FCF - market cap divided by trailing twelve month free cash flow. Blank when free cash flow is not positive.');
-  add('evEbitda', 'EV/EBITDA', 'Valuation', 'x', 'EV/EBITDA - enterprise value divided by trailing twelve month EBITDA (Yahoo Finance).');
-  add('fcfToEbitda', 'FCF/EBITDA', 'Valuation', 'pct', 'FCF/EBITDA - cash conversion: trailing twelve month free cash flow as a percentage of EBITDA.');
-  add('pb', 'P/B', 'Valuation', 'x', 'P/B - price divided by book value per share.');
-  add('dividendYield', 'Dividend Yield', 'Dividends', 'pct', 'Dividend Yield - dividends paid over the last 12 months divided by the last close. 0% means no payments in the last year.');
-  add('dividendGrowth', 'Div Growth 1Y', 'Dividends', 'pct', 'Dividend per share growth of the last complete calendar year over the year before (sum of ex-dates, split adjusted).');
-  add('dividendGrowth3y', 'Div Growth 3Y', 'Dividends', 'pct', 'Dividend per share CAGR over 3 complete calendar years.');
-  add('dividendGrowth5y', 'Div Growth 5Y', 'Dividends', 'pct', 'Dividend per share CAGR over 5 complete calendar years.');
-  add('payoutRatio', 'Payout Ratio', 'Dividends', 'pct', 'Payout Ratio - dividends paid (cash flow statement) divided by net income of the latest fiscal year.');
-  add('fcfPayout', 'FCF Payout', 'Dividends', 'pct', 'FCF Payout - dividends paid divided by free cash flow of the latest fiscal year. Blank when free cash flow is not positive.');
-  add('quickRatio', 'Quick Ratio', 'Balance sheet', 'x', 'Quick Ratio - (cash and short-term investments + receivables) / current liabilities at the latest fiscal year end.');
-  add('currentRatio', 'Current Ratio', 'Balance sheet', 'x', 'Current Ratio - current assets / current liabilities at the latest fiscal year end.');
-  add('debtToEquity', 'D/E', 'Balance sheet', 'x', 'Debt to Equity - total debt / shareholders equity at the latest fiscal year end. Blank when equity is not positive.');
-  add('netDebtToEbitda', 'NetDebt/EBITDA', 'Balance sheet', 'x', 'Net Debt / EBITDA - (total debt - cash, short-term and long-term investments) / EBITDA. Negative means net cash. Blank when EBITDA is not positive.');
-  add('roic', 'ROIC', 'Balance sheet', 'pct', 'ROIC - operating income after tax divided by average invested capital (debt + equity - cash).');
+  add('statusScore', 'Total score', 'Scores', 'int');
+  add('scoreCheap', 'Cheap', 'Scores', 'int');
+  add('scoreQuality', 'Quality', 'Scores', 'int');
+  add('scoreSafety', 'Safety', 'Scores', 'int');
+  add('scoreDividend', 'Dividend', 'Scores', 'int');
+  add('scoreEntry', 'Entry', 'Scores', 'int');
+  add('pe', 'P/E', 'Valuation', 'x');
+  add('forwardPe', 'Fwd P/E', 'Valuation', 'x');
+  add('ps', 'P/S', 'Valuation', 'x');
+  add('forwardPs', 'Fwd P/S', 'Valuation', 'x');
+  add('pFcf', 'P/FCF', 'Valuation', 'x');
+  add('evEbitda', 'EV/EBITDA', 'Valuation', 'x');
+  add('fcfToEbitda', 'FCF/EBITDA', 'Valuation', 'pct');
+  add('pb', 'P/B', 'Valuation', 'x');
+  add('dividendYield', 'Dividend Yield', 'Dividends', 'pct');
+  add('dividendGrowth', 'Div Growth 1Y', 'Dividends', 'pct');
+  add('dividendGrowth3y', 'Div Growth 3Y', 'Dividends', 'pct');
+  add('dividendGrowth5y', 'Div Growth 5Y', 'Dividends', 'pct');
+  add('payoutRatio', 'Payout Ratio', 'Dividends', 'pct');
+  add('fcfPayout', 'FCF Payout', 'Dividends', 'pct');
+  add('quickRatio', 'Quick Ratio', 'Balance sheet', 'x');
+  add('currentRatio', 'Current Ratio', 'Balance sheet', 'x');
+  add('debtToEquity', 'D/E', 'Balance sheet', 'x');
+  add('netDebtToEbitda', 'NetDebt/EBITDA', 'Balance sheet', 'x');
+  add('roic', 'ROIC', 'Balance sheet', 'pct');
   [['Growth 1Y', '', '1Y'], ['Growth 3Y CAGR', '3y', '3Y'], ['Growth 5Y CAGR', '5y', '5Y']].forEach(([group, suffix, tag]) => {
-    GROWTH_NAMES.forEach(([name, label, what]) => {
-      const tip = suffix
-        ? `${label} Growth ${tag} - compound annual growth rate of ${what} over ${suffix.replace('y', '')} fiscal years. Blank when an endpoint is not positive.`
-        : `${label} Growth 1Y - change of ${what} over the previous fiscal year, relative to the absolute previous value.`;
-      add(`${name}Growth${suffix}`, `${label} ${tag}`, group, 'pct', tip);
-    });
+    GROWTH_NAMES.forEach(([name, label]) => add(`${name}Growth${suffix}`, `${label} ${tag}`, group, 'pct'));
   });
-  MARGIN_NAMES.forEach(([key, label, what]) => add(key, label, 'Margins', 'pct', `${label} - ${what}, latest fiscal year.`));
+  MARGIN_NAMES.forEach(([key, label]) => add(key, label, 'Margins', 'pct'));
   [['Margin change 1Y', '', '1Y'], ['Margin change 3Y', '3y', '3Y']].forEach(([group, suffix, tag]) => {
     MARGIN_NAMES.forEach(([key, label]) => {
-      add(`${key}Delta${suffix.replace('y', 'y')}`, `${label.replace(' Margin', '')} Δ ${tag}`, group, 'pp', `${label} change in percentage points versus ${tag === '1Y' ? 'the previous' : '3 fiscal years earlier'} fiscal year.`);
+      add(`${key}Delta${suffix.replace('y', 'y')}`, `${label.replace(' Margin', '')} Δ ${tag}`, group, 'pp');
     });
   });
-  const SHORT_PERF: Array<[string, string, string]> = [
-    ['perf1d', '1D', 'over the last trading day (the last daily candle)'], ['perf3d', '3D', 'over the last 3 trading days (daily candles)'],
-    ['perf1w', '1W', 'over the last 5 trading days (daily candles, 1 week of 5 trading days)'],
-    ['perfWtd', 'WTD', 'week to date: during the current calendar week from Monday, since the last close of the previous week'], ['perf2w', '2W', 'over the last 10 trading days (daily candles, 2 weeks of 5 trading days)'],
-    ['perf20d', '20D', 'over the last 20 trading days (daily candles)'], ['perf1m', '1M', 'since the close closest to the same day a month earlier (a Saturday takes Friday, a Sunday Monday)'],
-    ['perfMtd', 'MTD', 'month to date: during the current calendar month from the 1st, since the last close of the previous month'],
-    ['perf40d', '40D', 'over the last 40 trading days (daily candles)'], ['perf60d', '60D', 'over the last 60 trading days (daily candles)'],
-    ['perf1q', '1Q', 'since the close closest to the same day 3 months earlier (a Saturday takes Friday, a Sunday Monday)'],
-    ['perfQtd', 'QTD', 'quarter to date: during the current calendar quarter (Q1 Jan-Mar, Q2 Apr-Jun, Q3 Jul-Sep, Q4 Oct-Dec), since the last close of the previous quarter'],
-    ['perf4m', '4M', 'since the last close on or before the same date 4 months earlier'], ['perf6m', '6M', 'since the last close on or before the same date 6 months earlier'],
-    ['perf52w', '52W', 'since the last close on or before the same date 52 weeks earlier'],
-  ];
-  SHORT_PERF.forEach(([key, tag, span]) => {
-    add(key, `Perf ${tag}`, 'Performance', 'pct', `Performance ${tag} - price change ${span}, up to Return As Of; unadjusted closes.`);
+  [['perf1d', '1D'], ['perf3d', '3D'], ['perf1w', '1W'], ['perfWtd', 'WTD'], ['perf2w', '2W'], ['perf20d', '20D'], ['perf1m', '1M'], ['perfMtd', 'MTD'], ['perf40d', '40D'], ['perf60d', '60D'],
+    ['perf1q', '1Q'], ['perfQtd', 'QTD'], ['perf4m', '4M'], ['perf6m', '6M'], ['perf52w', '52W'],
+    ['perfYtd', 'YTD'], ['perf1y', '1Y'], ['perf3y', '3Y'], ['perf5y', '5Y'], ['perf10y', '10Y']].forEach(([key, tag]) => {
+    add(key, `Perf ${tag}`, 'Performance', 'pct');
   });
-  [['perfYtd', 'YTD'], ['perf1y', '1Y'], ['perf3y', '3Y'], ['perf5y', '5Y'], ['perf10y', '10Y']].forEach(([key, tag]) => {
-    add(key, `Perf ${tag}`, 'Performance', 'pct', `Performance ${tag} - cumulative price change from unadjusted closes (dividends not included).`);
-  });
-  [['ytd', 'YTD Return', 'YTD'], ['tr1y', 'TR 1Y', '1-year'], ['tr3y', 'TR 3Y', '3-year'], ['tr5y', 'TR 5Y', '5-year'], ['tr10y', 'TR 10Y', '10-year']].forEach(([key, label, tag]) => {
-    add(key, label, 'Total return', 'pct', `${label} - cumulative ${tag} total return from dividend- and split-adjusted closes.`);
+  [['ytd', 'YTD Return'], ['tr1y', 'TR 1Y'], ['tr3y', 'TR 3Y'], ['tr5y', 'TR 5Y'], ['tr10y', 'TR 10Y']].forEach(([key, label]) => {
+    add(key, label, 'Total return', 'pct');
   });
   [['cagr3y', 'CAGR 3Y'], ['cagr5y', 'CAGR 5Y'], ['cagr10y', 'CAGR 10Y'], ['siAnn', 'SI Ann.']].forEach(([key, label]) => {
-    add(key, label, 'Total return', 'pct', key === 'siAnn' ? 'Since-listing annualized total return over the available price history.' : `${label} - annualized total return.`);
+    add(key, label, 'Total return', 'pct');
   });
-  add('enterpriseValue', 'EV', 'Market', 'money', 'Enterprise Value - market cap plus debt minus cash (Yahoo Finance).');
-  add('beta', 'Beta', 'Market', 'x', 'Beta - sensitivity to the market (Yahoo Finance, 5-year monthly).');
-  add('range52w', '52W Range', 'Market', 'pct', '52W Range - where the price sits between the 52-week low (0%) and high (100%); sorts by that position. The range is the lowest and highest daily close of 52 weeks, the price the last close.');
-  add('week52High', '52W High', 'Market', 'price', '52-week high price.');
-  add('week52Low', '52W Low', 'Market', 'price', '52-week low price.');
+  add('enterpriseValue', 'EV', 'Market', 'money');
+  add('beta', 'Beta', 'Market', 'x');
+  add('range52w', '52W Range', 'Market', 'pct');
+  add('week52High', '52W High', 'Market', 'price');
+  add('week52Low', '52W Low', 'Market', 'price');
   // price and swing metrics (scripts/metrics/swing.ts): split-adjusted, not dividend-adjusted daily closes
-  add('pctFrom52wHigh', 'From 52W High', 'Swings', 'pct', 'From 52W High - (price / 52-week high - 1) x 100: 0 at the high, -20 means 20% below it.');
-  add('pctFromAth', 'From ATH', 'Swings', 'pct', 'From ATH - (price / all-time high close - 1) x 100. The all-time high is the highest daily close of the whole history, split adjusted, not dividend adjusted.');
-  add('athPrice', 'ATH', 'Swings', 'price', 'ATH - the highest daily close of the whole price history (split adjusted, not dividend adjusted); athDate and athBasis in the feed say when and over which history.');
-  add('volatility1y', 'Volatility 1Y', 'Swings', 'pct', 'Volatility 1Y - sample standard deviation of the last 252 daily log returns x sqrt(252) x 100. Blank with less than a year of closes.');
-  add('sigmaFromMean60d', 'Sigma 60D', 'Swings', 'x', 'Sigma from 60-day mean - (price - mean of the last 60 closes) / their standard deviation. Around -2 stretched down (buy zone), around +2 stretched up (sell zone).');
-  add('high60d', '60D High', 'Swings', 'price', '60D High - the highest of the last 60 daily closes: top of the latest swing.');
-  add('low60d', '60D Low', 'Swings', 'price', '60D Low - the lowest of the last 60 daily closes: bottom of the latest swing.');
-  add('sharesOutstanding', 'Shares', 'Market', 'int', 'Shares outstanding.');
+  add('pctFrom52wHigh', 'From 52W High', 'Swings', 'pct');
+  add('pctFromAth', 'From ATH', 'Swings', 'pct');
+  add('athPrice', 'ATH', 'Swings', 'price');
+  add('volatility1y', 'Volatility 1Y', 'Swings', 'pct');
+  add('sigmaFromMean60d', 'Sigma 60D', 'Swings', 'x');
+  add('high60d', '60D High', 'Swings', 'price');
+  add('low60d', '60D Low', 'Swings', 'price');
+  add('sharesOutstanding', 'Shares', 'Market', 'int');
   // every other registry metric of a stock is a column too (owner answers N8, N16, N23: no metric only in the screener; all visible):
-  // label and tip from the registry, texts and flags as text columns, dates as date columns
+  // label from the registry, texts and flags as text columns, dates as date columns
   const reg = (key: string, group: string, fmt: CellFormat, id = key) => {
     const def = REGISTRY.byId[id];
-    add(key, def ? def.name.en : id, group, fmt, def ? `${def.name.en} - ${def.short.en}. ${def.formula}` : id);
+    add(key, def ? def.name.en : id, group, fmt);
   };
   [['revenueTtm', 'money'], ['netIncomeTtm', 'money'], ['fcfTtm', 'money'], ['peg', 'x'], ['pegHist', 'x'], ['pegGrowthSource', 'text'], ['forwardToTtmPe', 'x'],
     ['epsGrowthNextYearEst', 'pct'], ['epsGrowth5yEst', 'pct'], ['epsRevision30d', 'pct'], ['pePct5y', 'pct'], ['pFcfPct5y', 'pct'], ['fcfYield', 'pct'], ['fcfAfterSbcYield', 'pct'], ['pbExAoci', 'x'], ['pFfo', 'x'], ['netBuybackYield', 'pct'], ['shareholderYield', 'pct'], ['impliedGrowth', 'pct'], ['impliedGrowthGap', 'pp'], ['pTbv', 'x'], ['navPerShare', 'price'], ['pNav', 'x']].forEach(([key, fmt]) => reg(key, 'Valuation', fmt as CellFormat));
@@ -258,10 +243,10 @@ function buildColumns(): Col[] {
     reg(id, group, (def && UNIT_FMT[def.unit]) || 'x');
   });
   COMPOUNDER_CRITERION_IDS.forEach(id => reg(id, 'Buy criteria', 'int'));
-  add('basisCls', 'Source', 'Data', 'basis', 'Source of the fundamentals: SEC = EDGAR XBRL annual filings; SEC+Y = SEC with gaps filled from Yahoo; Yahoo = Yahoo annual statements only. Hover a badge for the full text.');
-  add('fyTs', 'FY As Of', 'Data', 'date', 'fundamentalsAsOf - the end of the latest fiscal year the fundamentals describe.');
-  add('ttmTs', 'TTM As Of', 'Data', 'date', 'ttmAsOf - the end of the latest quarter of the trailing twelve months (the last fiscal year end when the issuer files no quarters).');
-  add('perfTs', 'Return As Of', 'Data', 'date', 'performanceAsOf - the date of the last price the returns are calculated as of.');
+  add('basisCls', 'Source', 'Data', 'basis');
+  add('fyTs', 'FY As Of', 'Data', 'date');
+  add('ttmTs', 'TTM As Of', 'Data', 'date');
+  add('perfTs', 'Return As Of', 'Data', 'date');
   return cols;
 }
 
@@ -293,43 +278,6 @@ function dateColumnText(key: string, row: any): string {
 const STRING_SORT_KEYS = ['ticker', 'name', 'exchange', 'sector', 'industry'];
 const ASC_FIRST_KEYS = ['ticker', 'name', 'exchange', 'sector', 'industry', 'section', 'metric', 'kind'];
 
-// Hover explanations for table headers (custom tooltips, see initTooltips).
-const COLUMN_TOOLTIPS: Record<string, string> = {
-  '#': 'Row number in the current table view (1, 2, 3...). Turn on Sticky # to keep each row\'s rank in the sorted table when column filters hide rows.',
-  Use: 'Use - check this box to add the stock to your Watchlist tab and to open its detail tabs.',
-  Ticker: 'Ticker symbol, as in the SEC company table (class shares use a dash: BRK-B).',
-  Company: 'Company name.',
-  Exchange: 'Primary listing exchange from the SEC company ticker table (Nasdaq, NYSE or Cboe).',
-  Sector: 'Sector from Yahoo Finance.',
-  Industry: 'Industry from Yahoo Finance.',
-  Price: 'Most recent closing price.',
-  'Market Cap': 'Market capitalization (Yahoo Finance): price times shares outstanding, in USD.',
-  Section: 'Section - grouping of the overview metric.',
-  Metric: 'Metric - overview metric name.',
-  Value: 'Overview metric value.',
-  Kind: 'Payment (one ex-dividend date) or Year (dividends per share summed over a calendar year).',
-  Period: 'Fiscal year end (fundamentals) or the date or year of the dividend.',
-  Amount: 'Dividend per share, split adjusted.',
-  Date: 'History date. Rows are month-end closes, daily only for the last 31 days.',
-  Close: 'Closing price on that date, unadjusted for dividends.',
-  'Adj Close': 'Close adjusted for splits and dividends.',
-  Volume: 'Shares traded on that date (summed over the month for monthly rows).',
-  Revenue: 'Revenue of the fiscal year.',
-  'Gross Profit': 'Gross profit of the fiscal year.',
-  'Operating Income': 'Operating income of the fiscal year.',
-  EBITDA: 'EBITDA - operating income plus depreciation and amortization.',
-  'Net Income': 'Net income of the fiscal year.',
-  EPS: 'Diluted earnings per share.',
-  'Operating CF': 'Net cash provided by operating activities.',
-  CapEx: 'Capital expenditures (payments for property, plant and equipment).',
-  FCF: 'Free cash flow - operating cash flow minus CapEx.',
-  'Dividends Paid': 'Cash paid for dividends (cash flow statement).',
-  Assets: 'Total assets at the fiscal year end.',
-  Cash: 'Cash and short-term investments at the fiscal year end.',
-  Debt: 'Total debt at the fiscal year end.',
-  Equity: 'Shareholders equity at the fiscal year end.',
-};
-COLS.forEach(col => { COLUMN_TOOLTIPS[col.label] = col.tip; });
 
 // =========================================================================
 // 2. DOM references, application state & compact catalog store
@@ -778,17 +726,38 @@ function colLabel(col: Col): string {
   return def ? pick(def.name) : L(col.label);
 }
 
-function getHeaderTooltip(header: string): string {
-  if (!header) return '';
-  const own = t(`tip.${header}`);
-  if (own !== `tip.${header}`) return own;
-  if (COLUMN_TOOLTIPS[header]) return COLUMN_TOOLTIPS[header];
-  const clean = String(header).trim();
-  const keys = Object.keys(COLUMN_TOOLTIPS);
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i].toLowerCase() === clean.toLowerCase()) return COLUMN_TOOLTIPS[keys[i]];
-  }
-  return clean;
+/** The one shape of every quick guide: the head, then what it is, an example and how to read or use it */
+function quickTip(head: string, meaning: string, example: string, read: string, readLabel = 'How to read'): string {
+  return tipText(head, [meaning, example && `${L('Example')}: ${example}`, read && `${L(readLabel)}: ${read}`]);
+}
+
+/** Tooltip of a table column by its key: header, Columns menu row and score badge show the same one (src/core/metrics/tips.ts) */
+function columnTipText(key: string): string {
+  const tip = columnTip(key);
+  return tip ? quickTip(pick(tip.name), pick(tip.meaning), pick(tip.example), pick(tip.read)) : key;
+}
+
+/** Tooltip of a sheet header of one stock by its English label (src/core/metrics/grid-tips.ts); Source and the like are table columns too */
+function gridTipText(header: string): string {
+  const tip = gridTip(header);
+  if (tip) return quickTip(L(header), pick(tip.meaning), pick(tip.example), pick(tip.read));
+  return header === '#' ? columnTipText('#') : L(header);
+}
+
+/** Tooltip of a score badge: the score of this stock, what it means and where good and weak start */
+function scoreTipText(key: string, value: number, details = ''): string {
+  const tip = columnTip(key);
+  if (!tip || !Number.isFinite(value)) return '';
+  const colors = scoringConfig ? scoringConfig.colors : { good: 70, bad: 40 };
+  return tipText(`${pick(tip.name)}: ${formatInteger(value)}`, [pick(tip.meaning), L('How to read: from {good} is good (green), below {bad} is weak (red)', colors), details]);
+}
+
+/** The tooltips of the toolbar and the top panel in the current language (src/core/controls/tips.ts) */
+function applyControlTips(): void {
+  Object.keys(CONTROL_TIPS).forEach(id => {
+    const node = document.getElementById(id), tip = CONTROL_TIPS[id];
+    if (node) node.title = quickTip(pick(tip.name), pick(tip.does), pick(tip.example), pick(tip.use), 'How to use');
+  });
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -2825,7 +2794,8 @@ function createDropdown(cfg: DropdownConfig): Dropdown {
  * the highest z-index. Works by delegation, so rows and headers that re-render
  * need no wiring: on first hover or keyboard focus a `title` moves to `data-tip`
  * (and becomes the aria-label of an icon-only control). Shown after a short
- * hover delay or immediately on keyboard focus, flipped above the element when
+ * hover delay, on a press and hold on a touch screen (a normal tap is never
+ * held back) or immediately on keyboard focus, flipped above the element when
  * there is no room below, clamped to the viewport, hidden on Esc, scroll or press.
  */
 function initTooltips(): void {
@@ -2837,6 +2807,7 @@ function initTooltips(): void {
   let current: any = null;
   let timer: any = 0;
   let pointerX = 0;
+  let byHold = false; // shown by a press and hold: stays when the finger is lifted, until the next tap or a scroll
 
   const textOf = (node: any): string => {
     const title = node.getAttribute('title');
@@ -2853,6 +2824,7 @@ function initTooltips(): void {
     clearTimeout(timer);
     if (current) current.removeAttribute('aria-describedby');
     current = null;
+    byHold = false;
     tip.classList.remove('is-open');
   }
 
@@ -2861,7 +2833,10 @@ function initTooltips(): void {
     if (!text || !document.contains(node)) { hide(); return; }
     current = node;
     node.setAttribute('aria-describedby', 'hub-tooltip');
-    tip.textContent = text;
+    // "head, empty line, lines": the head is bold (tipText); any other text is shown as it is
+    const cut = text.indexOf('\n\n');
+    tip.textContent = cut > 0 ? text.slice(cut + 1) : text;
+    if (cut > 0) { const head = document.createElement('strong'); head.textContent = text.slice(0, cut); tip.prepend(head); }
     tip.style.left = '0px';
     tip.style.top = '0px';
     const rect = node.getBoundingClientRect();
@@ -2885,6 +2860,7 @@ function initTooltips(): void {
     if (node) { textOf(node); timer = setTimeout(() => show(node), 350); }
   });
   document.addEventListener('pointerout', (event: any) => {
+    if (byHold) return;
     if (current && !current.contains(event.relatedTarget)) hide();
     else if (!current) clearTimeout(timer);
   });
@@ -2892,9 +2868,33 @@ function initTooltips(): void {
     const node = targetOf(event.target);
     if (node && typeof node.matches === 'function' && node.matches(':focus-visible')) { hide(); show(node); }
   });
-  document.addEventListener('focusout', hide);
+  document.addEventListener('focusout', () => { if (!byHold) hide(); });
   document.addEventListener('keydown', (event: any) => { if (event.key === 'Escape') hide(); });
-  document.addEventListener('pointerdown', hide);
+  // Touch: press and hold shows the tooltip, a tap works at once as before; only the click that ends a hold is swallowed
+  let holdX = 0;
+  let holdY = 0;
+  let held = false;
+  document.addEventListener('pointerdown', (event: any) => {
+    hide();
+    held = false;
+    if (event.pointerType !== 'touch' || !event.isPrimary) return;
+    const node = targetOf(event.target);
+    if (!node || (event.target.matches && event.target.matches('input:not([type=checkbox]), textarea, select'))) return; // a hold on a field selects its text
+    holdX = pointerX = event.clientX;
+    holdY = event.clientY;
+    timer = setTimeout(() => { held = true; show(node); byHold = true; }, 500);
+  });
+  document.addEventListener('pointermove', (event: any) => {
+    if (event.pointerType === 'touch' && !held && Math.hypot(event.clientX - holdX, event.clientY - holdY) > 10) clearTimeout(timer);
+  }, { passive: true });
+  ['pointerup', 'pointercancel'].forEach(type => document.addEventListener(type, (event: any) => { if (event.pointerType === 'touch') clearTimeout(timer); }));
+  document.addEventListener('contextmenu', event => { if (held) event.preventDefault(); });
+  document.addEventListener('click', event => {
+    if (!held) return;
+    held = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
   // A scroll hides an open tooltip but must not cancel one still waiting for its hover delay (layout code scrolls on its own).
   window.addEventListener('scroll', () => { if (tip.classList.contains('is-open')) hide(); }, { passive: true, capture: true });
   window.addEventListener('resize', hide);
@@ -3253,8 +3253,8 @@ function sortHeader(label: string, key: string, numeric = false, extraClass = ''
   const active = state.sortKey === key;
   const arrow = active ? (state.sortDir === 'asc' ? ' ↑' : ' ↓') : '';
   const align = numeric ? ' text-right' : '';
-  const tooltip = tip || getHeaderTooltip(label);
-  return `<th class="py-3.5 px-4${align}${extraClass ? ' ' + extraClass : ''}" title="${escapeHtml(tooltip)}"><div class="flex items-center gap-1.5${numeric ? ' justify-end' : ''}"><button data-sort="${escapeHtml(key)}" title="${escapeHtml(tooltip)}" class="uppercase tracking-wider hover:text-blue-600 dark:hover:text-blue-400 focus:outline-hidden focus:text-blue-600 dark:focus:text-blue-400">${escapeHtml(label)}${arrow}</button>${badge}</div></th>`;
+  const tooltip = tip || gridTipText(label);
+  return `<th class="py-3.5 px-4${align}${extraClass ? ' ' + extraClass : ''}" title="${escapeHtml(tooltip)}"><div class="flex items-center gap-1.5${numeric ? ' justify-end' : ''}"><button data-sort="${escapeHtml(key)}" title="${escapeHtml(tooltip)}" class="uppercase tracking-wider hover:text-blue-600 dark:hover:text-blue-400 focus:outline-hidden focus-visible:text-blue-600 dark:focus-visible:text-blue-400">${escapeHtml(label)}${arrow}</button>${badge}</div></th>`;
 }
 
 /** Header badge with the column type (auto-detected or set by the user); click cycles the type, Shift+click returns to auto-detection. */
@@ -3282,14 +3282,14 @@ function filterRowHtml(scope: string, cells: FilterCell[], leading: string): str
 const STICKY_RANK_TIP = 'Sticky rank: the position of the row in the table sorted by the current column, before the column filters. Column filters only hide rows, so the numbers keep gaps (1, 4, 7...); the sort, the search and the top panel (Watchlist, exchanges, sectors, blacklist, hide stale) rank again. Sticky # off: 1..N of the shown rows.';
 
 function indexHeader(): string {
-  return `<th class="py-3.5 px-4 w-12 text-center" title="${escapeHtml(state.stickyRank && currentFilterScope() ? L(STICKY_RANK_TIP) : getHeaderTooltip('#'))}">#</th>`;
+  return `<th class="py-3.5 px-4 w-12 text-center" title="${escapeHtml(state.stickyRank && currentFilterScope() ? L(STICKY_RANK_TIP) : columnTipText('#'))}">#</th>`;
 }
 
 function useHeader(): string {
   const ids = catalogIds();
   const keys = store ? store.ticker : [];
   const allSelected = ids.length > 0 && ids.every(id => state.selected.has(keys[id]));
-  return `<th class="catalog-sticky-col catalog-sticky-use py-3.5 px-4 w-20 text-center" title="${escapeHtml(getHeaderTooltip('Use'))}">
+  return `<th class="catalog-sticky-col catalog-sticky-use py-3.5 px-4 w-20 text-center" title="${escapeHtml(columnTipText('use'))}">
     <div class="inline-flex items-center justify-center gap-1">
       <input type="checkbox" id="select-all-checkbox" ${allSelected ? 'checked' : ''} class="ui-check" title="${escapeHtml(L('Select / Deselect all visible stocks'))}" />
       <span>${escapeHtml(L('Use'))}</span>
@@ -3363,8 +3363,7 @@ function cellHtml(col: Col, id: number): string {
     const m = s.raw[id].metrics || {};
     return range52wCellHtml({ range52w: m.range52w, week52Low: m.week52Low, week52High: m.week52High, range52wClose: m.price, range52wAsOf: m.performanceAsOf || s.raw[id].asOfDate, range52wBasis: 'Close' }, numCls);
   }
-  if (col.key === 'statusScore') { const tip = scoringTexts().tips.statusScore[id] || ''; return `<td class="${numCls}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${scoreBadgeHtml(s.num[col.key][id])}</td>`; }
-  if (SCORE_COLUMN_KEYS.includes(col.key)) return `<td class="${numCls}">${scoreBadgeHtml(s.num[col.key][id])}</td>`;
+  if (SCORE_COLUMN_KEYS.includes(col.key)) return `<td class="${numCls}">${scoreBadgeHtml(col.key, id)}</td>`;
   if (BUY_SIGNED_KEYS.includes(col.key)) {
     const v = s.num[col.key][id];
     if (!Number.isFinite(v)) return `<td class="${numCls}">${DASH}</td>`;
@@ -3673,7 +3672,7 @@ function renderCatalogTable(anchor: ViewAnchor | null = null): void {
       ${filterColumns.map(col => {
         const base = BASE_FILTER_COLUMNS.some(item => item.key === col.key);
         const numeric = col.kind === 'num';
-        return sortHeader(col.label, col.key, numeric, col.key === 'ticker' ? 'catalog-sticky-col catalog-sticky-ticker' : '', badgeFor(col), catalogHeaderTip(col.key));
+        return sortHeader(col.label, col.key, numeric, col.key === 'ticker' ? 'catalog-sticky-col catalog-sticky-ticker' : '', badgeFor(col), columnTipText(col.key));
       }).join('')}
     </tr>`;
   const filterLeading = `<th class="filter-cell"></th><th class="filter-cell catalog-sticky-col catalog-sticky-use"><div class="flex items-center justify-center gap-1 text-slate-400 dark:text-slate-500 text-[0.65rem] uppercase tracking-wider"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>filter</div></th>`;
@@ -3896,7 +3895,7 @@ function renderGrid(cols: GridCol[], rows: any[], emptyMessage: string, scope = 
   el.tableHead.innerHTML = `
     <tr>
       ${indexHeader()}
-      ${cols.map((col, i) => sortHeader(gridLabel(col.label), col.key, col.numeric, '', badge(col, i), getHeaderTooltip(gridTipKey(col.label)))).join('')}
+      ${cols.map((col, i) => sortHeader(gridLabel(col.label), col.key, col.numeric, '', badge(col, i), gridTipText(gridTipKey(col.label)))).join('')}
     </tr>${filterRow}
   `;
   bindSortHeaders();
@@ -4149,9 +4148,9 @@ function renderOverviewTable(stock: StockRef): void {
   el.tableHead.innerHTML = `
     <tr>
       ${indexHeader()}
-      ${sortHeader(L('Section'), 'section', false, '', '', getHeaderTooltip('Section'))}
-      ${sortHeader(L('Metric'), 'metric', false, '', '', getHeaderTooltip('Metric'))}
-      ${sortHeader(L('Value'), 'value', false, '', '', getHeaderTooltip('Value'))}
+      ${sortHeader(L('Section'), 'section', false, '', '', gridTipText('Section'))}
+      ${sortHeader(L('Metric'), 'metric', false, '', '', gridTipText('Metric'))}
+      ${sortHeader(L('Value'), 'value', false, '', '', gridTipText('Value'))}
     </tr>
   `;
   bindSortHeaders();
@@ -5024,7 +5023,7 @@ function bindEvents(): void {
 // Stocks screens stocks only: ETFs are screened in the ETFs hub over its own brand feeds (owner 2026-11-16, hub plan H4)
 // =========================================================================
 
-const GUIDE_SECTIONS = ['search', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
+const GUIDE_SECTIONS = ['search', 'tips', 'presets', 'scopes', 'missing', 'swings', 'buy', 'scores', 'archetypes', 'sectors', 'sectorpe', 'flags', 'thresholds', 'own', 'peers', 'similar', 'dcf', 'tenk', 'method', 'owndata', 'theme'];
 
 let stockCompanies: any[] = []; // rows of api/stocks/index.json
 let mineTickers: string[] | null = null; // the owner's list as the feed publishes it (index.json mineTickers), null before the feed has it
@@ -5167,17 +5166,6 @@ function passesScreener(id: number, mask: Uint8Array | null): boolean {
   return !!store && (!mask || mask[id] === 1);
 }
 
-/** Header tooltip of a catalog column: the registry name and short text in the current language, else the built-in English text */
-function catalogHeaderTip(key: string): string {
-  if (key === 'presets') return t('screener.badges.tip');
-  if (SCORING_TEXT_KEYS.includes(key)) return t(`scoring.col.${key}.tip`);
-  const def = REGISTRY.byId[key === 'athDateTs' ? 'athDate' : key];
-  if (def) return `${pick(def.name)}: ${pick(def.short)}`;
-  const base = BASE_FILTER_COLUMNS.filter(col => col.key === key)[0];
-  const own = COLS.filter(col => col.key === key)[0];
-  return getHeaderTooltip(base ? base.label : own ? own.label : key);
-}
-
 /** A sheet header (fundamentals, dividends, history) in the current language; "Revenue (EUR)" keeps the currency */
 function gridLabel(label: string): string {
   const match = /^(.*) \(([A-Z]{3})\)$/.exec(label);
@@ -5238,11 +5226,13 @@ function scoringSortArray(key: string): Float64Array {
 }
 
 /** A score 0-100 colored by the thresholds of the config: green from colors.good, red below colors.bad */
-function scoreBadgeHtml(value: number): string {
+function scoreBadgeHtml(key: string, id: number): string {
+  const value = store && store.num[key] ? store.num[key][id] : NaN;
   if (!Number.isFinite(value)) return DASH;
+  const tip = scoreTipText(key, value, key === 'statusScore' ? scoringTexts().tips.statusScore[id] || '' : '');
   const colors = scoringConfig ? scoringConfig.colors : { good: 70, bad: 40 };
   const cls = value >= colors.good ? 'is-good' : value < colors.bad ? 'is-bad' : 'is-mid';
-  return `<span class="scr-score ${cls}">${formatInteger(value)}</span>`;
+  return `<span class="scr-score ${cls}" title="${escapeHtml(tip)}">${formatInteger(value)}</span>`;
 }
 
 function scoringCellsHtml(id: number): string {
@@ -6255,7 +6245,7 @@ function overviewTabHtml(ticker: string, id: number): string {
     + `<div class="tp-kv tp-kv-wide"><span>${escapeHtml(t('tp.k.sector'))}</span><strong>${escapeHtml([raw.sector, raw.industry].filter(Boolean).join(' · ') || DASH)}</strong></div>`;
   const scoring = scoringRowOf(id);
   const texts = scoringTexts().texts;
-  const scores = SCORE_COLUMN_KEYS.map(key => `<div class="tp-kv"><span>${escapeHtml(metricLabel(key))}</span>${scoreBadgeHtml(s.num[key] ? s.num[key][id] : NaN)}</div>`).join('');
+  const scores = SCORE_COLUMN_KEYS.map(key => `<div class="tp-kv"><span>${escapeHtml(metricLabel(key))}</span>${scoreBadgeHtml(key, id)}</div>`).join('');
   const status = scoring && scoring.status ? `<span class="scr-status is-${scoring.status}">${escapeHtml(texts.status[id])}</span>` : DASH;
   return `<section class="tp-section" data-tp-section="overview">
     <h3>${escapeHtml(t('tp.key'))}</h3><div class="tp-grid">${figures}</div>
@@ -7373,20 +7363,17 @@ function applyLanguage(): void {
   const locale = getLocale();
   document.documentElement.lang = locale;
   el.langSwitch.querySelectorAll('[data-lang]').forEach((button: any) => button.setAttribute('aria-pressed', String(button.dataset.lang === locale)));
-  el.langSwitch.title = t('language.tip');
-  el.guideBtn.textContent = t('guide.open');
-  el.guideBtn.title = t('guide.open.tip');
+  el.guideBtn.setAttribute('aria-label', t('guide.open.tip'));
+  applyControlTips();
   el.guideTitle.textContent = t('guide.title');
   el.guideSearch.placeholder = t('guide.search');
   el.guideClose.title = t('guide.close');
   el.guideClose.setAttribute('aria-label', t('guide.close'));
   el.signalsBtn.textContent = t('signals.open');
-  el.signalsBtn.title = t('signals.open.tip');
   el.signalsTitle.textContent = t('signals.title');
   el.signalsClose.title = t('signals.close');
   el.signalsClose.setAttribute('aria-label', t('signals.close'));
   el.sectorsBtn.textContent = t('sectors.open');
-  el.sectorsBtn.title = t('sectors.open.tip');
   el.sectorsTitle.textContent = t('sectors.title');
   el.sectorsClose.title = t('sectors.close');
   el.sectorsClose.setAttribute('aria-label', t('sectors.close'));
