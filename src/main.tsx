@@ -14,6 +14,7 @@ import { groupStates, hiddenForSet, isSetActive, MenuColumn, OwnSet, ownSetsFile
 import { CONTROL_TIPS } from './core/controls/tips';
 import { KEYS_ATTR, trackKeys } from './core/focus/keys';
 import { gridTip } from './core/metrics/grid-tips';
+import { oldValuationDate } from './core/metrics/valuation-date';
 import { columnTip, tipText } from './core/metrics/tips';
 import { focusOpener, holdTableScroll, isPhone, setupPhoneMenu } from './core/phone-menu/phone-menu';
 import { phoneTableHeight } from './core/phone-menu/rules';
@@ -230,7 +231,7 @@ function buildColumns(): Col[] {
     ['sbcToFcf', 'pct'], ['sbcToRevenue', 'pct'], ['buybackToSbc', 'x'], ['acquisitionsToCfo3y', 'pct'], ['taxRate3y', 'pct'], ['roic3yTax', 'pct'], ['rotce', 'pct'], ['efficiencyRatio', 'pct']].forEach(([key, fmt]) => reg(key, 'Quality', fmt as CellFormat));
   [['interestCoverage', 'x'], ['interestCoverageNote', 'text'], ['cashRunwayMonths', 'int'], ['altmanZ', 'x'], ['altmanVariant', 'text'], ['piotroskiF', 'int'], ['fcfNegativeYears', 'int'],
     ['balanceYoyMaxChange', 'pct'], ['balanceYoyMaxLine', 'text'], ['leaseAdjNetDebtToEbitdar', 'x'], ['leasesToDebt', 'pct']].forEach(([key, fmt]) => reg(key, 'Safety', fmt as CellFormat));
-  [['dividendRate', 'price'], ['ffoPayoutApprox', 'pct'], ['yieldVsAvg5y', 'x'], ['dividendStreak', 'int'], ['dividendCut10y', 'text'], ['dividendCut5y', 'text'], ['dividendCutYearsAgo', 'int'], ['dividendYearsKnown', 'int'], ['dividendIrregular', 'text'], ['paymentsPerYear', 'int'], ['payFrequency', 'text']].forEach(([key, fmt]) => reg(key, 'Dividends', fmt as CellFormat));
+  [['dividendRate', 'price'], ['oneOffDividends12M', 'price'], ['ffoPayoutApprox', 'pct'], ['yieldVsAvg5y', 'x'], ['dividendStreak', 'int'], ['dividendCut10y', 'text'], ['dividendCut5y', 'text'], ['dividendCutYearsAgo', 'int'], ['dividendYearsKnown', 'int'], ['dividendIrregular', 'text'], ['paymentsPerYear', 'int'], ['payFrequency', 'text']].forEach(([key, fmt]) => reg(key, 'Dividends', fmt as CellFormat));
   [['niGrowth3y', 'pct'], ['niGrowth5y', 'pct'], ['cfoGrowth3y', 'pct'], ['ffoGrowth3y', 'pct']].forEach(([key, fmt]) => reg(key, 'Growth', fmt as CellFormat));
   reg('athDateTs', 'Swings', 'date', 'athDate');
   reg('athBasis', 'Swings', 'text');
@@ -3439,6 +3440,12 @@ function formatByFmt(fmt: CellFormat | 'text', value: number): string {
     : fmt === 'money' ? formatMoney(value) : fmt === 'price' ? formatPrice(value) : formatInteger(value);
 }
 
+/** The day of a kept market cap or multiple beside its value; empty when it is as new as the price */
+function oldValuationHtml(raw: any, key: string): string {
+  const day = numberOrNull((raw?.metrics || {})[key]) === null ? null : oldValuationDate(raw, key);
+  return day ? ` <small class="old-valuation" title="${escapeHtml(L('Yahoo gives no new market cap of this company. This number is from {date}, the price is newer', { date: day }))}">${escapeHtml(day)}</small>` : '';
+}
+
 function visibleCols(): Col[] {
   return COLS.filter(col => !state.hiddenCols.has(col.key));
 }
@@ -3478,7 +3485,7 @@ function cellHtml(col: Col, id: number): string {
     const reason = notApplicableReason(naType, col.key);
     return `<td class="${numCls} cell-na" title="${escapeHtml(reason ? pick(reason) : '')}">${formatByFmt(col.fmt, s.num[col.key][id])}</td>`;
   }
-  return `<td class="${numCls}">${formatByFmt(col.fmt, s.num[col.key][id])}</td>`;
+  return `<td class="${numCls}">${formatByFmt(col.fmt, s.num[col.key][id])}${oldValuationHtml(s.raw[id], col.key)}</td>`;
 }
 
 function stockRowHtml(id: number, index: number, cols: Col[]): string {
@@ -3502,7 +3509,7 @@ function stockRowHtml(id: number, index: number, cols: Col[]): string {
           ${state.hiddenCols.has('sector') ? '' : `<td class="py-2.5 px-4 text-slate-600 dark:text-slate-300">${escapeHtml(s.sectorText[id] || DASH)}</td>`}
           ${state.hiddenCols.has('industry') ? '' : `<td class="py-2.5 px-4 text-slate-600 dark:text-slate-300" title="${escapeHtml(s.industryText[id])}">${escapeHtml(s.industryText[id] || DASH)}</td>`}
           ${state.hiddenCols.has('price') ? '' : `<td class="${numCls}">${formatPrice(s.num.price[id])}</td>`}
-          ${state.hiddenCols.has('marketCap') ? '' : `<td class="${numCls}">${formatMoney(s.num.marketCap[id])}</td>`}
+          ${state.hiddenCols.has('marketCap') ? '' : `<td class="${numCls}">${formatMoney(s.num.marketCap[id])}${oldValuationHtml(s.raw[id], 'marketCap')}</td>`}
           ${state.hiddenCols.has('presets') ? '' : `<td class="py-2 px-4 scr-badges">${presetBadgesHtml(id)}</td>`}
           ${scoringCellsHtml(id)}
           ${cols.map(col => cellHtml(col, id)).join('')}
@@ -4150,7 +4157,8 @@ function dividendRows(meta: any): Array<{ raw: any[]; cells: string[] }> {
   const market = meta && meta.market ? meta.market : {};
   const out: Array<{ raw: any[]; cells: string[] }> = [];
   (Array.isArray(market.recentDividends) ? market.recentDividends : []).forEach((item: any) => {
-    out.push({ raw: ['Payment', item.date, item.amount], cells: [L('Payment'), String(item.date), numberOrNull(item.amount)?.toFixed(4) ?? DASH] });
+    const kind = numberOrNull(item.oneOff) !== null ? 'One-off payment' : 'Payment'; // not in the yield
+    out.push({ raw: [kind, item.date, item.amount], cells: [L(kind), String(item.date), numberOrNull(item.amount)?.toFixed(4) ?? DASH] });
   });
   (Array.isArray(market.annualDps) ? market.annualDps : []).forEach((item: any) => {
     out.push({ raw: ['Year', String(item.year), item.dps], cells: [L('Year'), String(item.year), numberOrNull(item.dps)?.toFixed(4) ?? DASH] });
@@ -4206,6 +4214,7 @@ function overviewRows(stock: StockRef): Array<{ section: string; metric: string;
     { section: 'Price', metric: 'Price', value: formatPrice(raw.price) },
     { section: 'Price', metric: 'Price As Of', value: raw.asOfDate },
     { section: 'Price', metric: 'Market Cap', value: formatMoney(metrics.marketCap) },
+    { section: 'Price', metric: 'Valuation As Of', value: numberOrNull(metrics.marketCap) === null ? DASH : raw.valuationAsOf || raw.asOfDate },
   ];
   const FIXED_OVERVIEW_ROWS = rows.length;
   COLS.forEach(col => {
@@ -6346,7 +6355,7 @@ function overviewTabHtml(ticker: string, id: number): string {
     const v = key === 'price' ? numberOrNull(raw.price) ?? numberOrNull(metrics.price) : numberOrNull(metrics[key]);
     return v === null ? DASH : formatByFmt(fmt, v);
   };
-  const figures = OVERVIEW_KEYS.map(k => `<div class="tp-kv"><span>${escapeHtml(t(`tp.k.${k.key}`))}</span><strong>${escapeHtml(value(k.key, k.fmt))}</strong></div>`).join('')
+  const figures = OVERVIEW_KEYS.map(k => `<div class="tp-kv"><span>${escapeHtml(t(`tp.k.${k.key}`))}</span><strong>${escapeHtml(value(k.key, k.fmt))}${oldValuationHtml(raw, k.key)}</strong></div>`).join('')
     + `<div class="tp-kv tp-kv-wide"><span>${escapeHtml(t('tp.k.sector'))}</span><strong>${escapeHtml([raw.sector, raw.industry].filter(Boolean).join(' · ') || DASH)}</strong></div>`;
   const scoring = scoringRowOf(id);
   const texts = scoringTexts().texts;
