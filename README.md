@@ -59,6 +59,7 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Sort by any column
 - Short tooltips on columns, scores and buttons: what it is, an example and how to read it; press and hold on a touch screen
 - Metrics: dividends and growth, payout, valuation multiples, margins, ROIC, debt and liquidity, growth rates, momentum from 1 day to 52 weeks, price and total returns up to 10 years
+- One-off dividends stand in their own column and are marked in the Dividends tab, the dividend yield leaves them out
 - A small date beside a market cap or a multiple when Yahoo gives no new one, so an old number is never taken for today's
 
 **Selection and Watchlist**
@@ -229,6 +230,7 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Сортировка по любой колонке
 - Короткие подсказки у колонок, оценок и кнопок: что это, пример и как читать; на сенсорном экране нажми и подержи
 - Метрики: дивиденды и их рост, доля выплат, мультипликаторы, маржа, ROIC, долг и ликвидность, темпы роста, импульс от 1 дня до 52 недель, ценовая и полная доходность до 10 лет
+- Разовые дивиденды стоят в отдельной колонке и помечены на вкладке «Дивиденды», дивидендная доходность их не считает
 - Маленькая дата рядом с капитализацией или мультипликатором, когда Yahoo не даёт новую: старое число не примешь за сегодняшнее
 
 **Выбор и «Избранное»**

@@ -27,7 +27,7 @@ put('safety', ['leaseAdjNetDebtToEbitdar', 'leasesToDebt']);
 put('growth', ['revenueGrowth10y']);
 put('quality', ['taxRate3y', 'roic3yTax', 'sbcToFcf', 'sbcToRevenue', 'buybackToSbc', 'acquisitionsToCfo3y']);
 put('safety', ['currentRatio', 'quickRatio', 'debtToEquity', 'netDebtToEbitda', 'interestCoverage', 'interestCoverageNote', 'cashRunwayMonths', 'altmanZ', 'altmanVariant', 'piotroskiF', 'beta']);
-put('dividends', ['dividendYield', 'dividendRate', 'payoutRatio', 'fcfPayout', 'ffoPayoutApprox', 'yieldVsAvg5y']);
+put('dividends', ['dividendYield', 'dividendRate', 'oneOffDividends12M', 'payoutRatio', 'fcfPayout', 'ffoPayoutApprox', 'yieldVsAvg5y']);
 put('quality', ['epsNiGrowthGap3y', 'sharesChange3y', 'sharesChange5y', 'dilutionOkStrict', 'dilutionOkPerShare', 'dilutionOkSector']);
 put('safety', ['fcfNegativeYears', 'balanceYoyMaxChange', 'balanceYoyMaxLine']);
 put('dividends', ['dividendStreak', 'dividendCut10y', 'dividendCut5y', 'dividendCutYearsAgo', 'dividendYearsKnown', 'dividendIrregular']);

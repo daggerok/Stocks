@@ -14,7 +14,7 @@ import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './metrics/own-history';
 import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from './metrics/compounder';
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
-import { ANNUAL_DPS_YEARS, DIVIDEND_CUT_KEYS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
+import { ANNUAL_DPS_YEARS, DIVIDEND_CUT_KEYS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend, ONE_OFF_DIVIDEND_KEYS, splitOneOffs } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { ORDINARY_SHARES, shareKind, tickersByCompany } from './metrics/share-kind';
 import { changedGroups, type PublishedStock } from './metrics/changed';
@@ -1018,7 +1018,7 @@ export function priceReturns(all: ChartDay[], splits: Split[] = []): JsonRecord 
   };
 }
 
-export function dividendMetrics(dividends: ParsedChart['dividends'], price: number | null, lastDate: string, firstDate: string | null = null): { metrics: JsonRecord; annual: Array<{ year: number; dps: number }> } {
+export function dividendMetrics(dividends: ParsedChart['dividends'], price: number | null, lastDate: string, firstDate: string | null = null, days: ReadonlyArray<{ date: string; close: number }> = []): { metrics: JsonRecord; oneOffs: Array<{ date: string; amount: number }>; annual: Array<{ year: number; dps: number }> } {
   const byYear = new Map<number, number>();
   for (const d of dividends) byYear.set(Number(d.date.slice(0, 4)), (byYear.get(Number(d.date.slice(0, 4))) ?? 0) + d.amount);
   const lastYear = Number(lastDate.slice(0, 4));
@@ -1031,7 +1031,11 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
     return rounded((back === 1 ? a / b - 1 : (a / b) ** (1 / back) - 1) * 100);
   };
   // the last N regular payments, one-off specials out, a cut at its new level (scripts/metrics/dividends.ts forwardDividend, Q34 a)
-  const forward = forwardDividend(dividends, lastDate, firstDate);
+  // and without the payouts of capital of a payer with no regular dividend yet (splitOneOffs; needs the closes)
+  const { payouts, oneOffs } = splitOneOffs(dividends, days, lastDate, firstDate);
+  const forward = forwardDividend(payouts.length ? dividends.filter((d) => !payouts.some((p) => p.date === d.date)) : dividends, lastDate, firstDate);
+  const yearAgo = minusMonths(lastDate, 12);
+  const oneOff12M = oneOffs.filter((d) => d.date > yearAgo && d.date <= lastDate).reduce((sum, d) => sum + d.amount, 0);
   // more than the price of the share in a year is no yearly rate but a payout of the capital or an amount restated for later
   // reverse splits (GMEX: 8618.4 a share at a price of 0.47): neither the rate nor the yield is known
   const known = !price || forward.rate <= price;
@@ -1042,12 +1046,13 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
     metrics: {
       dividendYield: price && known ? (ttm > 0 ? rounded((ttm / price) * 100) : 0) : null, // no payments in the last year is an honest 0
       dividendRate: ttm > 0 ? rounded(ttm, 4) : null,
+      oneOffDividends12M: oneOff12M > 0 ? rounded(oneOff12M, 4) : null, // paid on top of dividendRate, never in the yield
       dividendGrowth: growth(1), dividendGrowth3y: growth(3), dividendGrowth5y: growth(5),
       ...dividendHistory(annual, lastDate), // streak of yearly increases, the 10 and 5 year cut flags and the years behind them (scripts/metrics/dividends.ts)
       dividendIrregular: dividendIrregular(annual, lastDate), // a year without payments between paying years in the last 6 calendar years
       paymentsPerYear: forward.paymentsPerYear, payFrequency: forward.payFrequency, // the regular payments summed and weekly, monthly, quarterly ... (benchmark plan 3.2)
     },
-    annual,
+    annual, oneOffs,
   };
 }
 
@@ -1344,7 +1349,7 @@ export const rowFromMeta = (meta: JsonRecord): JsonRecord => Object.fromEntries(
 const METRIC_KEYS = [
   'marketCap', 'enterpriseValue', 'price', 'week52High', 'week52Low', 'range52w', 'beta', 'sharesOutstanding',
   'pe', 'forwardPe', 'ps', 'forwardPs', 'pFcf', 'evEbitda', 'fcfToEbitda', 'pb',
-  'dividendYield', 'dividendRate', 'dividendGrowth', 'dividendGrowth3y', 'dividendGrowth5y', ...DIVIDEND_HISTORY_KEYS, ...DIVIDEND_REGULARITY_KEYS, ...DIVIDEND_FREQUENCY_KEYS, 'payoutRatio', 'fcfPayout',
+  'dividendYield', 'dividendRate', 'dividendGrowth', 'dividendGrowth3y', 'dividendGrowth5y', ...DIVIDEND_HISTORY_KEYS, ...DIVIDEND_REGULARITY_KEYS, ...DIVIDEND_FREQUENCY_KEYS, ...ONE_OFF_DIVIDEND_KEYS, 'payoutRatio', 'fcfPayout',
   'currentRatio', 'quickRatio', 'debtToEquity', 'netDebtToEbitda', 'roic',
   ...['revenue', 'eps', 'fcf', 'ebitda', 'capex', 'assets', 'debt'].flatMap((n) => [`${n}Growth`, `${n}Growth3y`, `${n}Growth5y`]),
   'netMargin', 'grossMargin', 'ebitdaMargin', 'fcfMargin',
@@ -1970,7 +1975,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   if (chart) {
     const last = chart.days[chart.days.length - 1];
     const price = chart.price ?? last.close;
-    const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date);
+    const div = dividendMetrics(chart.dividends, price, last.date, chart.days[0].date, unitDays);
     const kept = freshCap === null && keptCap !== null;
     const valuation = snapshot && !kept ? valuationMetrics(snapshot) : keptValuation(prevMarket?.valuation, chart.splits, String(prevMeta?.asOfDate ?? last.date));
     valuationAsOf = snapshot && !kept ? last.date : publishedValuationDate(prevMeta);
@@ -1978,7 +1983,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
     const range = closeRange52w(unitDays); // closes, never Yahoo's intraday extremes (ST11: a 52W high above the ATH close)
     market = {
       price, asOfDate: last.date, valuation, returns: priceReturns(chart.days, chart.splits), dividends: div.metrics, annualDps: div.annual,
-      recentDividends: chart.dividends.slice(-12).reverse(), week52High: range.high, week52Low: range.low,
+      recentDividends: chart.dividends.slice(-12).reverse().map((d) => { const once = div.oneOffs.find((o) => o.date === d.date); return once ? { ...d, oneOff: rounded(once.amount, 4) } : d; }), week52High: range.high, week52Low: range.low,
       swing: chartSwing(unitDays, price, dailyFrom), // the full daily series: the published history keeps daily rows for 31 days only
       estimates: snapshot ? snapshot.estimates ?? null : prevMarket?.estimates ?? null, // a failed snapshot keeps the published estimates
     };
@@ -2015,7 +2020,7 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
   // own 5-year history needs the full daily chart: without a fresh one (SKIP_YAHOO) the published values stay; a foreign issuer
   // has none of the P/E and P/FCF percentiles (price per ADR against shares and amounts of the ordinary shares)
   const history5y: JsonRecord = chart
-    ? historyMetrics(unitDays, numberOrNull(market.price), foreignLayer ? null : secLayer, chart.dividends, numberOrNull(market.dividends?.dividendYield))
+    ? historyMetrics(unitDays, numberOrNull(market.price), foreignLayer ? null : secLayer, splitOneOffs(chart.dividends, unitDays, String(market.asOfDate), chart.days[0].date).regular, numberOrNull(market.dividends?.dividendYield))
     : Object.fromEntries(HISTORY_METRIC_KEYS.map((k) => [k, prevMeta?.metrics?.[k] ?? null]));
   // own 10-year history (plan compounder-tools): the same rule as history5y, no fresh chart -> the published values stay
   const history10y: JsonRecord = chart

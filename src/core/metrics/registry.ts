@@ -238,6 +238,16 @@ const DIVIDENDS: MetricDef[] = [
       ru: 'Годовой дивиденд на акцию по последним регулярным выплатам: 4 у квартального плательщика, 12 у ежемесячного, считая назад от последней выплаты, поэтому пятая выплата, попавшая в 365 дней, больше его не раздувает. Специальный дивиденд (больше 3 обычных выплат) не учитывается, если примерно год назад не было такого же крупного: ежегодная выплата считается целиком и держится до 31 дня после годовщины, пока новой нет в данных. Сокращение считается по новому уровню, а у полугодовых и квартальных плательщиков - только если раньше выплаты шли ровно или две последние ниже каждой за три года до них: одна маленькая выплата при неровных выплатах не сокращение. Нерегулярные и молодые плательщики берут 12 календарных месяцев. С поправкой на сплиты, в валюте цены; числитель дивидендной доходности',
     },
   }),
+  def({
+    id: 'oneOffDividends12M', appliesTo: ['stock'], name: { en: 'One-off dividends (12M)', ru: 'Разовые дивиденды (12 мес.)' }, formula: 'sum of the one-off payments with an ex-date in the last 12 months: specials (above 3x the median of the 8 regular payments before, not paid every year; in place of a regular payment only the part above the usual one) and, with fewer than 3 regular payments before, a payment of 10% of the price or more that is not yearly',
+    unit: 'usd', basis: 'ttm', source: 'yahoo-chart', direction: 'neutral',
+    nullWhen: { en: 'no one-off payment in the last 12 months', ru: 'разовых выплат за последние 12 месяцев не было' },
+    short: { en: 'Extra dollars per share paid once, not part of the yield', ru: 'Доллары на акцию, выплаченные один раз сверх обычного, в доходность не входят' },
+    guide: {
+      en: 'A company sometimes pays a lot once: it sold a business, or it is closing and gives the money back. Costco pays about $1.47 a quarter and paid $30 once: the yield counts the quarterly payments, the $30 is shown here. Such money rarely comes again and the price usually falls by the same amount on that day. A large payment made every year is not one-off and stays in the yield. Yahoo does not say which payment is special, so the size and the dates decide. The Dividends tab of a stock marks these payments among its latest ones',
+      ru: 'Иногда компания один раз платит много: продала бизнес или закрывается и отдаёт деньги. Costco платит около $1.47 в квартал и один раз выплатила $30: доходность считает квартальные выплаты, а $30 показаны здесь. Такие деньги редко приходят снова, а цена в этот день обычно падает на ту же сумму. Крупная выплата, которая бывает каждый год, не разовая и остаётся в доходности. Yahoo не говорит, какая выплата специальная, поэтому решают размер и даты. Вкладка «Дивиденды» акции помечает такие выплаты среди последних',
+    },
+  }),
   ...([[1, '', '1 year', '1 год', 'the last complete calendar year over the year before'], [3, '3y', '3 years', '3 года', 'CAGR of the last complete calendar year over 3 years earlier'], [5, '5y', '5 years', '5 лет', 'CAGR of the last complete calendar year over 5 years earlier']] as Array<[number, string, string, string, string]>).map(([n, suffix, en, ru, formula]) => dividendBoth({
     id: `dividendGrowth${suffix}`, name: { en: `Dividend growth ${en}`, ru: `Рост дивиденда за ${ru}` }, formula: `${formula}, sums of split-adjusted dividends per share by calendar year (Yahoo chart)`,
     unit: 'percent', basis: 'calendar-year', source: 'yahoo-chart', direction: 'higher-is-better', thresholds: n === 5 ? { good: 5 } : undefined,
@@ -1291,12 +1301,12 @@ const PLANNED: MetricDef[] = [
     },
   }),
   def({
-    id: 'yieldVsAvg5y', name: { en: 'Yield vs 5-year average', ru: 'Доходность к средней за 5 лет' }, formula: 'dividendYield / mean of the month-end trailing-12-month dividend yields of the last 5 years', unit: 'ratio', basis: 'history', source: 'computed', direction: 'higher-is-better',
+    id: 'yieldVsAvg5y', name: { en: 'Yield vs 5-year average', ru: 'Доходность к средней за 5 лет' }, formula: 'dividendYield / mean of the month-end trailing-12-month dividend yields of the last 5 years, one-off payments left out of both', unit: 'ratio', basis: 'history', source: 'computed', direction: 'higher-is-better',
     nullWhen: { en: 'no dividend now, less than 5 years of prices or fewer than 48 monthly values', ru: 'нет дивиденда сейчас, меньше 5 лет цен или меньше 48 месячных значений' },
     short: { en: 'Above 1 when the yield is higher than usual', ru: 'Выше 1, когда доходность выше обычной' },
     guide: {
-      en: 'The current dividend yield divided by the average of the month-end yields of the last five years (dividends of the 12 months before each month end over that month-end close, Yahoo chart), computed by the updater. Above 1 the stock pays more than usual for its price, a classic buy signal for stable dividend payers; check that the dividend itself is safe, since a yield spike can precede a cut',
-      ru: 'Текущая дивидендная доходность, делённая на среднюю месячную доходность за пять лет (дивиденды за 12 месяцев до конца каждого месяца к закрытию на конец этого месяца, график Yahoo), считается апдейтером. Выше 1 - бумага платит больше обычного относительно цены, классический сигнал покупки для стабильных плательщиков; при этом проверяют надёжность дивиденда, потому что всплеск доходности может предшествовать сокращению',
+      en: 'The current dividend yield divided by the average of the month-end yields of the last five years (dividends of the 12 months before each month end over that month-end close, one-off payments left out, Yahoo chart), computed by the updater. Above 1 the stock pays more than usual for its price, a classic buy signal for stable dividend payers; check that the dividend itself is safe, since a yield spike can precede a cut',
+      ru: 'Текущая дивидендная доходность, делённая на среднюю месячную доходность за пять лет (дивиденды за 12 месяцев до конца каждого месяца к закрытию на конец этого месяца, без разовых выплат, график Yahoo), считается апдейтером. Выше 1 - бумага платит больше обычного относительно цены, классический сигнал покупки для стабильных плательщиков; при этом проверяют надёжность дивиденда, потому что всплеск доходности может предшествовать сокращению',
     },
   }),
   ...ownHistory10y('pe', 'P/E', { en: '12-month net income', ru: 'чистая прибыль за 12 месяцев' }, { en: 'a loss today', ru: 'убыток сейчас' }),
