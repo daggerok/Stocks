@@ -540,8 +540,20 @@ input.ui-input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:n
 .guide-h2:first-child{margin-top:0}
 .guide-section,.guide-group{margin-bottom:1rem}
 .guide-section h3,.guide-group h3{font-size:.95rem;font-weight:700;margin:.75rem 0 .35rem}
-.guide-metric{padding:.6rem 0;border-top:1px solid var(--ui-line-soft)}
-.guide-metric h4{font-size:.875rem;font-weight:600;margin:0}
+/* Settings window: a group per block, a row per rule, inputs under their hint; every caption has its own line so a language never moves an input */
+.rule-block{max-width:80rem;margin:.75rem 0 1.25rem;padding:.75rem;border:1px solid var(--ui-line);border-radius:var(--ui-r-control)}
+.rule-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.rule-head h3{font-size:.95rem;font-weight:700;margin:0}
+.rule-head .ui-btn{flex:none;min-width:9.5rem}
+.rule-row{padding:.6rem 0;border-top:1px solid var(--ui-line-soft)}
+.rule-row h4{display:flex;align-items:center;gap:.5rem;min-height:1.25rem;font-size:.875rem;font-weight:600;margin:0}
+.rule-row .ui-hint,.rule-block>.ui-hint{max-width:60rem;margin:.2rem 0 .5rem;line-height:1.45}
+.rule-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.5rem .75rem;align-items:end}
+.rule-field{display:flex;flex-direction:column;justify-content:flex-end;gap:.25rem;min-width:0;font-size:var(--ui-fs-chip);color:var(--ui-text-3)}
+.rule-field>.ui-input{width:100%}
+.rule-field>.ui-switch{margin:.45rem 0;color:var(--ui-accent-text)}
+.guide-metric,.guide-rule{padding:.6rem 0;border-top:1px solid var(--ui-line-soft)}
+.guide-metric h4,.guide-rule h4{font-size:.875rem;font-weight:600;margin:0}
 .guide-metric code,.guide-formula code{font-size:.75rem;padding:0 .3rem;border-radius:var(--ui-r-tag);background:var(--ui-hover-2);color:var(--ui-text-2)}
 .guide-short{color:var(--ui-muted);font-style:italic}
 .guide-formula{font-size:.8rem;color:var(--ui-muted)}
@@ -781,6 +793,7 @@ html.tp-hosted #tp-switches{display:none}
 #selected-tabs-bar>button:nth-child(4),#selected-tabs-bar>button:nth-child(5){width:7rem}
 #lang-switch>button{width:2.25rem;padding:0}
 #signals-btn,#sectors-btn,#guide-btn{width:5rem}
+#settings-btn{width:5.75rem}
 #ticker-count{width:7rem}
 #top-actions{gap:var(--ui-gap)}
 #tabs-bar{width:11.25rem}

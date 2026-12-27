@@ -30,7 +30,7 @@ describe('step', () => {
 const JNJ = { pe: 39.21, forwardPe: 22.78, ps: 6.23, forwardPs: 5.78, pFcf: 30.07, pb: 7.59, evEbitda: null, peg: 4.23, pePct5y: 98.36, pFcfPct5y: 95.08, range52w: 76.46, pctFromAth: -6.71, yieldVsAvg5y: 0.74,
   roic: 21.41, roe: 19.74, fcfMargin: 20.91, fcfToNi: 1.28, grossMarginSlope3y: -0.39, operatingMarginSlope3y: null, fcfVolatility5y: 8.5,
   revenueGrowth5y: 2.67, revenueGrowth3y: 5.6, revenueGrowth: 6.05, epsGrowth5y: 14.89, epsGrowth3y: 17.9, fcfGrowth5y: -0.49, fcfGrowth3y: 4.65, epsGrowthNextYearEst: 5.39,
-  dividendYield: 2, dividendGrowth: 4.68, dividendGrowth3y: 4.92, dividendGrowth5y: 5.25, dividendStreak: 29, dividendCut10y: false, payoutRatio: 46.19, fcfPayout: 62.85, sharesChange5y: -1.88,
+  dividendYield: 2, dividendGrowth: 4.68, dividendGrowth3y: 4.92, dividendGrowth5y: 5.25, dividendStreak: 29, dividendCut10y: false, dividendCut5y: false, payoutRatio: 46.19, fcfPayout: 62.85, sharesChange5y: -1.88,
   debtToEquity: 0.61, netDebtToEbitda: null, interestCoverage: 19.03, quickRatio: 0.69, debtGrowth3y: 6.62, ebitdaGrowth3y: null, cfoGrowth3y: 4.99, fcfNegativeYears: 0 };
 
 test('JNJ worked example', () => {
@@ -44,7 +44,7 @@ test('JNJ worked example', () => {
   const rank = r.groups.reduce((a, g) => a + (g.sum ?? 0), 0);
   expect(rank).toBe(-2);
   expect(r.stops.map((s) => s.id)).toEqual(['stopExpensiveVsOwn5Y']);
-  expect(r.tags).toContain('balancedCompounder10Y');
+  expect(r.tags).toContain('balancedCompounder5Y');
   expect(r.derived.divVsFcfGap5y).toBeGreaterThan(3.82);
   expect(r.derived.divVsFcfGap5y).toBeLessThan(3.84);
 });
@@ -154,7 +154,7 @@ describe('icons and red flags', () => {
     expect(new Set(all).size).toBe(all.length);
     expect(Object.keys(CRITERION_ICONS).length).toBe(STOCK_DEFS.length + COMPOUNDER_DEFS.length + ETF_DEFS.length);
     expect(CRITERION_ICONS.cDebtToEquity).toBe('💸');
-    expect(CRITERION_ICONS.cNoCut10Y).toBe('✂️');
+    expect(CRITERION_ICONS.cNoCut5Y).toBe('✂️');
   });
 
   test('red flags are the criteria at -1 or lower, worst first; not applicable and no data are not counted', () => {
@@ -214,8 +214,8 @@ describe('compounder criteria (plan compounder-tools-da4f86e6, S-C2)', () => {
     expect(COMPOUNDER_CRITERION_IDS).toEqual(['cOwnHistoryPe10Y', 'cOwnHistoryPFcf10Y', 'cOwnHistory10Y', 'cRoicStable10Y', 'cRoce', 'cCapexToCfo5Y', 'cCapexToRevenue5Y', 'cRevenueResilience10Y', 'cEbitResilience10Y']);
     expect(COMPOUNDER_CRITERION_IDS.length).toBe(9);
     expect(STOCK_DEFS.length).toBe(51);
-    expect(CRITERIA_FIELDS.length).toBe(125);
-    expect(CRITERIA_VERSION).toBe(2);
+    expect(CRITERIA_FIELDS.length).toBe(127); // 125 and the two columns kept from criteriaVersion 2
+    expect(CRITERIA_VERSION).toBe(3);
     COMPOUNDER_CRITERION_IDS.forEach((id) => {
       expect(STOCK_DEFS.some((d) => d.id === id)).toBe(false);
       expect(CRITERIA_FIELDS.indexOf(id)).toBe(-1);

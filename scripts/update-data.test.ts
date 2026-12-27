@@ -15,7 +15,7 @@ import {
   restateAnnualEps, isSecUrl, secContactFile, secContactFromFile, useBrandSources, writeSectors, newPacing, reserveRequest, SEC_MAX_PER_SECOND, feedDigest, publishDecision,
   runHealth, staleTickers, weekdaysBetween, outputColumns,
   cliFlags, CLI_FLAGS_HELP, sameHistoryPage,
-  rowFromMeta, withoutFalseZeroDividends,
+  rowFromMeta, withDividendCuts, withoutFalseZeroDividends,
 } from './update-data.ts';
 import { minusMonths } from './metrics/ranges';
 import { parseCompanyFacts } from './sec/companyfacts';
@@ -2177,4 +2177,17 @@ describe('sameHistoryPage', () => {
     expect(sameHistoryPage(published, page(row('2020-01-31', '50', '4.7143')))).toBe(false);
     expect(sameHistoryPage('not json', fresh('4.7143', '75.4321'))).toBe(false);
   });
+});
+
+test('a published row without the 5 year cut fields gets them from the yearly dividends of its meta.json, once', async () => {
+  const meta = { market: { annualDps: [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018].map((year) => ({ year, dps: year < 2019 ? 2 : 1 })) } };
+  let reads = 0;
+  const read = async () => { reads += 1; return meta; };
+  const row = { ticker: 'Demo', asOfDate: '2026-12-24', metrics: { pe: 10, dividendCut10y: true } };
+  const filled = await withDividendCuts(row, read);
+  expect(filled.metrics).toEqual({ pe: 10, dividendCut10y: true, dividendCut5y: false, dividendCutYearsAgo: 7, dividendYearsKnown: 7 });
+  expect(await withDividendCuts(filled, read)).toBe(filled);
+  expect(reads).toBe(1);
+  const bare = { ticker: 'Demo', metrics: { pe: 10 } };
+  expect(await withDividendCuts(bare, async () => null)).toBe(bare);
 });

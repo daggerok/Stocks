@@ -11,7 +11,7 @@
  * compiled classes (etfClasses() over etf-classes.json and qdi.json, benchmark plan sections 5 and 6) isGeared, indexFamily,
  * indexVariant, the normalized sector or theme as industry and the qualified dividend keys
  */
-import { buyMetrics, scoreStockRow } from '../scoring/buy-criteria';
+import { BUY_CONFIG, buyMetrics, scoreStockRow, type Config } from '../scoring/buy-criteria';
 import { businessType, dilutionFlags } from './business';
 import type { Text } from '../metrics/types';
 import type { ScreenerRow } from './types';
@@ -34,7 +34,8 @@ function mine(row: Feed, ticker: string, list?: ReadonlySet<string> | readonly s
 /** A REIT by its Yahoo industry, the same test as the updater's isReit (scripts/metrics/fundamentals.ts) */
 export const isReitIndustry = (industry: string | null): boolean => /^REIT\b/.test(industry ?? '');
 
-export function stockRow(company: Feed, mineList?: ReadonlySet<string> | readonly string[]): ScreenerRow {
+/** `config`: the rules of the buy criteria; the page passes the user's own, every published file the defaults */
+export function stockRow(company: Feed, mineList?: ReadonlySet<string> | readonly string[], config: Config = BUY_CONFIG): ScreenerRow {
   const ticker = normalizeTicker(company.ticker);
   const industry = text(company.industry);
   const metrics: Record<string, unknown> = { ...metricsOf(company), isReit: isReitIndustry(industry) }; // the archetype rules judge REITs by FFO growth (owner answer N22)
@@ -43,7 +44,7 @@ export function stockRow(company: Feed, mineList?: ReadonlySet<string> | readonl
   metrics.businessType = business;
   Object.assign(metrics, dilutionFlags(metrics, business));
   // the buy criteria (integers, group sums, stops, rank, scoring/buy-criteria.ts) read the feed metrics as they are, before they are added
-  Object.assign(metrics, buyMetrics(scoreStockRow(ticker, text(company.sector), industry, metrics), false));
+  Object.assign(metrics, buyMetrics(scoreStockRow(ticker, text(company.sector), industry, metrics, config), false, config));
   return { ticker, type: 'stock', sector: text(company.sector), industry, isMine: mine(company, ticker, mineList), size: num(metrics.marketCap), metrics };
 }
 

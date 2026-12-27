@@ -93,10 +93,11 @@ Rank every stock of Nasdaq, NYSE and Cboe on the numbers a long-term holder care
 - Open a sector in the Stocks table
 
 **Page**
-- Guide with every metric, its formula and how the screener works, with search
+- Settings of the scoring rules: rank weights, missing data, dividend cut window, stops, ROIC and Chowder bars, Balanced compounder and the 0-100 scores, with a reset per group
+- Guide with every metric, its formula, every scoring rule and setting, and how the screener works, with search
 - English and Russian switch
 - Light, dark and system theme
-- On a phone the panels scroll away with the page, so the table and its column header take the whole screen, and Signals, Sectors, Guide, Filters, Sticky #, Hide stale and the language switch live in the `☰` menu
+- On a phone the panels scroll away with the page, so the table and its column header take the whole screen, and Signals, Sectors, Settings, Guide, Filters, Sticky #, Hide stale and the language switch live in the `☰` menu
 - Content fades out softly where the table, the lists and the windows scroll under a still edge
 - Links that open a view: `#ticker=AAPL`, `#sectors` and `#signals`
 - Choices are remembered in the browser
@@ -253,10 +254,11 @@ Company logos under `api/stocks/logos` come from Wikimedia Commons (source page 
 - Открыть сектор в таблице Stocks
 
 **Страница**
-- «Справка»: каждая метрика, её формула и как работает скринер, с поиском
+- «Настройки» правил оценки: веса ранга, нет данных, окно снижения дивиденда, стопы, планки ROIC и Chowder, «Сбалансированный компаундер» и оценки 0-100, со сбросом каждой группы
+- «Справка»: каждая метрика, её формула, каждое правило и настройка оценок и как работает скринер, с поиском
 - Переключатель английского и русского
 - Светлая, тёмная и системная тема
-- На телефоне панели уезжают вместе со страницей, и таблица с заголовками колонок занимает весь экран, а «Сигналы», «Секторы», «Справка», «Фильтры», Sticky #, «Скрыть старые» и переключатель языка лежат в меню `☰`
+- На телефоне панели уезжают вместе со страницей, и таблица с заголовками колонок занимает весь экран, а «Сигналы», «Секторы», «Настройки», «Справка», «Фильтры», Sticky #, «Скрыть старые» и переключатель языка лежат в меню `☰`
 - Содержимое мягко исчезает там, где таблица, списки и окна прокручиваются под неподвижный край
 - Ссылки, которые открывают нужный вид: `#ticker=AAPL`, `#sectors` и `#signals`
 - Выбор запоминается в браузере

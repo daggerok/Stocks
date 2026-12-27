@@ -14,7 +14,7 @@ import { HISTORY_METRIC_KEYS, historyMetrics } from './metrics/history';
 import { OWN_HISTORY_METRIC_KEYS, ownHistoryMetrics } from './metrics/own-history';
 import { COMPOUNDER_METRIC_KEYS, compounderMetrics, franchiseChecks10y } from './metrics/compounder';
 import { impliedGrowthMetrics, IMPLIED_GROWTH_KEYS, leaseAndTaxMetrics, LEASE_TAX_KEYS, ownValuationMetrics, OWN_VALUATION_KEYS, sectorValuationMetrics, SECTOR_VALUATION_KEYS } from './metrics/valuation';
-import { ANNUAL_DPS_YEARS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
+import { ANNUAL_DPS_YEARS, DIVIDEND_CUT_KEYS, DIVIDEND_FREQUENCY_KEYS, DIVIDEND_HISTORY_KEYS, DIVIDEND_REGULARITY_KEYS, dividendHistory, dividendIrregular, forwardDividend } from './metrics/dividends';
 import { pctFrom52wHigh, swingMetrics } from './metrics/swing';
 import { changedGroups, type PublishedStock } from './metrics/changed';
 import { lostDivisor, publishedDays, spliceHistory, SPLICE_MIN_COMMON } from './metrics/splice';
@@ -1041,7 +1041,7 @@ export function dividendMetrics(dividends: ParsedChart['dividends'], price: numb
       dividendYield: price && known ? (ttm > 0 ? rounded((ttm / price) * 100) : 0) : null, // no payments in the last year is an honest 0
       dividendRate: ttm > 0 ? rounded(ttm, 4) : null,
       dividendGrowth: growth(1), dividendGrowth3y: growth(3), dividendGrowth5y: growth(5),
-      ...dividendHistory(annual, lastDate), // streak of yearly increases and the 10-year cut flag (scripts/metrics/dividends.ts)
+      ...dividendHistory(annual, lastDate), // streak of yearly increases, the 10 and 5 year cut flags and the years behind them (scripts/metrics/dividends.ts)
       dividendIrregular: dividendIrregular(annual, lastDate), // a year without payments between paying years in the last 6 calendar years
       paymentsPerYear: forward.paymentsPerYear, payFrequency: forward.payFrequency, // the regular payments summed and weekly, monthly, quarterly ... (benchmark plan 3.2)
     },
@@ -2055,6 +2055,19 @@ export async function processCompany(listing: Listing, config: UpdaterConfig, pr
 /** Delisted: gone from the SEC exchange table AND no price newer than this date (60 days back). */
 const delistedBefore = () => new Date(Date.now() - 60 * DAY_MS).toISOString().slice(0, 10);
 
+/**
+ * The dividend cut fields a published row does not have yet (added 2026-12-27), from the yearly dividends of its meta.json: no stock
+ * waits for its next refresh, and the first run after the change sees no false signal. Rows that have them are not touched
+ */
+export async function withDividendCuts(row: JsonRecord, readMeta: (ticker: string) => Promise<any> = (ticker) => readJson(new URL('meta.json', companyDir(ticker)))): Promise<JsonRecord> {
+  const m = row.metrics;
+  if (!m || typeof m !== 'object' || DIVIDEND_CUT_KEYS.every((key) => key in m)) return row;
+  const meta = await readMeta(String(row.ticker));
+  if (!Array.isArray(meta?.market?.annualDps)) return row;
+  const history = dividendHistory(meta.market.annualDps, String(row.asOfDate ?? meta.asOfDate ?? ''));
+  return { ...row, metrics: { ...m, ...Object.fromEntries(DIVIDEND_CUT_KEYS.map((key) => [key, history[key]])) } };
+}
+
 async function readPreviousRows(table: Map<string, Listing>): Promise<Map<string, JsonRecord>> {
   const out = new Map<string, JsonRecord>();
   for (const row of (await readJson(indexFile()))?.companies ?? []) out.set(String(row.ticker), row);
@@ -2068,6 +2081,7 @@ async function readPreviousRows(table: Map<string, Listing>): Promise<Map<string
       if (meta) out.set(entry, rowFromMeta(meta));
     }
   } catch { /* first run */ }
+  for (const [ticker, row] of Array.from(out)) out.set(ticker, await withDividendCuts(row));
   return out;
 }
 
@@ -2660,6 +2674,17 @@ export async function writeScores(options: { also?: URL } = {}): Promise<ScoresS
   const index = await readJson(indexFile());
   if (!index || !Array.isArray(index.companies)) throw new Error(`${fileURLToPath(indexFile())} is missing or has no companies`);
   const root = fileURLToPath(new URL('../', SCRIPTS_DIR));
+  // a feed published before the dividend cut fields: filled here too, so the deploy of the new code needs no data run
+  let filled = false;
+  for (let i = 0; i < index.companies.length; i += 1) {
+    const row = index.companies[i] as JsonRecord;
+    index.companies[i] = await withDividendCuts(row);
+    filled ||= index.companies[i] !== row;
+  }
+  if (filled) {
+    await writeFeedFile(indexFile(), compactIndexText(index));
+    if (options.also) await writeFeedFile(new URL('index.json', options.also), await readFile(indexFile(), 'utf8'));
+  }
   const presets = loadPresets(BASE_PRESET_DIR).filter((p) => !validatePreset(p).length);
   let peers = {};
   try { peers = mergePeers(parsePeersText(readFileSync(join(root, 'user-data', 'peers.json'), 'utf8')).groups, {}); } catch { /* no peer groups */ }

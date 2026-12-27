@@ -5,6 +5,7 @@
  * (user-data/presets, read by the site as the starting state) with the browser copies: on a conflict the browser copy wins and
  * is marked "not exported" until the same text is exported or lands in the repo
  */
+import { renameBuyIds } from '../scoring/buy-criteria';
 import { Condition, Preset, PRESET_SCHEMA_VERSION } from './types';
 import { validatePreset } from './validate';
 
@@ -32,10 +33,10 @@ export const presetFileText = (p: Preset): string => `${JSON.stringify(canonical
 export const presetFileName = (p: Preset): string => `${p.id}.json`;
 export const presetRepoPath = (p: Preset): string => `user-data/presets/${presetFileName(p)}`;
 
-/** One preset or a list of presets from an imported file; every preset is validated against the schema and the registry */
+/** One preset or a list of presets from an imported file; every preset is validated against the schema and the registry; the ids of renamed buy criteria are read as their new ones */
 export function parsePresetText(text: string): { presets: Preset[]; errors: string[] } {
   let data: unknown;
-  try { data = JSON.parse(text); } catch (error) { return { presets: [], errors: [`not JSON: ${error instanceof Error ? error.message : String(error)}`] }; }
+  try { data = JSON.parse(renameBuyIds(text)); } catch (error) { return { presets: [], errors: [`not JSON: ${error instanceof Error ? error.message : String(error)}`] }; }
   const list: unknown[] = Array.isArray(data) ? data : [data];
   const presets: Preset[] = [];
   const errors: string[] = [];

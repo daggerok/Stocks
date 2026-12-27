@@ -30,7 +30,7 @@ put('safety', ['currentRatio', 'quickRatio', 'debtToEquity', 'netDebtToEbitda', 
 put('dividends', ['dividendYield', 'dividendRate', 'payoutRatio', 'fcfPayout', 'ffoPayoutApprox', 'yieldVsAvg5y']);
 put('quality', ['epsNiGrowthGap3y', 'sharesChange3y', 'sharesChange5y', 'dilutionOkStrict', 'dilutionOkPerShare', 'dilutionOkSector']);
 put('safety', ['fcfNegativeYears', 'balanceYoyMaxChange', 'balanceYoyMaxLine']);
-put('dividends', ['dividendStreak', 'dividendCut10y', 'dividendIrregular']);
+put('dividends', ['dividendStreak', 'dividendCut10y', 'dividendCut5y', 'dividendCutYearsAgo', 'dividendYearsKnown', 'dividendIrregular']);
 // benchmark plan 4.4: the ETF benchmark metrics are price metrics (the etf fallback would take them), the payment and tax keys dividends
 put('price', ['perfSi', 'maxDrawdown1y', 'maxDrawdown3y', 'maxDrawdown5y', 'maxDrawdown10y', 'benchmarkAsOf'].concat(...['Spy', 'Qqq'].map((b) => ['1y', '3y', '5y', '10y'].map((h) => `vs${b}${h}`).concat([`beta1y${b}`, `corr1y${b}`, `upCapture3y${b}`, `downCapture3y${b}`, `relStrength3m${b}`, `stressReturn${b}`, `stressBasis${b}`]))));
 put('dividends', ['paymentsPerYear', 'payFrequency', 'qualifiedDividendPct', 'qualifiedDividendYear', 'qualifiedDividendBasis']);

@@ -15,7 +15,22 @@ export type GroupScore = { id: string; sum: number | null; judged: number; word:
 export type Levels = { dir: 'low' | 'high'; bounds: number[]; first: number; rest: number };
 export type CriterionDef = { icon?: string; id: string; group: string; reads: string[]; name: Text2; tip: Text2; levels?: string; substitute?: boolean };
 export type AnnualRow = { end?: string; revenue: number | null; grossProfit: number | null; operatingIncome: number | null; fcf?: number | null; debt: number | null; equity: number | null; cash: number | null; taxRate: number | null };
-export type Config = { roicHurdle: number; chowderHurdle: number; chowderHurdleUtilitiesTelecom: number; minMarketCap: number; topN: number; stopsOff?: string[] };
+/** The rules the user can set in Settings (buy-settings.ts); a config without them takes the defaults of BUY_CONFIG */
+export type BuyRules = {
+  /** weight of each group sum in the rank */
+  rankWeights: Record<string, number>;
+  /** a filter or preset condition on a criterion: does a row without data fail it or pass it */
+  noData: 'fail' | 'pass';
+  /** window of the dividend cut, in complete calendar years: the criterion, the stop and the tag Balanced compounder */
+  cutYears: number;
+  /** stop "expensive": percentile in the own 5 year history from which it fires */
+  expensivePct: number;
+  trapYield: number; trapFall: number; trapVsAvg: number;
+  outpaceGap: number; outpacePayout: number;
+  marginFall: number; payoutMax: number; fcfNegativeYears: number;
+  balancedYieldMin: number; balancedYieldMax: number; balancedFcfVolatility: number; balancedCover: number;
+};
+export type Config = { roicHurdle: number; chowderHurdle: number; chowderHurdleUtilitiesTelecom: number; minMarketCap: number; topN: number; stopsOff?: string[] } & Partial<BuyRules>;
 export type StockInput = { ticker: string; sector: string | null; industry: string | null; metrics: Record<string, unknown>; meta?: { evEbitda: number | null; annual: AnnualRow[] } | null; moat?: string | null };
 export type EtfInput = { ticker: string; name: string; category: string; terValue: number | null; metrics: Record<string, unknown>; methodClass: string | null; taxForm: '1099' | 'k1' | 'unknown'; taxVerified: boolean; qualifiedDividendPct: number | null; qualifiedBasis?: string | null };
 /** `compounder`: the nine compounder criteria of a stock (COMPOUNDER_DEFS), judged apart from `criteria`: no group sum, rank or red flag reads them. ETF results have none */
@@ -30,7 +45,7 @@ export const STOCK_GROUPS = ['valuation', 'entry', 'quality', 'growth', 'dividen
 export const ETF_GROUPS = ['etfMethod', 'etfReturn', 'etfIncome', 'etfCostRisk'];
 export const STOP_TITLES: Record<string, Text2> = {
   stopYieldTrap1Y5Y: { en: 'Yield trap (1Y price fall or yield vs own 5Y average)', ru: 'Ловушка доходности (падение цены за 1 год или доходность к своей средней за 5 лет)' },
-  stopDividendCut10Y: { en: 'Dividend cut in 10Y', ru: 'Снижение дивиденда за 10 лет' },
+  stopDividendCut5Y: { en: 'Dividend cut in 5 years', ru: 'Снижение дивиденда за 5 лет' },
   stopDivOutpacesFcf5Y: { en: 'Dividend outpaces FCF (5Y)', ru: 'Дивиденд растёт быстрее FCF (5 лет)' },
   stopMarginsFalling3Y: { en: 'Margins falling (3Y slope)', ru: 'Маржи падают (наклон за 3 года)' },
   stopPayoutAboveFcf: { en: 'Payout above cash flow', ru: 'Выплаты выше потока' },
@@ -44,6 +59,21 @@ const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v)
 const f = (n: number): string => String(Math.round(n * 100) / 100);
 const sg = (n: number): string => (n > 0 ? `+${n}` : String(n));
 const WORDS_RU: Record<Word, string> = { great: 'отлично', good: 'хорошо', 'so-so': 'так себе', weak: 'слабо', bad: 'плохо' };
+
+/** "1 year", "5 years" */
+export const yearsEn = (n: number): string => `${n} year${n === 1 ? '' : 's'}`;
+/** "1 год", "3 года", "5 лет" */
+export const yearsRu = (n: number): string => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'года' : 'лет'}`;
+
+/**
+ * Was the dividend cut in the last `years` complete calendar years: true, false, or null when no cut was found but the history is
+ * too short to judge the whole window (no data, never "no cut")
+ */
+export function cutWithin(m: Record<string, unknown>, years: number): boolean | null {
+  const ago = num(m.dividendCutYearsAgo), known = num(m.dividendYearsKnown);
+  if (ago !== null && ago <= years) return true;
+  return known !== null && known >= years ? false : null;
+}
 
 // ---- 2.1, 2.2 ----
 function stepIdx(value: number, l: Levels): number {
@@ -86,7 +116,7 @@ function explain(name: Text2, v: number, score: number, l: Levels, note?: Text2)
 
 // ---- Specs ----
 type Out = { score: number; value: number | string | boolean | null; en: string; ru: string };
-type Ctx = { m: Record<string, unknown>; bt: string; d: Record<string, number | null>; cfg: Config; sector: string | null; industry: string | null; input: StockInput };
+type Ctx = { m: Record<string, unknown>; bt: string; d: Record<string, number | null>; cfg: Config & BuyRules; cut: boolean | null; sector: string | null; industry: string | null; input: StockInput };
 type Spec = {
   def: CriterionDef;
   levelsOf?: (c: Ctx) => Levels;
@@ -294,11 +324,11 @@ const SPECS: Spec[] = [
   divGrowth('cDivGrowth3y', 'Dividend growth 3Y', 'Рост дивиденда 3Y', 'dividendGrowth3y'),
   divGrowth('cDivGrowth5y', 'Dividend growth 5Y', 'Рост дивиденда 5Y', 'dividendGrowth5y'),
   mk('cStreak', 'dividends', T('Dividend streak (years in a row)', 'Серия роста дивиденда (лет подряд)'), T('Complete calendar years of increases in a row, counted back from the last complete year', 'Полных календарных лет подряд с ростом, считая назад от последнего полного года'), ['dividendStreak'], high([25, 10, 5, 1], 3, -1)),
-  mk('cNoCut10Y', 'dividends', T('No dividend cut (10Y)', 'Без снижения дивиденда (10 лет)'), T('No cut in 10 years (also a stop)', 'Без снижения за 10 лет (также стоп)'), ['dividendCut10y'], null, {
+  mk('cNoCut5Y', 'dividends', T('No dividend cut in 5 years', 'Без снижения дивиденда за 5 лет'), T('No cut in 5 years: +1, a cut: -2 and a stop. A shorter dividend history is no data', 'Без снижения за 5 лет: +1, снижение: -2 и стоп. Если история дивидендов короче, это «нет данных»'), ['dividendCut5y'], null, {
     custom: (c) => {
-      const v = c.m.dividendCut10y;
-      if (typeof v !== 'boolean') return null;
-      return v ? { score: -2, value: true, en: 'Dividend was cut in 10 years, bad (-2)', ru: 'Дивиденд снижали за 10 лет, плохо (-2)' } : { score: 1, value: false, en: 'No dividend cut in 10 years, good (+1)', ru: 'Без снижения дивиденда за 10 лет, хорошо (+1)' };
+      if (c.cut === null) return null;
+      const en = yearsEn(c.cfg.cutYears), ru = yearsRu(c.cfg.cutYears);
+      return c.cut ? { score: -2, value: true, en: `Dividend was cut in ${en}, bad (-2)`, ru: `Дивиденд снижали за ${ru}, плохо (-2)` } : { score: 1, value: false, en: `No dividend cut in ${en}, good (+1)`, ru: `Без снижения дивиденда за ${ru}, хорошо (+1)` };
     },
   }),
   mk('cPayout', 'dividends', T('Payout ratio', 'Выплата от прибыли'), T('Dividends over net income, lower is safer', 'Дивиденды к чистой прибыли, меньше - надёжнее'), ['payoutRatio'], L5([35, 60, 75, 90, 110])),
@@ -400,14 +430,14 @@ export const CRITERION_ICONS: Record<string, string> = {
   cPFcfVsOwn5y: '🕰️', cEvEbitdaVsOwn5y: '⏳', cRange52w: '🎚️', cFromAth: '🏔️', cYieldVsOwn5y: '🔁',
   cRoic: '🎯', cRoicStable5Y: '🧱', cRoe: '🏦', cFcfMargin: '🧮', cCashConversion: '💱', cGrossMarginTrend5Y: '📉', cOperatingMarginTrend5Y: '📊', cFcfStability5Y: '🪨',
   cRevenue5y: '📈', cRevenue3y: '🚀', cEps5y: '🌱', cFcf5y: '🌳', cRevenueAccel1Yv3Y: '⚡', cEpsAccel3Yv5Y: '🔥', cForwardEps1Y: '🔭', cSteadyGrowth1Y3Y5Y: '🪜',
-  cYield: '🪙', cDivGrowth1y: '🌿', cDivGrowth3y: '🍀', cDivGrowth5y: '🌲', cStreak: '🏆', cNoCut10Y: '✂️', cPayout: '🥧', cDivCover: '🛡️', cChowder5Y: '🍲', cDivVsFcf5Y: '🏃', cFcfTrend3Y5Y: '🌊',
+  cYield: '🪙', cDivGrowth1y: '🌿', cDivGrowth3y: '🍀', cDivGrowth5y: '🌲', cStreak: '🏆', cNoCut5Y: '✂️', cPayout: '🥧', cDivCover: '🛡️', cChowder5Y: '🍲', cDivVsFcf5Y: '🏃', cFcfTrend3Y5Y: '🌊',
   cDebtToEquity: '💸', cNetDebtToEbitda: '🧾', cInterestCoverage: '🔗', cQuickRatio: '💧', cDebtVsEbitda3Y: '⛓️', cCreditProxy: '🧪', cCreditRating: '🅰️', cMaturityWall2Y: '🧗',
   cMoat: '🏰',
   cOwnHistoryPe10Y: '📜', cOwnHistoryPFcf10Y: '🗂️', cOwnHistory10Y: '🧐', cRoicStable10Y: '🏛️', cRoce: '⚙️', cCapexToCfo5Y: '🏗️', cCapexToRevenue5Y: '🔧', cRevenueResilience10Y: '☔', cEbitResilience10Y: '⛑️',
   eMethod: '🧭', eTax: '📋', eQualified: '🎟️', eRule72: '⏱️', eVsSpy: '🥇', eVsQqq: '🥈', eNavErosion: '🕳️', eDivGrowth: '🌾', eStreak: '🔢', eNoCut10Y: '🪡', eCost: '🏷️', eDrawdown: '🌋',
 };
 export const STOP_ICONS: Record<string, string> = {
-  stopYieldTrap1Y5Y: '🪤', stopDividendCut10Y: '🔪', stopDivOutpacesFcf5Y: '🚨', stopMarginsFalling3Y: '🔻', stopPayoutAboveFcf: '🧨', stopFcfNegative2Y: '🩸', stopExpensiveVsOwn5Y: '🎈',
+  stopYieldTrap1Y5Y: '🪤', stopDividendCut5Y: '🔪', stopDivOutpacesFcf5Y: '🚨', stopMarginsFalling3Y: '🔻', stopPayoutAboveFcf: '🧨', stopFcfNegative2Y: '🩸', stopExpensiveVsOwn5Y: '🎈',
   stopK1: '📑', stopNavErosion: '⛏️',
 };
 export const STOCK_DEFS: CriterionDef[] = SPECS.map((s) => ({ ...s.def, icon: CRITERION_ICONS[s.def.id] }));
@@ -456,30 +486,32 @@ function groupsOf(criteria: Judged[], ids: string[]): GroupScore[] {
   });
 }
 
-function stockStops(c: Ctx, cfg: Config): Array<{ id: string; why: Text2 }> {
+function stockStops(c: Ctx, cfg: Config & BuyRules): Array<{ id: string; why: Text2 }> {
   const m = c.m, d = c.d, out: Array<{ id: string; why: Text2 }> = [];
   const add = (id: string, en: string, ru: string) => { if (!(cfg.stopsOff ?? []).includes(id)) out.push({ id, why: T(en, ru) }); };
   const y = num(m.dividendYield), p1 = num(m.perf1y), yv = num(m.yieldVsAvg5y);
-  if (y !== null && y >= 6 && ((p1 !== null && p1 <= -20) || (yv !== null && yv >= 1.3))) add('stopYieldTrap1Y5Y', `yield ${f(y)}% is high because the price fell (1Y ${p1 === null ? 'n/a' : f(p1)}%, yield vs own average ${yv === null ? 'n/a' : f(yv)})`, `доходность ${f(y)}% высока, потому что цена упала (1Y ${p1 === null ? 'н/д' : f(p1)}%, доходность к средней ${yv === null ? 'н/д' : f(yv)})`);
-  if (m.dividendCut10y === true) add('stopDividendCut10Y', 'the dividend was cut in the last 10 years (10Y)', 'дивиденд снижали за последние 10 лет (10 лет)');
+  if (y !== null && y >= cfg.trapYield && ((p1 !== null && p1 <= -cfg.trapFall) || (yv !== null && yv >= cfg.trapVsAvg))) add('stopYieldTrap1Y5Y', `yield ${f(y)}% is high because the price fell (1Y ${p1 === null ? 'n/a' : f(p1)}%, yield vs own average ${yv === null ? 'n/a' : f(yv)})`, `доходность ${f(y)}% высока, потому что цена упала (1Y ${p1 === null ? 'н/д' : f(p1)}%, доходность к средней ${yv === null ? 'н/д' : f(yv)})`);
+  if (c.cut === true) add('stopDividendCut5Y', `the dividend was cut in the last ${yearsEn(cfg.cutYears)}`, `дивиденд снижали за ${yearsRu(cfg.cutYears)}`);
   const gap = d.divVsFcfGap5y, fp = num(m.fcfPayout);
-  if (gap !== null && gap > 5 && fp !== null && fp >= 60) add('stopDivOutpacesFcf5Y', `dividend grows ${f(gap)} points a year faster than FCF per share over 5 years while FCF payout is ${f(fp)}%`, `дивиденд растёт на ${f(gap)} п.п. в год быстрее FCF на акцию за 5 лет при выплате ${f(fp)}% потока`);
+  if (gap !== null && gap > cfg.outpaceGap && fp !== null && fp >= cfg.outpacePayout) add('stopDivOutpacesFcf5Y', `dividend grows ${f(gap)} points a year faster than FCF per share over 5 years while FCF payout is ${f(fp)}%`, `дивиденд растёт на ${f(gap)} п.п. в год быстрее FCF на акцию за 5 лет при выплате ${f(fp)}% потока`);
   const gs = num(m.grossMarginSlope3y), os = num(m.operatingMarginSlope3y);
-  if (gs !== null && os !== null && gs <= -1 && os <= -1) add('stopMarginsFalling3Y', `gross margin ${f(gs)} and operating margin ${f(os)} points a year (3 year slope)`, `валовая маржа ${f(gs)} и операционная ${f(os)} п.п. в год (наклон за 3 года)`);
+  if (gs !== null && os !== null && gs <= -cfg.marginFall && os <= -cfg.marginFall) add('stopMarginsFalling3Y', `gross margin ${f(gs)} and operating margin ${f(os)} points a year (3 year slope)`, `валовая маржа ${f(gs)} и операционная ${f(os)} п.п. в год (наклон за 3 года)`);
   const po = d.payoutForType;
-  if (po !== null && po > 100) add('stopPayoutAboveFcf', `payout ${f(po)}% of cash flow (FFO or net income by type) is above 100%`, `выплата ${f(po)}% потока (FFO или прибыли по типу) выше 100%`);
+  if (po !== null && po > cfg.payoutMax) add('stopPayoutAboveFcf', `payout ${f(po)}% of cash flow (FFO or net income by type) is above ${f(cfg.payoutMax)}%`, `выплата ${f(po)}% потока (FFO или прибыли по типу) выше ${f(cfg.payoutMax)}%`);
   const nn = num(m.fcfNegativeYears);
-  if ((c.bt === 'regular' || c.bt === 'midstream') && nn !== null && nn >= 2) add('stopFcfNegative2Y', `FCF was negative ${nn} years in a row (2Y or more is a stop)`, `FCF был отрицательным ${nn} лет подряд (2 года и больше - стоп)`);
+  if ((c.bt === 'regular' || c.bt === 'midstream') && nn !== null && nn >= cfg.fcfNegativeYears) add('stopFcfNegative2Y', `FCF was negative ${yearsEn(nn)} in a row (${yearsEn(cfg.fcfNegativeYears)} or more is a stop)`, `FCF был отрицательным ${yearsRu(nn)} подряд (${yearsRu(cfg.fcfNegativeYears)} и больше - стоп)`);
   const ex = num(m.pFcfPct5y) ?? num(m.pePct5y);
-  if (ex !== null && ex >= 90) add('stopExpensiveVsOwn5Y', `valuation is in the top ${f(100 - ex)}% of its own 5 year history (${f(ex)})`, `оценка в верхних ${f(100 - ex)}% своей истории за 5 лет (${f(ex)})`);
+  if (ex !== null && ex >= cfg.expensivePct) add('stopExpensiveVsOwn5Y', `valuation is in the top ${f(100 - ex)}% of its own 5 year history (${f(ex)})`, `оценка в верхних ${f(100 - ex)}% своей истории за 5 лет (${f(ex)})`);
   return out;
 }
 
-export function scoreStock(input: StockInput, config: Config): Result {
+export function scoreStock(input: StockInput, given: Config): Result {
+  const config = { ...BUY_CONFIG, ...given };
   const m = input.metrics;
+  const cut = config.cutYears === BUY_CONFIG.cutYears ? (typeof m.dividendCut5y === 'boolean' ? m.dividendCut5y : null) : cutWithin(m, config.cutYears);
   const bt = businessType(input.industry, m);
   const d = derivedStock(input, config);
-  const c: Ctx = { m, bt, d, cfg: config, sector: input.sector, industry: input.industry, input };
+  const c: Ctx = { m, bt, d, cfg: config, cut, sector: input.sector, industry: input.industry, input };
   const criteria = SPECS.map((s) => judge(s, c));
   const groups = groupsOf(criteria, STOCK_GROUPS);
   const score = (id: string): Score => criteria.find((j) => j.id === id)?.score ?? null;
@@ -487,7 +519,7 @@ export function scoreStock(input: StockInput, config: Config): Result {
   const tags: string[] = [];
   const y = num(m.dividendYield), vol = num(m.fcfVolatility5y), dg = num(m.dividendGrowth5y);
   const cover = score('cDivCover');
-  if (y !== null && y >= 2 && y <= 2.5 && vol !== null && vol <= 35 && m.dividendCut10y === false && cover !== null && cover >= 0) tags.push('balancedCompounder10Y');
+  if (y !== null && y >= config.balancedYieldMin && y <= config.balancedYieldMax && vol !== null && vol <= config.balancedFcfVolatility && cut === false && cover !== null && cover >= config.balancedCover) tags.push('balancedCompounder5Y');
   if (y !== null && y >= 0.7 && y <= 1.25 && dg !== null && dg >= 10 && m.dividendCut10y === false) tags.push('capitalAccelerator10Y');
   const yt = stockStops(c, { ...config, stopsOff: [] }).some((s) => s.id === 'stopYieldTrap1Y5Y');
   if (yt) tags.push('yieldTrap1Y5Y');
@@ -620,8 +652,17 @@ export function scoreEtf(input: EtfInput, config: Config): Result {
 
 // ---- the values a row carries into the screener (registry ids), the defaults of the page ----
 
-/** The owner's thresholds (plan 7.4 `config`); nothing is switched off by default */
-export const BUY_CONFIG: Config = { roicHurdle: 9, chowderHurdle: 12, chowderHurdleUtilitiesTelecom: 8, minMarketCap: 2e9, topN: 50 };
+/** The default rules, the ones criteria.json is published with (owner 2026-12-27: dividend cut in 5 years, Balanced compounder 1.8 to 3%); nothing is switched off by default. The page changes them per browser with buy-settings.ts */
+export const BUY_CONFIG: Config & BuyRules = {
+  roicHurdle: 9, chowderHurdle: 12, chowderHurdleUtilitiesTelecom: 8, minMarketCap: 2e9, topN: 50,
+  rankWeights: Object.fromEntries(STOCK_GROUPS.map((g) => [g, 1])), noData: 'fail', cutYears: 5, expensivePct: 90,
+  trapYield: 6, trapFall: 20, trapVsAvg: 1.3, outpaceGap: 5, outpacePayout: 60, marginFall: 1, payoutMax: 100, fcfNegativeYears: 2,
+  balancedYieldMin: 1.8, balancedYieldMax: 3, balancedFcfVolatility: 35, balancedCover: 0,
+};
+/** Ids renamed on 2026-12-27 with their window (10 -> 5 years): the page renames them in saved filters, columns and own presets, criteria.json keeps the old criterion column */
+export const RENAMED_BUY_IDS: Record<string, string> = { cNoCut10Y: 'cNoCut5Y', balancedCompounder10Y: 'balancedCompounder5Y' };
+/** Renames the ids in a saved JSON text; only whole quoted names, so a title or a note keeps its words */
+export const renameBuyIds = (json: string): string => Object.keys(RENAMED_BUY_IDS).reduce((text, id) => text.split(`"${id}"`).join(`"${RENAMED_BUY_IDS[id]}"`), json);
 /** Owner-tagged market structure, `{ "V": "duopoly" }`; empty until the owner tags (plan 3.7, question Q11: a constant, not a file) */
 export const MOAT_TAGS: Record<string, string> = {};
 /** Owner-tagged credit ratings, `{ "V": "AA-" }`; empty until the owner tags, cCreditRating stays "no data" meanwhile */
@@ -634,14 +675,14 @@ export const BUY_SUM_IDS: string[] = STOCK_GROUPS.map((g) => `${g}Sum`);
 export const BUY_DERIVED_IDS = ['payoutForType', 'fcfPerShareGrowth5y', 'divVsFcfGap5y', 'chowder5y', 'chowderMargin5y'];
 /** The base presets that belong to the buy criteria (screener/presets/<id>.json); criteria.json carries them for accounts */
 export const BUY_PRESET_IDS = ['balanced-compounder', 'capital-accelerator', 'safe-dividend-no-yield-trap', 'cheap-quality-entry', 'compounder-quality', 'compounder-buyable'];
-export const BUY_TAG_IDS = ['yieldTrap1Y5Y', 'balancedCompounder10Y', 'capitalAccelerator10Y', 'moatProxy3Y'];
+export const BUY_TAG_IDS = ['yieldTrap1Y5Y', 'balancedCompounder5Y', 'capitalAccelerator10Y', 'moatProxy3Y'];
 /** Every id of `metrics` that scoreStock adds to a stock row (the registry has an entry for each) */
 export const BUY_METRIC_IDS: string[] = [...BUY_CRITERION_IDS, ...BUY_SUM_IDS, ...BUY_DERIVED_IDS, ...BUY_TAG_IDS, 'buyRank', 'buyStops', 'redFlagCount', 'redFlags'];
 /** Owner 2026-12-11: no overall total score. The rank and the group sums are columns the owner can switch on; they are hidden by default and no preset, filter or stop uses them */
 export const BUY_HIDDEN_BY_DEFAULT: string[] = ['buyRank', 'redFlagCount', 'redFlags', ...BUY_SUM_IDS];
 
-/** The rank of plan 2.6 with the default terms: the sum of the group sums, an empty group counts 0 */
-export const buyRankOf = (r: Result): number => r.groups.reduce((a, g) => a + (g.sum ?? 0), 0);
+/** The rank of plan 2.6: the sum of the group sums times their weights (1 each by default), an empty group counts 0 */
+export const buyRankOf = (r: Result, weights: Record<string, number> = {}): number => Math.round(r.groups.reduce((a, g) => a + (g.sum ?? 0) * (weights[g.id] ?? 1), 0) * 100) / 100;
 
 /** The criteria with an integer of -1 or lower, worst first (ties in criteria order); not applicable and no data are not counted */
 export function redFlagsOf(r: Result): Judged[] {
@@ -654,14 +695,14 @@ export function redFlagsText(flags: Judged[], name: (j: Judged) => string): stri
 }
 
 /** The metrics a stock row gets: criterion integers (null = no data or not applicable), group sums, derived values, tags as booleans, rank and the number of active stops. `withCompounder` adds the nine compounder integers (the gate and compounders-scores read them; the screener row adapter leaves them out and the page merges the published part levels of compounders-scores instead, src/core/screener/compounders.ts) */
-export function buyMetrics(r: Result, withCompounder = true): Record<string, unknown> {
+export function buyMetrics(r: Result, withCompounder = true, config: Config = BUY_CONFIG): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   r.criteria.forEach((j) => { out[j.id] = j.score; });
   if (withCompounder) (r.compounder ?? []).forEach((j) => { out[j.id] = j.score; });
   r.groups.forEach((g) => { out[`${g.id}Sum`] = g.sum; });
   BUY_DERIVED_IDS.forEach((id) => { out[id] = r.derived[id] ?? null; });
   BUY_TAG_IDS.forEach((id) => { out[id] = r.tags.indexOf(id) >= 0; });
-  out.buyRank = buyRankOf(r);
+  out.buyRank = buyRankOf(r, config.rankWeights);
   out.buyStops = r.stops.length;
   const flags = redFlagsOf(r);
   out.redFlagCount = flags.length;
@@ -670,6 +711,6 @@ export function buyMetrics(r: Result, withCompounder = true): Record<string, unk
 }
 
 /** The scoring of one stock row of the feed: its `metrics` and the owner's tags (no company file: the Yahoo EV/EBITDA and the annual rows are phase S2) */
-export function scoreStockRow(ticker: string, sector: string | null, industry: string | null, metrics: Record<string, unknown>): Result {
-  return scoreStock({ ticker, sector, industry, metrics, moat: MOAT_TAGS[ticker] ?? null }, BUY_CONFIG);
+export function scoreStockRow(ticker: string, sector: string | null, industry: string | null, metrics: Record<string, unknown>, config: Config = BUY_CONFIG): Result {
+  return scoreStock({ ticker, sector, industry, metrics, moat: MOAT_TAGS[ticker] ?? null }, config);
 }
