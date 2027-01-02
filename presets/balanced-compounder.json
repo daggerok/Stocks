@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "balanced-compounder",
+  "title": {
+    "en": "Balanced compounder 5Y",
+    "ru": "Сбалансированный компаундер 5 лет"
+  },
+  "description": {
+    "en": "A payer with a yield of 1.8 to 3%, steady free cash flow, no dividend cut in 5 years, a dividend covered by cash flow, a regular business (not a bank, utility or insurer) and no active buy stop",
+    "ru": "Плательщик с доходностью от 1,8 до 3%, ровным свободным потоком, без снижения дивиденда за 5 лет, с дивидендом, покрытым потоком, обычный бизнес (не банк, коммунальная компания и не страховщик) и без активных стопов покупки"
+  },
+  "appliesTo": [
+    "stock"
+  ],
+  "match": "all",
+  "conditions": [
+    {
+      "metric": "dividendYield",
+      "op": "range",
+      "value": [
+        1.8,
+        3
+      ],
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "fcfVolatility5y",
+      "op": "<=",
+      "value": 35,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "cNoCut5Y",
+      "op": ">=",
+      "value": 1,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "cDivCover",
+      "op": ">=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "businessType",
+      "op": "=",
+      "value": "regular",
+      "scope": "absolute",
+      "missing": "fail"
+    },
+    {
+      "metric": "buyStops",
+      "op": "=",
+      "value": 0,
+      "scope": "absolute",
+      "missing": "fail"
+    }
+  ]
+}
